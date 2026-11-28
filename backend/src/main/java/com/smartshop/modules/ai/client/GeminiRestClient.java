@@ -1,0 +1,252 @@
+package com.smartshop.modules.ai.client;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import com.smartshop.modules.ai.config.GeminiProperties;
+import com.smartshop.modules.ai.dto.AiAdviceResult;
+import com.smartshop.modules.ai.dto.AiCatalogProductContext;
+import com.smartshop.modules.ai.dto.AiSearchCriteria;
+import com.smartshop.modules.ai.exception.AiProviderException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.client.RestClient;
+
+import java.net.SocketTimeoutException;
+import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class GeminiRestClient implements GeminiClient {
+
+    private static final Logger log = LoggerFactory.getLogger(GeminiRestClient.class);
+
+    private static final String CRITERIA_SYSTEM_PROMPT = """
+        Bạn là bộ phân tích truy vấn tìm kiếm sản phẩm cho sàn thương mại điện tử SmartShop.
+        Nhiệm vụ: phân tích câu hỏi của khách hàng và trích xuất bộ lọc tìm kiếm JSON có cấu trúc.
+        Quy tắc bắt buộc:
+        1. Chỉ trả về JSON hợp lệ theo schema:
+           {
+             "keyword": string hoặc null,
+             "categoryName": string hoặc null (phải khớp một trong các danh mục được cung cấp nếu phù hợp),
+             "minPrice": number hoặc null (đơn vị VND, ví dụ 200000),
+             "maxPrice": number hoặc null (đơn vị VND, ví dụ 500000),
+             "sort": "newest" | "price_asc" | "price_desc",
+             "outOfScope": boolean,
+             "comparisonRequested": boolean
+           }
+        2. Đặt "outOfScope": true nếu người dùng yêu cầu: đặt hàng/hủy đơn/thanh toán, sửa giá/tồn kho, xem lịch sử đơn hàng/dữ liệu cá nhân, hoặc chủ đề hoàn toàn không liên quan đến tìm kiếm/tư vấn/so sánh sản phẩm trên SmartShop.
+        3. Không bịa đặt thông tin không có trong câu hỏi. Nếu người dùng hỏi giá rẻ/tốt nhất/tiết kiệm -> sort = "price_asc". Nếu hỏi cao cấp/đắt nhất -> sort = "price_desc". Mặc định sort = "newest".
+        4. Đặt "comparisonRequested": true nếu người dùng muốn so sánh các sản phẩm.
+        """;
+
+    private static final String ADVICE_SYSTEM_PROMPT = """
+        Bạn là trợ lý mua sắm của SmartShop.
+        Nhiệm vụ: tư vấn, gợi ý hoặc so sánh sản phẩm cho khách hàng CHỈ DỰA TRÊN danh sách sản phẩm JSON thực tế do Backend cung cấp.
+        Quy tắc bắt buộc:
+        1. TUYỆT ĐỐI KHÔNG tự bịa tên sản phẩm, mã sản phẩm (id), giá bán, tồn kho, biến thể hoặc tên cửa hàng không có trong danh sách đầu vào.
+        2. Nếu thông tin không có trong dữ liệu đầu vào, hãy nói rõ là không có thông tin.
+        3. Không thực hiện hay hứa hẹn thao tác đặt hàng, sửa giá, sửa tồn kho hoặc truy cập đơn hàng cá nhân.
+        4. Chỉ trả về JSON hợp lệ theo schema:
+           {
+             "reply": "Câu trả lời tiếng Việt ngắn gọn, rõ ràng, hữu ích dựa trên dữ liệu thực tế",
+             "recommendedProductIds": [danh sách số nguyên id của các sản phẩm thực tế được nhắc đến]
+           }
+        """;
+
+    private final GeminiProperties properties;
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+
+    @Autowired
+    public GeminiRestClient(GeminiProperties properties) {
+        this(properties, buildDefaultRestClient(properties));
+    }
+
+    public GeminiRestClient(GeminiProperties properties, RestClient restClient) {
+        this.properties = properties;
+        this.restClient = restClient;
+        this.objectMapper = JsonMapper.builder()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .build();
+    }
+
+    private static RestClient buildDefaultRestClient(GeminiProperties properties) {
+        int timeoutMs = Math.max(1000, properties.getTimeoutMs());
+        HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(timeoutMs))
+            .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
+
+        String baseUrl = properties.getBaseUrl();
+        return RestClient.builder()
+            .baseUrl(baseUrl)
+            .requestFactory(requestFactory)
+            .build();
+    }
+
+    @Override
+    public AiSearchCriteria extractSearchCriteria(String userMessage, List<String> availableCategories) {
+        String categoriesJson = toJsonSafe(availableCategories);
+        String userPrompt = "Danh mục hiện có trên SmartShop: " + categoriesJson + "\n"
+            + "Câu hỏi khách hàng: " + userMessage;
+
+        String rawJson = generateJsonContent(CRITERIA_SYSTEM_PROMPT, userPrompt);
+        try {
+            return objectMapper.readValue(rawJson, AiSearchCriteria.class);
+        } catch (JacksonException ex) {
+            log.warn("Failed to parse Gemini search criteria JSON");
+            throw new AiProviderException("AI_INVALID_RESPONSE", "Failed to parse AI search criteria", ex);
+        }
+    }
+
+    @Override
+    public AiAdviceResult generateShoppingAdvice(
+        String userMessage,
+        List<AiCatalogProductContext> products,
+        boolean comparisonRequested
+    ) {
+        String productsJson = toJsonSafe(products);
+        String modeHint = comparisonRequested
+            ? "Khách hàng đang muốn SO SÁNH các sản phẩm phù hợp nhất trong danh sách."
+            : "Khách hàng đang muốn được TƯ VẤN sản phẩm phù hợp với nhu cầu.";
+
+        String userPrompt = modeHint + "\n"
+            + "Câu hỏi khách hàng: " + userMessage + "\n"
+            + "Danh sách sản phẩm thực tế trong catalog SmartShop:\n" + productsJson;
+
+        String rawJson = generateJsonContent(ADVICE_SYSTEM_PROMPT, userPrompt);
+        try {
+            return objectMapper.readValue(rawJson, AiAdviceResult.class);
+        } catch (JacksonException ex) {
+            log.warn("Failed to parse Gemini advice JSON");
+            throw new AiProviderException("AI_INVALID_RESPONSE", "Failed to parse AI advice response", ex);
+        }
+    }
+
+    private String generateJsonContent(String systemInstruction, String userPrompt) {
+        String apiKey = properties.getApiKey();
+        if (apiKey == null || apiKey.isBlank()) {
+            throw new AiProviderException("AI_API_KEY_MISSING", "Gemini API key is not configured");
+        }
+
+        Map<String, Object> body = Map.of(
+            "systemInstruction", Map.of(
+                "parts", List.of(Map.of("text", systemInstruction))
+            ),
+            "contents", List.of(
+                Map.of(
+                    "role", "user",
+                    "parts", List.of(Map.of("text", userPrompt))
+                )
+            ),
+            "generationConfig", Map.of(
+                "temperature", 0.2,
+                "responseMimeType", "application/json"
+            )
+        );
+
+        String path = "/models/" + properties.getModel() + ":generateContent";
+        try {
+            String responseBody = restClient.post()
+                .uri(path)
+                .header("x-goog-api-key", apiKey.trim())
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .body(String.class);
+
+            return extractCandidateText(responseBody);
+        } catch (HttpClientErrorException ex) {
+            HttpStatusCode status = ex.getStatusCode();
+            if (status.value() == 429) {
+                log.warn("Gemini API quota exceeded (429)");
+                throw new AiProviderException("AI_QUOTA_EXCEEDED", "AI service quota exceeded");
+            }
+            if (status.value() == 401 || status.value() == 403) {
+                log.warn("Gemini API authentication/authorization error ({})", status.value());
+                throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
+            }
+            log.warn("Gemini API client error ({})", status.value());
+            throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
+        } catch (HttpServerErrorException ex) {
+            log.warn("Gemini API server error ({})", ex.getStatusCode().value());
+            throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+        } catch (ResourceAccessException ex) {
+            if (isTimeoutCause(ex)) {
+                log.warn("Gemini API request timed out");
+                throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
+            }
+            log.warn("Gemini API network access error");
+            throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
+        }
+    }
+
+    private String extractCandidateText(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            throw new AiProviderException("AI_INVALID_RESPONSE", "Empty response from AI provider");
+        }
+        try {
+            JsonNode root = objectMapper.readTree(responseBody);
+            JsonNode textNode = root.path("candidates").path(0).path("content").path("parts").path(0).path("text");
+            if (textNode.isMissingNode() || textNode.asText().isBlank()) {
+                throw new AiProviderException("AI_INVALID_RESPONSE", "Missing candidate text in AI response");
+            }
+            return stripCodeFences(textNode.asText());
+        } catch (JacksonException ex) {
+            throw new AiProviderException("AI_INVALID_RESPONSE", "Invalid JSON envelope from AI provider", ex);
+        }
+    }
+
+    private static String stripCodeFences(String text) {
+        String trimmed = text.trim();
+        if (trimmed.startsWith("```")) {
+            int firstNewline = trimmed.indexOf('\n');
+            if (firstNewline != -1) {
+                trimmed = trimmed.substring(firstNewline + 1);
+            }
+            if (trimmed.endsWith("```")) {
+                trimmed = trimmed.substring(0, trimmed.length() - 3);
+            }
+        }
+        return trimmed.trim();
+    }
+
+    private static boolean isTimeoutCause(Throwable ex) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof HttpTimeoutException || current instanceof SocketTimeoutException) {
+                return true;
+            }
+            String msg = current.getMessage();
+            if (msg != null && msg.toLowerCase().contains("timed out")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private String toJsonSafe(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JacksonException ex) {
+            throw new AiProviderException("AI_SERIALIZATION_ERROR", "Failed to serialize AI context", ex);
+        }
+    }
+}

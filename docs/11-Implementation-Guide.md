@@ -133,9 +133,9 @@ Chỉ đánh dấu hoàn thành khi kiểm tra thực tế:
 
 ## 11.12. Giai đoạn 11 – Chat và AI
 - Chat REST trước, kiểm tra thành viên Conversation.
-- AI hai bước: LLM trích filter → Backend query catalog → LLM diễn đạt kết quả thật.
-- Rate limit, timeout, fallback và không lộ API key.
-- Không vector database trong MVP.
+- AI hai bước (`com.smartshop.modules.ai`, `POST /api/v1/ai/chat` và `POST /api/v1/ai/search`, chỉ `CUSTOMER`): Gemini (`gemini-2.5-flash` qua `RestClient` + header `x-goog-api-key` từ `GEMINI_API_KEY`) trích filter → Backend chuẩn hóa và query `ProductService` lấy sản phẩm `ACTIVE` còn hàng → Gemini diễn đạt/so sánh dựa trên kết quả thật → Backend đối chiếu lại ID với DB trước khi trả `ProductSummaryResponse`.
+- Chặn yêu cầu ngoài phạm vi/mutation, xử lý rate limit (`429`), timeout, lỗi provider bằng fallback về tìm kiếm catalog thường và không lộ API key.
+- Không vector database, không lưu lịch sử AI trong MVP.
 
 ## 11.13. Giai đoạn 12 – Frontend-first, API-first và tích hợp
 

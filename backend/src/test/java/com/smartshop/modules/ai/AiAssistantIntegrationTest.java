@@ -1,0 +1,414 @@
+package com.smartshop.modules.ai;
+
+import com.smartshop.modules.ai.client.GeminiClient;
+import com.smartshop.modules.ai.dto.AiAdviceResult;
+import com.smartshop.modules.ai.dto.AiSearchCriteria;
+import com.smartshop.modules.ai.exception.AiProviderException;
+import com.smartshop.modules.catalog.entity.Category;
+import com.smartshop.modules.catalog.entity.CategoryStatus;
+import com.smartshop.modules.catalog.entity.Product;
+import com.smartshop.modules.catalog.entity.ProductStatus;
+import com.smartshop.modules.catalog.entity.ProductVariant;
+import com.smartshop.modules.catalog.entity.VariantStatus;
+import com.smartshop.modules.catalog.repository.CategoryRepository;
+import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.store.entity.Store;
+import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.store.repository.StoreRepository;
+import com.smartshop.modules.user.entity.Role;
+import com.smartshop.modules.user.entity.User;
+import com.smartshop.modules.user.entity.UserRole;
+import com.smartshop.modules.user.entity.UserRoleId;
+import com.smartshop.modules.user.entity.UserStatus;
+import com.smartshop.modules.user.repository.RoleRepository;
+import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.user.repository.UserRoleRepository;
+import com.smartshop.security.JwtService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@Transactional
+class AiAssistantIntegrationTest {
+
+    @Autowired
+    private WebApplicationContext context;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private UserRoleRepository userRoleRepository;
+
+    @Autowired
+    private StoreRepository storeRepository;
+
+    @Autowired
+    private CategoryRepository categoryRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private ProductVariantRepository variantRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JwtService jwtService;
+
+    @MockitoBean
+    private GeminiClient geminiClient;
+
+    private MockMvc mockMvc;
+    private String customerToken;
+    private String sellerToken;
+    private String adminToken;
+
+    private Category activeCategory;
+    private Product inStockProduct1;
+    private Product inStockProduct2;
+    private Product outOfStockProduct;
+    private Product draftProduct;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders
+            .webAppContextSetup(context)
+            .apply(SecurityMockMvcConfigurers.springSecurity())
+            .build();
+
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        User customer = createUser("ai-cust-" + suffix + "@test.com", "Customer AI", "CUSTOMER");
+        User seller = createUser("ai-seller-" + suffix + "@test.com", "Seller AI", "SELLER");
+        User admin = createUser("ai-admin-" + suffix + "@test.com", "Admin AI", "ADMIN");
+
+        customerToken = jwtService.generateToken(customer.getId(), customer.getEmail(), List.of("CUSTOMER"));
+        sellerToken = jwtService.generateToken(seller.getId(), seller.getEmail(), List.of("SELLER"));
+        adminToken = jwtService.generateToken(admin.getId(), admin.getEmail(), List.of("ADMIN"));
+
+        Store activeStore = storeRepository.saveAndFlush(Store.builder()
+            .user(seller)
+            .storeName("AI Tech Store " + suffix)
+            .slug("ai-tech-store-" + suffix)
+            .status(StoreStatus.ACTIVE)
+            .build());
+
+        activeCategory = categoryRepository.saveAndFlush(Category.builder()
+            .name("Tai nghe AI " + suffix)
+            .slug("tai-nghe-ai-" + suffix)
+            .status(CategoryStatus.ACTIVE)
+            .build());
+
+        inStockProduct1 = createProductWithVariant(
+            activeStore, activeCategory,
+            "Tai nghe Bluetooth Alpha " + suffix, "AlphaSound",
+            ProductStatus.ACTIVE, "Đen", new BigDecimal("250000"), 15, suffix + "-1"
+        );
+        inStockProduct2 = createProductWithVariant(
+            activeStore, activeCategory,
+            "Tai nghe Gaming Beta " + suffix, "BetaGear",
+            ProductStatus.ACTIVE, "Trắng", new BigDecimal("420000"), 8, suffix + "-2"
+        );
+        outOfStockProduct = createProductWithVariant(
+            activeStore, activeCategory,
+            "Tai nghe Hết Hàng " + suffix, "AlphaSound",
+            ProductStatus.ACTIVE, "Đỏ", new BigDecimal("190000"), 0, suffix + "-3"
+        );
+        draftProduct = createProductWithVariant(
+            activeStore, activeCategory,
+            "Tai nghe Bản Nháp " + suffix, "AlphaSound",
+            ProductStatus.DRAFT, "Xanh", new BigDecimal("210000"), 10, suffix + "-4"
+        );
+    }
+
+    @Test
+    void unauthenticatedRequests_return401() throws Exception {
+        mockMvc.perform(post("/api/v1/ai/search")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"tai nghe\"}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"tư vấn tai nghe\"}"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void sellerAndAdminRequests_return403() throws Exception {
+        mockMvc.perform(post("/api/v1/ai/search")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"tai nghe\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"tư vấn tai nghe\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+    }
+
+    @Test
+    void invalidInputs_return400ValidationError() throws Exception {
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"   \"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+
+        String tooLong = "a".repeat(501);
+        mockMvc.perform(post("/api/v1/ai/search")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"" + tooLong + "\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void search_returnsOnlyActiveInStockDbProducts() throws Exception {
+        when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
+            AiSearchCriteria.builder()
+                .keyword("Tai nghe")
+                .categoryName(activeCategory.getName())
+                .maxPrice(new BigDecimal("500000"))
+                .sort("price_asc")
+                .outOfScope(false)
+                .build()
+        );
+
+        mockMvc.perform(post("/api/v1/ai/search")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"Tìm tai nghe dưới 500k\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.fallbackUsed").value(false))
+            .andExpect(jsonPath("$.data.outOfScope").value(false))
+            .andExpect(jsonPath("$.data.products", hasSize(2)))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct1.getId().intValue())))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct2.getId().intValue())))
+            .andExpect(jsonPath("$.data.products[*].id", not(hasItem(outOfStockProduct.getId().intValue()))))
+            .andExpect(jsonPath("$.data.products[*].id", not(hasItem(draftProduct.getId().intValue()))));
+    }
+
+    @Test
+    void chat_advisesAndComparesProducts_andDiscardsHallucinatedIds() throws Exception {
+        when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
+            AiSearchCriteria.builder()
+                .keyword("Tai nghe")
+                .categoryName(activeCategory.getName())
+                .sort("price_asc")
+                .comparisonRequested(true)
+                .outOfScope(false)
+                .build()
+        );
+        // Simulate AI returning a real DB ID (inStockProduct1) + a hallucinated ID (9999999L)
+        when(geminiClient.generateShoppingAdvice(anyString(), anyList(), anyBoolean())).thenReturn(
+            AiAdviceResult.builder()
+                .reply("Alpha giá 250.000đ phù hợp tiết kiệm, Beta giá 420.000đ cho gaming.")
+                .recommendedProductIds(List.of(inStockProduct1.getId(), 9999999L, inStockProduct2.getId()))
+                .build()
+        );
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"So sánh giúp tôi các mẫu tai nghe\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.reply").value("Alpha giá 250.000đ phù hợp tiết kiệm, Beta giá 420.000đ cho gaming."))
+            .andExpect(jsonPath("$.data.products", hasSize(2)))
+            .andExpect(jsonPath("$.data.products[0].id").value(inStockProduct1.getId().intValue()))
+            .andExpect(jsonPath("$.data.products[0].minPrice").value(250000))
+            .andExpect(jsonPath("$.data.products[1].id").value(inStockProduct2.getId().intValue()))
+            .andExpect(jsonPath("$.data.products[1].minPrice").value(420000))
+            .andExpect(jsonPath("$.data.products[*].id", not(hasItem(9999999))));
+    }
+
+    @Test
+    void chat_whenNoMatchingProductsFound_returnsEmptyListWithoutInventing() throws Exception {
+        String nonExistentKeyword = "KhongTonTaiXYZ_" + UUID.randomUUID().toString().substring(0, 6);
+        when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
+            AiSearchCriteria.builder()
+                .keyword(nonExistentKeyword)
+                .outOfScope(false)
+                .build()
+        );
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Tìm " + nonExistentKeyword + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.products", hasSize(0)))
+            .andExpect(jsonPath("$.data.outOfScope").value(false));
+
+        verify(geminiClient, never()).generateShoppingAdvice(anyString(), anyList(), anyBoolean());
+    }
+
+    @Test
+    void chat_outOfScopeAndMutationRequests_areBlockedWithoutCallingAdvice() throws Exception {
+        // Explicit mutation pattern blocked deterministically before Gemini
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Đặt hàng giúp tôi 2 cái tai nghe ngay bây giờ\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.outOfScope").value(true))
+            .andExpect(jsonPath("$.data.products", hasSize(0)));
+
+        verify(geminiClient, never()).extractSearchCriteria(anyString(), anyList());
+
+        // Semantic out-of-scope detected by Gemini Step 1
+        when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
+            AiSearchCriteria.builder().outOfScope(true).build()
+        );
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Thời tiết hôm nay ở Hà Nội thế nào?\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.outOfScope").value(true))
+            .andExpect(jsonPath("$.data.products", hasSize(0)));
+    }
+
+    @Test
+    void chat_fallsBackToDirectCatalogSearchOnTimeoutQuotaAndProviderError() throws Exception {
+        // 1. Timeout in Step 1
+        when(geminiClient.extractSearchCriteria(anyString(), anyList()))
+            .thenThrow(new AiProviderException("AI_TIMEOUT", "AI request timed out"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Tìm " + inStockProduct1.getName() + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_TIMEOUT"))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct1.getId().intValue())));
+
+        // 2. Quota exceeded (429) in Step 1
+        org.mockito.Mockito.reset(geminiClient);
+        when(geminiClient.extractSearchCriteria(anyString(), anyList()))
+            .thenThrow(new AiProviderException("AI_QUOTA_EXCEEDED", "Quota exceeded"));
+
+        mockMvc.perform(post("/api/v1/ai/search")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"query\":\"" + inStockProduct2.getName() + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_QUOTA_EXCEEDED"))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct2.getId().intValue())));
+
+        // 3. Provider error in Step 2 (after Step 1 succeeded)
+        org.mockito.Mockito.reset(geminiClient);
+        when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
+            AiSearchCriteria.builder()
+                .keyword(inStockProduct1.getName())
+                .outOfScope(false)
+                .build()
+        );
+        when(geminiClient.generateShoppingAdvice(anyString(), anyList(), anyBoolean()))
+            .thenThrow(new AiProviderException("AI_PROVIDER_ERROR", "Provider down"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Tư vấn " + inStockProduct1.getName() + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_PROVIDER_ERROR"))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct1.getId().intValue())));
+    }
+
+    private User createUser(String email, String fullName, String roleCode) {
+        User user = userRepository.saveAndFlush(User.builder()
+            .email(email)
+            .passwordHash(passwordEncoder.encode("Password123!"))
+            .fullName(fullName)
+            .status(UserStatus.ACTIVE)
+            .build());
+        Role role = roleRepository.findByName(roleCode).orElseThrow();
+        userRoleRepository.saveAndFlush(UserRole.builder()
+            .id(new UserRoleId(user.getId(), role.getId()))
+            .user(user)
+            .role(role)
+            .build());
+        return user;
+    }
+
+    private Product createProductWithVariant(
+        Store store,
+        Category category,
+        String name,
+        String brand,
+        ProductStatus status,
+        String variantName,
+        BigDecimal price,
+        int stock,
+        String skuSuffix
+    ) {
+        Product product = productRepository.saveAndFlush(Product.builder()
+            .store(store)
+            .category(category)
+            .name(name)
+            .slug("slug-" + skuSuffix)
+            .brand(brand)
+            .description("Mô tả sản phẩm " + name)
+            .status(status)
+            .build());
+
+        variantRepository.saveAndFlush(ProductVariant.builder()
+            .product(product)
+            .variantName(variantName)
+            .sku("SKU-AI-" + skuSuffix)
+            .price(price)
+            .stockQuantity(stock)
+            .status(VariantStatus.ACTIVE)
+            .isDefault(Boolean.TRUE)
+            .build());
+
+        return product;
+    }
+}

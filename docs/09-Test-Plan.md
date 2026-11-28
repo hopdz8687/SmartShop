@@ -123,3 +123,15 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - **TC-CHAT-02**: `SELLER` sở hữu Store xem được danh sách Conversation (kèm `lastMessageContent`) và trả lời tin nhắn.
 - **TC-CHAT-03**: Chặn Customer khác, Seller Store khác (`403 ACCESS_DENIED`), `ADMIN` (`403`) và người chưa đăng nhập (`401`).
 - **TC-CHAT-04**: Chặn nội dung rỗng / vượt 5000 ký tự (`400`), Store không tồn tại hoặc không `ACTIVE` (`404 STORE_NOT_FOUND`), và Conversation không tồn tại (`404 CONVERSATION_NOT_FOUND`).
+
+---
+
+## Cập nhật kiểm thử AI Shopping Assistant (Task 10.2) – 29/11/2026
+
+Đã bổ sung `GeminiRestClientTest` (Unit Test với `MockRestServiceServer`) và `AiAssistantIntegrationTest` (Integration Test với `MockMvc` + `@MockitoBean GeminiClient`):
+- **TC-AI-01 (`POST /api/v1/ai/search`)**: `CUSTOMER` tìm kiếm bằng ngôn ngữ tự nhiên trả về sản phẩm `ACTIVE` còn hàng từ DB, loại trừ sản phẩm hết hàng và sản phẩm `DRAFT`.
+- **TC-AI-02 (`POST /api/v1/ai/chat`)**: Tư vấn và so sánh sản phẩm dựa trên dữ liệu DB; kiểm chứng loại bỏ ID sản phẩm do AI tự bịa (ví dụ `9999999L`) và chỉ trả `ProductSummaryResponse` xác thực từ DB.
+- **TC-AI-03 (Không có sản phẩm phù hợp)**: Trả về `products = []` và thông báo phù hợp, không gọi bước tư vấn để bịa sản phẩm.
+- **TC-AI-04 (Phân quyền & Validation)**: Chặn chưa đăng nhập (`401 UNAUTHORIZED`), chặn `SELLER` / `ADMIN` (`403 ACCESS_DENIED`), chặn câu hỏi rỗng hoặc vượt 500 ký tự (`400 VALIDATION_ERROR`).
+- **TC-AI-05 (Ngoài phạm vi & Mutation)**: Chặn các yêu cầu đặt hàng, sửa giá/tồn kho, xem lịch sử cá nhân hoặc chủ đề ngoài mua sắm (`outOfScope = true`, `products = []`).
+- **TC-AI-06 (Timeout / Quota / Lỗi API)**: Kiểm chứng `GeminiRestClient` map đúng `AI_TIMEOUT`, `AI_QUOTA_EXCEEDED` (429), `AI_PROVIDER_ERROR` (5xx), `AI_API_KEY_MISSING`, `AI_INVALID_RESPONSE`; và `AiAssistantService` fallback sang tìm kiếm catalog trực tiếp (`fallbackUsed = true`).

@@ -68,6 +68,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/addresses", "/api/v1/addresses/**").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/conversations").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/conversations", "/api/v1/conversations/**").hasAnyRole("CUSTOMER", "SELLER")
+                .requestMatchers("/api/v1/ai/**").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/seller-applications/me").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
                 .anyRequest().authenticated()

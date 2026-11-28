@@ -601,3 +601,28 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd run build` (`vite build`): **PASS**.
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp frontend với backend server cho luồng polling realtime giữa Customer và Seller.
+
+### Task 10.2 – Backend AI Shopping Assistant (Gemini)
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Triển khai module `com.smartshop.modules.ai` tích hợp Google Gemini REST API (`gemini-2.5-flash`) qua Spring `RestClient` + Java 21 `HttpClient` (không thêm dependency ngoài, không hardcode/log API key, đọc `GEMINI_API_KEY` từ biến môi trường và truyền qua header `x-goog-api-key`).
+  - Triển khai luồng 2 bước: Gemini trích xuất tiêu chí có cấu trúc (`AiSearchCriteria`) → Backend chuẩn hóa và tái sử dụng `ProductService.searchPublicProducts` + `ProductVariantRepository` lấy tối đa 8 sản phẩm `ACTIVE` còn hàng (`totalStock > 0`) → Gemini tư vấn/so sánh (`AiAdviceResult`) chỉ dựa trên dữ liệu catalog do Backend cung cấp → Backend đối chiếu lại `recommendedProductIds` với DB và chỉ trả `ProductSummaryResponse` xác thực từ DB.
+  - Bổ sung kiểm tra đầu vào (`@NotBlank`, tối đa 500 ký tự), chặn yêu cầu ngoài phạm vi/mutation/dữ liệu cá nhân (`outOfScope = true`, `products = []`), xử lý timeout/quota (`429`)/lỗi provider bằng fallback sang tìm kiếm catalog trực tiếp (`fallbackUsed = true`, `fallbackReason`).
+  - Khóa phân quyền `/api/v1/ai/**` chỉ cho `CUSTOMER` trong `SecurityConfig.java`.
+- **File tạo mới / chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/ai/config/GeminiProperties.java`
+  - `backend/src/main/java/com/smartshop/modules/ai/exception/AiProviderException.java`
+  - `backend/src/main/java/com/smartshop/modules/ai/dto/{AiChatRequest,AiSearchRequest,AiSearchCriteria,AiAppliedFiltersResponse,AiAssistantResponse,AiCatalogProductContext,AiAdviceResult}.java`
+  - `backend/src/main/java/com/smartshop/modules/ai/client/{GeminiClient,GeminiRestClient}.java`
+  - `backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java`
+  - `backend/src/main/java/com/smartshop/modules/ai/controller/AiAssistantController.java`
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`
+  - `backend/src/main/resources/application.properties`, `backend/src/test/resources/application.properties`
+  - `backend/src/test/java/com/smartshop/modules/ai/{GeminiRestClientTest,AiAssistantIntegrationTest}.java`
+  - `docs/{05-System-Architecture.md,07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md,11-Implementation-Guide.md}`
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 87/87 PASS** (0 failures, 0 errors, 0 skipped; gồm `GeminiRestClientTest` 7/7 và `AiAssistantIntegrationTest` 8/8).
+- **Chưa xác minh / Lưu ý**:
+  - Kiểm thử tích hợp chạy với `GeminiClient` được mock (`@MockitoBean`) và `GeminiRestClient` test bằng `MockRestServiceServer`; chưa gọi trực tiếp API Google Gemini thật bằng `GEMINI_API_KEY` thực tế.

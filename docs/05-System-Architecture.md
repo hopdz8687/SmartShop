@@ -105,6 +105,7 @@ smartshop-frontend/
 - Chat kiểm tra thành viên ở REST API và WebSocket.
 - Không đưa AI API key vào Frontend hoặc repository.
 - Backend chỉ gửi dữ liệu sản phẩm cần thiết đến AI.
+- Triển khai module `com.smartshop.modules.ai` tích hợp Google Gemini REST API (`gemini-2.5-flash`) qua Spring `RestClient` + Java 21 `HttpClient` với `GEMINI_API_KEY` đọc từ biến môi trường (gửi qua header `x-goog-api-key`, không ghi log, không trả về Client), timeout cấu hình được và fallback sang tìm kiếm catalog trực tiếp khi AI lỗi/quá tải.
 - Tạo đơn và cập nhật tồn kho phải nhất quán bằng transaction.
 
 ## 5.8. Mở rộng

@@ -1,0 +1,494 @@
+package com.smartshop.modules.ai.service;
+
+import com.smartshop.modules.ai.client.GeminiClient;
+import com.smartshop.modules.ai.config.GeminiProperties;
+import com.smartshop.modules.ai.dto.AiAdviceResult;
+import com.smartshop.modules.ai.dto.AiAppliedFiltersResponse;
+import com.smartshop.modules.ai.dto.AiAssistantResponse;
+import com.smartshop.modules.ai.dto.AiCatalogProductContext;
+import com.smartshop.modules.ai.dto.AiSearchCriteria;
+import com.smartshop.modules.ai.exception.AiProviderException;
+import com.smartshop.modules.catalog.dto.ProductSummaryResponse;
+import com.smartshop.modules.catalog.entity.Category;
+import com.smartshop.modules.catalog.entity.CategoryStatus;
+import com.smartshop.modules.catalog.entity.Product;
+import com.smartshop.modules.catalog.entity.ProductVariant;
+import com.smartshop.modules.catalog.entity.VariantStatus;
+import com.smartshop.modules.catalog.repository.CategoryRepository;
+import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.catalog.service.ProductService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+public class AiAssistantService {
+
+    private static final int CANDIDATE_FETCH_SIZE = 20;
+    private static final int MAX_KEYWORD_LENGTH = 100;
+    private static final int MAX_DESCRIPTION_SNIPPET = 200;
+
+    private static final String OUT_OF_SCOPE_REPLY =
+        "Xin lỗi, trợ lý AI SmartShop chỉ hỗ trợ tìm kiếm, tư vấn và so sánh sản phẩm công khai trong catalog. "
+            + "Tôi không thể thực hiện đặt hàng, hủy đơn, thay đổi giá/tồn kho hoặc truy cập dữ liệu cá nhân.";
+
+    private static final String NO_PRODUCTS_REPLY =
+        "Hiện chưa tìm thấy sản phẩm đang bán và còn hàng phù hợp với yêu cầu của bạn trên SmartShop. "
+            + "Bạn có thể thử từ khóa, danh mục hoặc khoảng giá khác.";
+
+    private static final String FALLBACK_WITH_PRODUCTS_REPLY =
+        "Trợ lý AI hiện tạm thời gián đoạn hoặc quá tải. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+
+    private static final List<String> OUT_OF_SCOPE_PATTERNS = List.of(
+        "đặt hàng", "tạo đơn", "mua giúp", "mua hộ", "hủy đơn", "huỷ đơn",
+        "sửa giá", "đổi giá", "cập nhật giá", "cập nhật tồn kho", "sửa tồn kho", "xóa sản phẩm",
+        "lịch sử mua hàng", "đơn hàng của tôi", "đơn hàng tôi", "tài khoản của tôi", "mật khẩu",
+        "place order", "cancel order", "update price", "update stock", "delete product",
+        "order history", "my orders", "password"
+    );
+
+    private static final Set<String> SEARCH_STOP_WORDS = Set.of(
+        "tôi", "mình", "cần", "muốn", "tìm", "mua", "giúp", "cho", "với", "giá",
+        "dưới", "trên", "từ", "đến", "khoảng", "tầm", "loại", "nào", "tốt", "nhất",
+        "so", "sánh", "và", "hoặc", "các", "của", "có", "không", "sản", "phẩm",
+        "find", "search", "for", "with", "under", "below", "above", "compare", "best", "cheap"
+    );
+
+    private final GeminiClient geminiClient;
+    private final GeminiProperties geminiProperties;
+    private final ProductService productService;
+    private final ProductRepository productRepository;
+    private final ProductVariantRepository variantRepository;
+    private final CategoryRepository categoryRepository;
+
+    public AiAssistantService(
+        GeminiClient geminiClient,
+        GeminiProperties geminiProperties,
+        ProductService productService,
+        ProductRepository productRepository,
+        ProductVariantRepository variantRepository,
+        CategoryRepository categoryRepository
+    ) {
+        this.geminiClient = geminiClient;
+        this.geminiProperties = geminiProperties;
+        this.productService = productService;
+        this.productRepository = productRepository;
+        this.variantRepository = variantRepository;
+        this.categoryRepository = categoryRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public AiAssistantResponse chat(String message) {
+        return handleAssistantQuery(message, true);
+    }
+
+    @Transactional(readOnly = true)
+    public AiAssistantResponse search(String query) {
+        return handleAssistantQuery(query, false);
+    }
+
+    private AiAssistantResponse handleAssistantQuery(String rawInput, boolean generateAdvice) {
+        String cleanInput = rawInput != null ? rawInput.trim() : "";
+
+        if (isExplicitlyOutOfScope(cleanInput)) {
+            return AiAssistantResponse.builder()
+                .reply(OUT_OF_SCOPE_REPLY)
+                .products(List.of())
+                .fallbackUsed(false)
+                .outOfScope(true)
+                .build();
+        }
+
+        List<Category> activeCategories = categoryRepository.findByStatusOrderByNameAsc(CategoryStatus.ACTIVE);
+        List<String> categoryNames = activeCategories.stream().map(Category::getName).toList();
+
+        boolean fallbackUsed = false;
+        String fallbackReason = null;
+        AiSearchCriteria criteria;
+
+        try {
+            criteria = geminiClient.extractSearchCriteria(cleanInput, categoryNames);
+            if (criteria == null) {
+                criteria = buildFallbackCriteria(cleanInput);
+                fallbackUsed = true;
+                fallbackReason = "AI_INVALID_RESPONSE";
+            }
+        } catch (AiProviderException ex) {
+            fallbackUsed = true;
+            fallbackReason = ex.getErrorCode();
+            criteria = buildFallbackCriteria(cleanInput);
+        }
+
+        if (criteria.isOutOfScope()) {
+            return AiAssistantResponse.builder()
+                .reply(OUT_OF_SCOPE_REPLY)
+                .products(List.of())
+                .fallbackUsed(false)
+                .outOfScope(true)
+                .build();
+        }
+
+        NormalizedCriteria normalized = normalizeCriteria(criteria, activeCategories);
+        AiAppliedFiltersResponse appliedFilters = AiAppliedFiltersResponse.builder()
+            .keyword(normalized.keyword())
+            .categoryId(normalized.categoryId())
+            .categoryName(normalized.categoryName())
+            .minPrice(normalized.minPrice())
+            .maxPrice(normalized.maxPrice())
+            .sort(normalized.sort())
+            .build();
+
+        int maxContextProducts = Math.max(1, Math.min(10, geminiProperties.getMaxContextProducts()));
+        CatalogLookupResult lookup = queryInStockProducts(normalized, maxContextProducts);
+
+        if (lookup.products().isEmpty()) {
+            return AiAssistantResponse.builder()
+                .reply(NO_PRODUCTS_REPLY)
+                .products(List.of())
+                .appliedFilters(appliedFilters)
+                .fallbackUsed(fallbackUsed)
+                .fallbackReason(fallbackReason)
+                .outOfScope(false)
+                .build();
+        }
+
+        if (!generateAdvice) {
+            String searchReply = fallbackUsed
+                ? FALLBACK_WITH_PRODUCTS_REPLY
+                : "Tìm thấy " + lookup.products().size() + " sản phẩm phù hợp trong catalog SmartShop.";
+            return AiAssistantResponse.builder()
+                .reply(searchReply)
+                .products(lookup.products())
+                .appliedFilters(appliedFilters)
+                .fallbackUsed(fallbackUsed)
+                .fallbackReason(fallbackReason)
+                .outOfScope(false)
+                .build();
+        }
+
+        if (fallbackUsed) {
+            return AiAssistantResponse.builder()
+                .reply(FALLBACK_WITH_PRODUCTS_REPLY)
+                .products(lookup.products())
+                .appliedFilters(appliedFilters)
+                .fallbackUsed(true)
+                .fallbackReason(fallbackReason)
+                .outOfScope(false)
+                .build();
+        }
+
+        try {
+            AiAdviceResult advice = geminiClient.generateShoppingAdvice(
+                cleanInput,
+                lookup.contexts(),
+                criteria.isComparisonRequested()
+            );
+            List<ProductSummaryResponse> verifiedProducts = verifyRecommendedProducts(
+                advice != null ? advice.getRecommendedProductIds() : null,
+                lookup.products()
+            );
+            String reply = advice != null && advice.getReply() != null && !advice.getReply().isBlank()
+                ? advice.getReply().trim()
+                : "Dưới đây là các sản phẩm phù hợp từ catalog SmartShop.";
+
+            return AiAssistantResponse.builder()
+                .reply(reply)
+                .products(verifiedProducts)
+                .appliedFilters(appliedFilters)
+                .fallbackUsed(false)
+                .outOfScope(false)
+                .build();
+        } catch (AiProviderException ex) {
+            return AiAssistantResponse.builder()
+                .reply(FALLBACK_WITH_PRODUCTS_REPLY)
+                .products(lookup.products())
+                .appliedFilters(appliedFilters)
+                .fallbackUsed(true)
+                .fallbackReason(ex.getErrorCode())
+                .outOfScope(false)
+                .build();
+        }
+    }
+
+    private CatalogLookupResult queryInStockProducts(NormalizedCriteria criteria, int limit) {
+        Page<ProductSummaryResponse> firstPass = productService.searchPublicProducts(
+            criteria.keyword(),
+            criteria.categoryId(),
+            null,
+            criteria.minPrice(),
+            criteria.maxPrice(),
+            criteria.sort(),
+            PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+        );
+
+        Map<Long, ProductSummaryResponse> candidatesById = new LinkedHashMap<>();
+        for (ProductSummaryResponse item : firstPass.getContent()) {
+            if (item != null) {
+                candidatesById.putIfAbsent(item.getId(), item);
+            }
+        }
+
+        // Relax category filter if strict category + keyword yielded nothing
+        if (candidatesById.isEmpty() && criteria.categoryId() != null) {
+            Page<ProductSummaryResponse> relaxedCategory = productService.searchPublicProducts(
+                criteria.keyword(),
+                null,
+                null,
+                criteria.minPrice(),
+                criteria.maxPrice(),
+                criteria.sort(),
+                PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+            );
+            for (ProductSummaryResponse item : relaxedCategory.getContent()) {
+                if (item != null) {
+                    candidatesById.putIfAbsent(item.getId(), item);
+                }
+            }
+        }
+
+        // Relax multi-word keyword into meaningful tokens if still empty
+        if (candidatesById.isEmpty() && criteria.keyword() != null && criteria.keyword().contains(" ")) {
+            for (String token : criteria.keyword().split("\\s+")) {
+                String cleanToken = token.trim();
+                if (cleanToken.length() < 2 || SEARCH_STOP_WORDS.contains(cleanToken.toLowerCase(Locale.ROOT))) {
+                    continue;
+                }
+                Page<ProductSummaryResponse> tokenPage = productService.searchPublicProducts(
+                    cleanToken,
+                    criteria.categoryId(),
+                    null,
+                    criteria.minPrice(),
+                    criteria.maxPrice(),
+                    criteria.sort(),
+                    PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+                );
+                for (ProductSummaryResponse item : tokenPage.getContent()) {
+                    if (item != null) {
+                        candidatesById.putIfAbsent(item.getId(), item);
+                    }
+                }
+                if (candidatesById.size() >= CANDIDATE_FETCH_SIZE) {
+                    break;
+                }
+            }
+        }
+
+        if (candidatesById.isEmpty()) {
+            return new CatalogLookupResult(List.of(), List.of());
+        }
+
+        List<Long> candidateIds = new ArrayList<>(candidatesById.keySet());
+        Map<Long, List<ProductVariant>> activeVariantsByProduct = new HashMap<>();
+        for (ProductVariant variant : variantRepository.findByProductIdInAndStatus(candidateIds, VariantStatus.ACTIVE)) {
+            activeVariantsByProduct
+                .computeIfAbsent(variant.getProduct().getId(), k -> new ArrayList<>())
+                .add(variant);
+        }
+
+        Map<Long, Product> productEntitiesById = new HashMap<>();
+        for (Product p : productRepository.findWithDetailsByIdIn(candidateIds)) {
+            productEntitiesById.put(p.getId(), p);
+        }
+
+        List<ProductSummaryResponse> inStockProducts = new ArrayList<>();
+        List<AiCatalogProductContext> contexts = new ArrayList<>();
+
+        for (Long productId : candidateIds) {
+            if (inStockProducts.size() >= limit) {
+                break;
+            }
+            List<ProductVariant> variants = activeVariantsByProduct.getOrDefault(productId, List.of());
+            int totalStock = variants.stream()
+                .mapToInt(v -> v.getStockQuantity() != null ? Math.max(0, v.getStockQuantity()) : 0)
+                .sum();
+            if (totalStock <= 0) {
+                continue;
+            }
+
+            ProductSummaryResponse summary = candidatesById.get(productId);
+            inStockProducts.add(summary);
+
+            Product entity = productEntitiesById.get(productId);
+            String snippet = entity != null ? truncateSnippet(entity.getDescription()) : null;
+
+            List<String> variantLabels = variants.stream()
+                .filter(v -> v.getStockQuantity() != null && v.getStockQuantity() > 0)
+                .limit(5)
+                .map(v -> v.getVariantName() + " - " + v.getPrice().toPlainString() + " VND (còn " + v.getStockQuantity() + ")")
+                .toList();
+
+            contexts.add(AiCatalogProductContext.builder()
+                .id(summary.getId())
+                .name(summary.getName())
+                .brand(summary.getBrand())
+                .categoryName(summary.getCategoryName())
+                .storeName(summary.getStoreName())
+                .minPrice(summary.getMinPrice())
+                .maxPrice(summary.getMaxPrice())
+                .totalStock(totalStock)
+                .variants(variantLabels)
+                .descriptionSnippet(snippet)
+                .build());
+        }
+
+        return new CatalogLookupResult(inStockProducts, contexts);
+    }
+
+    private List<ProductSummaryResponse> verifyRecommendedProducts(
+        List<Long> recommendedProductIds,
+        List<ProductSummaryResponse> dbProducts
+    ) {
+        if (recommendedProductIds == null || recommendedProductIds.isEmpty()) {
+            return dbProducts;
+        }
+
+        Map<Long, ProductSummaryResponse> dbById = new LinkedHashMap<>();
+        for (ProductSummaryResponse product : dbProducts) {
+            dbById.put(product.getId(), product);
+        }
+
+        Set<Long> verifiedIds = new LinkedHashSet<>();
+        for (Long id : recommendedProductIds) {
+            if (id != null && dbById.containsKey(id)) {
+                verifiedIds.add(id);
+            }
+        }
+
+        if (verifiedIds.isEmpty()) {
+            return dbProducts;
+        }
+
+        List<ProductSummaryResponse> verified = new ArrayList<>();
+        for (Long id : verifiedIds) {
+            verified.add(dbById.get(id));
+        }
+        return verified;
+    }
+
+    private NormalizedCriteria normalizeCriteria(AiSearchCriteria raw, List<Category> activeCategories) {
+        String keyword = trimToNull(raw.getKeyword());
+        if (keyword != null && keyword.length() > MAX_KEYWORD_LENGTH) {
+            keyword = keyword.substring(0, MAX_KEYWORD_LENGTH).trim();
+        }
+
+        Long categoryId = null;
+        String resolvedCategoryName = null;
+        String rawCat = trimToNull(raw.getCategoryName());
+        if (rawCat != null) {
+            for (Category cat : activeCategories) {
+                if (cat.getName().equalsIgnoreCase(rawCat)) {
+                    categoryId = cat.getId();
+                    resolvedCategoryName = cat.getName();
+                    break;
+                }
+            }
+        }
+
+        BigDecimal minPrice = raw.getMinPrice();
+        if (minPrice != null && minPrice.compareTo(BigDecimal.ZERO) < 0) {
+            minPrice = null;
+        }
+        BigDecimal maxPrice = raw.getMaxPrice();
+        if (maxPrice != null && maxPrice.compareTo(BigDecimal.ZERO) < 0) {
+            maxPrice = null;
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            BigDecimal temp = minPrice;
+            minPrice = maxPrice;
+            maxPrice = temp;
+        }
+
+        String sort = raw.getSort() != null ? raw.getSort().trim().toLowerCase(Locale.ROOT) : "newest";
+        if (!sort.equals("price_asc") && !sort.equals("price_desc") && !sort.equals("newest")) {
+            sort = "newest";
+        }
+
+        return new NormalizedCriteria(keyword, categoryId, resolvedCategoryName, minPrice, maxPrice, sort);
+    }
+
+    private AiSearchCriteria buildFallbackCriteria(String input) {
+        String keyword = extractFallbackKeyword(input);
+        return AiSearchCriteria.builder()
+            .keyword(keyword)
+            .sort("newest")
+            .outOfScope(false)
+            .comparisonRequested(false)
+            .build();
+    }
+
+    private String extractFallbackKeyword(String input) {
+        if (input == null || input.isBlank()) {
+            return null;
+        }
+        List<String> tokens = new ArrayList<>();
+        for (String token : input.trim().split("\\s+")) {
+            String cleaned = token.replaceAll("[?!.,;:\"'()]", "").trim();
+            if (cleaned.length() >= 2 && !SEARCH_STOP_WORDS.contains(cleaned.toLowerCase(Locale.ROOT))) {
+                tokens.add(cleaned);
+            }
+        }
+        String joined = tokens.isEmpty() ? input.trim() : String.join(" ", tokens);
+        if (joined.length() > MAX_KEYWORD_LENGTH) {
+            joined = joined.substring(0, MAX_KEYWORD_LENGTH).trim();
+        }
+        return joined.isBlank() ? null : joined;
+    }
+
+    private boolean isExplicitlyOutOfScope(String input) {
+        if (input == null || input.isBlank()) {
+            return false;
+        }
+        String lower = input.toLowerCase(Locale.ROOT);
+        for (String pattern : OUT_OF_SCOPE_PATTERNS) {
+            if (lower.contains(pattern)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String truncateSnippet(String description) {
+        if (description == null || description.isBlank()) {
+            return null;
+        }
+        String clean = description.replaceAll("\\s+", " ").trim();
+        if (clean.length() <= MAX_DESCRIPTION_SNIPPET) {
+            return clean;
+        }
+        return clean.substring(0, MAX_DESCRIPTION_SNIPPET) + "...";
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private record NormalizedCriteria(
+        String keyword,
+        Long categoryId,
+        String categoryName,
+        BigDecimal minPrice,
+        BigDecimal maxPrice,
+        String sort
+    ) {}
+
+    private record CatalogLookupResult(
+        List<ProductSummaryResponse> products,
+        List<AiCatalogProductContext> contexts
+    ) {}
+}
