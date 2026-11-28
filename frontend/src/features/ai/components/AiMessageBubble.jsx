@@ -1,0 +1,119 @@
+import { motion, useReducedMotion } from 'framer-motion'
+import { PackageSearch, Sparkles, User } from 'lucide-react'
+import { AiProductCard } from '@/features/ai/components/AiProductCard'
+
+function formatTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat('vi-VN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date)
+}
+
+export function AiMessageBubble({ message }) {
+  const prefersReducedMotion = useReducedMotion()
+  const isUser = message.role === 'user'
+  const products = Array.isArray(message.products) ? message.products : null
+
+  if (isUser) {
+    return (
+      <motion.div
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="flex justify-end gap-2.5"
+      >
+        <div className="flex max-w-[85%] flex-col items-end gap-1 sm:max-w-[75%]">
+          <div className="rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-primary-foreground shadow-xs">
+            {message.content}
+          </div>
+          <span className="px-1 text-[11px] text-muted-foreground tabular-nums">
+            Bạn • {formatTime(message.createdAt)}
+          </span>
+        </div>
+        <span
+          aria-hidden="true"
+          className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-primary ring-1 ring-primary/15"
+        >
+          <User className="size-4" />
+        </span>
+      </motion.div>
+    )
+  }
+
+  return (
+    <motion.div
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: 'easeOut' }}
+      className="flex items-start gap-2.5 sm:gap-3"
+    >
+      <span
+        aria-hidden="true"
+        className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs"
+      >
+        <Sparkles className="size-4" />
+      </span>
+
+      <div className="min-w-0 flex-1 space-y-3">
+        <div className="rounded-2xl rounded-tl-sm border border-border/80 bg-card p-4 shadow-xs">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-foreground">
+                Trợ lý SmartShop
+              </span>
+              {message.isPreview && (
+                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  Xem trước UI
+                </span>
+              )}
+              {message.outOfScope && (
+                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                  Ngoài phạm vi
+                </span>
+              )}
+              {message.fallbackUsed && (
+                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  Tìm kiếm trực tiếp
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] text-muted-foreground tabular-nums">
+              {formatTime(message.createdAt)}
+            </span>
+          </div>
+
+          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
+            {message.content}
+          </p>
+
+          {products && products.length > 0 && (
+            <div className="mt-4 space-y-2.5 border-t border-border/60 pt-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Sản phẩm gợi ý ({products.length})
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {products.map((product) => (
+                  <AiProductCard key={product.id} product={product} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {products && products.length === 0 && !message.outOfScope && (
+            <div className="mt-3.5 flex items-center gap-2.5 rounded-xl border border-dashed border-border bg-muted/35 px-3.5 py-2.5 text-xs text-muted-foreground">
+              <PackageSearch className="size-4 shrink-0 text-primary" aria-hidden="true" />
+              <span>
+                Không có sản phẩm phù hợp để hiển thị. Bạn có thể thử mô tả từ khóa hoặc khoảng giá khác.
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  )
+}

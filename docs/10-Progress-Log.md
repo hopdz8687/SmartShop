@@ -626,3 +626,24 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 87/87 PASS** (0 failures, 0 errors, 0 skipped; gồm `GeminiRestClientTest` 7/7 và `AiAssistantIntegrationTest` 8/8).
 - **Chưa xác minh / Lưu ý**:
   - Kiểm thử tích hợp chạy với `GeminiClient` được mock (`@MockitoBean`) và `GeminiRestClient` test bằng `MockRestServiceServer`; chưa gọi trực tiếp API Google Gemini thật bằng `GEMINI_API_KEY` thực tế.
+
+### Task 10.3.1 – Frontend AI Shopping Assistant UI
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Tạo trang `/ai-assistant` chỉ cho `CUSTOMER` qua `ProtectedRoute` trong `AppRouter.jsx` và bổ sung mục **Trợ lý AI** (`Sparkles`) vào thanh điều hướng Customer trong `AppShell.jsx`.
+  - Xây dựng giao diện `features/ai` đồng bộ với design system SmartShop (Geist Variable, `--primary: #2563eb`, Lucide React icons, Framer Motion tôn trọng `prefers-reduced-motion`):
+    - `AiWelcomeScreen.jsx`: lời chào cá nhân hóa, giới thiệu năng lực trợ lý (tìm kiếm tự nhiên, tư vấn ngân sách, so sánh sản phẩm) và lưới 4 câu hỏi gợi ý tương tác nhanh.
+    - `AiMessageBubble.jsx` & `AiProductCard.jsx`: phân biệt rõ tin nhắn Customer vs AI, khu vực lưới Product Cards sẵn sàng hiển thị kết quả sản phẩm (tái sử dụng `formatPriceRange` từ catalog) và trạng thái khi không có sản phẩm phù hợp.
+    - `AiThinkingIndicator.jsx` & `AiComposer.jsx`: animation chờ phản hồi kèm skeleton preview, ô nhập tự co giãn hỗ trợ `Enter` gửi / `Shift+Enter` xuống dòng, đếm ký tự tối đa 500 và nút tạo cuộc trò chuyện mới.
+  - Chỉ sử dụng state cục bộ và dữ liệu xem trước tách biệt trong `aiSuggestions.js`; chưa kết nối API Backend `/api/v1/ai/*` (để cho Task 10.3.2).
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/ai/{data/aiSuggestions.js,components/AiWelcomeScreen.jsx,components/AiProductCard.jsx,components/AiMessageBubble.jsx,components/AiThinkingIndicator.jsx,components/AiComposer.jsx,pages/AiAssistantPage.jsx}`
+  - [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx), [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx)
+  - [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md)
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (built in 2.17s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt/E2E trên giao diện `/ai-assistant` và chưa kết nối API `/api/v1/ai/chat` / `/api/v1/ai/search` (thuộc Task 10.3.2).

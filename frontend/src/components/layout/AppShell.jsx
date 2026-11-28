@@ -13,6 +13,7 @@ import {
   ReceiptText,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Store,
   Truck,
   User as UserIcon,
@@ -78,6 +79,10 @@ export function AppShell({ children }) {
                 <NavLink to="/orders" className={navLinkClass}>
                   <ReceiptText className="size-4" aria-hidden="true" />
                   Đơn mua
+                </NavLink>
+                <NavLink to="/ai-assistant" className={navLinkClass}>
+                  <Sparkles className="size-4" aria-hidden="true" />
+                  Trợ lý AI
                 </NavLink>
                 <NavLink to="/addresses" className={navLinkClass}>
                   <MapPin className="size-4" aria-hidden="true" />

@@ -3,6 +3,7 @@ import { AccountPage } from '@/features/auth/pages/AccountPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { RegisterPage } from '@/features/auth/pages/RegisterPage'
 import { AddressesPage } from '@/features/address/pages/AddressesPage'
+import { AiAssistantPage } from '@/features/ai/pages/AiAssistantPage'
 import { MessagesPage } from '@/features/chat/pages/MessagesPage'
 import { CartPage } from '@/features/cart/pages/CartPage'
 import { AdminCategoriesPage } from '@/features/catalog/pages/AdminCategoriesPage'
@@ -47,6 +48,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>
+          <Route path="/ai-assistant" element={<AiAssistantPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/:id" element={<OrderDetailPage />} />
           <Route path="/addresses" element={<AddressesPage />} />
