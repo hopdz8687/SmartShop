@@ -87,3 +87,12 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - **TC-CANCEL-01**: Customer hủy Seller Order `PENDING` thành công, hoàn đúng tồn kho, Payment chuyển `CANCELLED`, giữ nguyên snapshot tiền và đồng bộ Order cha sang `CANCELLED`.
 - **TC-CANCEL-02**: Seller hủy Seller Order `PENDING`/`CONFIRMED` thuộc Store mình, không ảnh hưởng Seller Order/tồn kho của Store khác, đồng bộ Order cha khi hủy một phần.
 - **TC-CANCEL-03**: Chặn hủy sai quyền (`403`), sai trạng thái (`409`), thao tác hủy lặp (`409`, không hoàn kho 2 lần) và đơn có Payment `PAID` (`409 PAYMENT_ALREADY_PAID`, giữ nguyên trạng thái & tồn kho).
+
+---
+
+## Cập nhật kiểm thử COD Payment Confirmation (Task 07.9) – 28/11/2026
+
+Đã bổ sung `CodPaymentIntegrationTest` và chạy toàn bộ bộ kiểm thử Backend (`.\mvnw.cmd test`): **62/62 PASS** (0 failures, 0 errors, 0 skipped).
+- **TC-COD-01**: Admin xác nhận đã thu tiền COD qua `PUT /api/v1/admin/payments/{id}/mark-paid` khi `SellerOrder` = `DELIVERED` và `Payment` = `PENDING`; kiểm tra `paymentStatus = PAID`, `paidAt != null`, `collectedBy = fullName Admin`, `note` được lưu đúng và thao tác lặp bị chặn (`409`).
+- **TC-COD-02**: Chặn xác nhận khi `SellerOrder` chưa `DELIVERED` (`SHIPPED`/`PROCESSING` → `409`), chặn khi Payment ở trạng thái `PAID` / `CANCELLED` / `FAILED` (`409`), và trả `404` khi Payment không tồn tại.
+- **TC-COD-03**: Kiểm tra phân quyền chỉ `ADMIN` được phép (`401` khi chưa đăng nhập, `403` cho `CUSTOMER` và `SELLER`).

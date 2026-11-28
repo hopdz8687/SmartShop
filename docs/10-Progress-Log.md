@@ -474,3 +474,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chưa chạy kiểm thử E2E trên trình duyệt kết nối trực tiếp với backend server (`localhost:8080`).
 - **Bước tiếp theo**:
   - Triển khai xác nhận thu tiền COD (`PUT /api/v1/admin/payments/{id}/mark-paid`) và các module còn lại của MVP (Address, Review, Chat, AI).
+
+### Task 07.9 – Backend xác nhận thanh toán COD
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Phạm vi API**:
+  - `PUT /api/v1/admin/payments/{id}/mark-paid`: Admin xác nhận đã thu tiền COD (`PENDING → PAID`) khi `SellerOrder` đã ở trạng thái `DELIVERED`, nhận `note` tùy chọn (tối đa 1000 ký tự), server tự gán `paidAt` và `collectedBy` (`fullName` Admin hiện tại).
+- **File tạo mới / chỉnh sửa**:
+  - [MarkPaymentPaidRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/dto/MarkPaymentPaidRequest.java), [PaymentResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/dto/PaymentResponse.java)
+  - [PaymentRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/repository/PaymentRepository.java) (bổ sung `findWithSellerOrderById`, `markPaidIfPendingAndDelivered`)
+  - [PaymentService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/service/PaymentService.java), [AdminPaymentController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/controller/AdminPaymentController.java)
+  - [CodPaymentIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/order/CodPaymentIntegrationTest.java)
+  - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md,12-Decision-Log.md}`
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 62, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test tích hợp cho luồng xác nhận COD thành công, chặn lặp, chặn sai trạng thái/không tồn tại và phân quyền `ADMIN`).
+- **Vấn đề chưa xử lý / Ngoài phạm vi**:
+  - Chưa triển khai giao diện Frontend xác nhận COD, quy trình hoàn tiền (`REFUNDED`) và thanh toán trực tuyến.

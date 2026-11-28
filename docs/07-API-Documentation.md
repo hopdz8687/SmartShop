@@ -95,9 +95,11 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 |---|---|---|
 | GET | `/seller/orders/{id}/shipment` | Seller xem thông tin vận chuyển đơn thuộc Store mình |
 | PUT | `/admin/shipments/{id}/delivered` | Admin/operator xác nhận giao thành công trong MVP |
-| PUT | `/admin/payments/{id}/mark-paid` | Actor được phân quyền xác nhận đã thu COD |
+| PUT | `/admin/payments/{id}/mark-paid` | Admin xác nhận đã thu tiền COD (`PENDING → PAID`) |
 
-Các endpoint trên là gợi ý thiết kế; trước khi triển khai phải kiểm tra tên cột, enum, vai trò được phép và trạng thái chuyển tiếp trong schema/workflow. Không tạo luồng refund tự động nếu chưa đặc tả.
+`PUT /admin/payments/{id}/mark-paid` (chỉ `ADMIN`): nhận body tùy chọn `{ "note": "..." }` (tối đa 1000 ký tự; không nhận `paidAt`, `collectedBy`, `status` từ Client). Yêu cầu Payment ở trạng thái `PENDING` và `SellerOrder` tương ứng đã ở trạng thái `DELIVERED`. Hệ thống cập nhật có điều kiện sang `PAID`, tự gán `paidAt`, `collectedBy` (`fullName` của Admin hiện tại) và `note`, trả về `PaymentResponse` (`id`, `sellerOrderId`, `paymentMethod`, `amount`, `paymentStatus`, `paidAt`, `collectedBy`, `note`, `createdAt`, `updatedAt`).
+
+Các endpoint trên đã/đang triển khai theo schema v2.1 và workflow hiện tại. Không tạo luồng refund tự động nếu chưa đặc tả.
 
 ## 7.8. Chat
 
