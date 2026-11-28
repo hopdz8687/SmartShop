@@ -112,7 +112,7 @@ class AddressIntegrationTest {
         User customer = createUser("CUSTOMER", "Address Owner");
         String token = tokenFor(customer, "CUSTOMER");
 
-        // 1. Create first address (no isDefault -> auto true)
+        // 1. Create first address even with isDefault=false -> auto true
         String create1 = mockMvc.perform(post("/api/v1/addresses")
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -122,7 +122,8 @@ class AddressIntegrationTest {
                       "phone": "0901234567",
                       "province": "Ho Chi Minh",
                       "ward": "Ben Nghe",
-                      "addressDetail": "123 Le Loi"
+                      "addressDetail": "123 Le Loi",
+                      "isDefault": false
                     }
                     """))
             .andExpect(status().isCreated())
@@ -130,6 +131,25 @@ class AddressIntegrationTest {
             .andExpect(jsonPath("$.data.district").doesNotExist())
             .andReturn().getResponse().getContentAsString();
         Long addr1Id = extractId(create1);
+
+        // Unsetting default on current default address via PUT must be rejected (409)
+        mockMvc.perform(put("/api/v1/addresses/" + addr1Id)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "recipientName": "Nguyen Van A",
+                      "phone": "0901234567",
+                      "province": "Ho Chi Minh",
+                      "ward": "Ben Nghe",
+                      "addressDetail": "123 Le Loi",
+                      "isDefault": false
+                    }
+                    """))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("DEFAULT_ADDRESS_REQUIRED"));
+
+        assertThat(addressRepository.findById(addr1Id).orElseThrow().getIsDefault()).isTrue();
 
         // 2. Create second address as default -> clears addr1 default
         String create2 = mockMvc.perform(post("/api/v1/addresses")

@@ -543,3 +543,6 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java) (khóa `/api/v1/addresses/**` cho `CUSTOMER`)
   - [AddressIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/address/AddressIntegrationTest.java)
   - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`
+- **Điều chỉnh invariant địa chỉ mặc định**:
+  - Địa chỉ đầu tiên luôn tự động là mặc định kể cả khi Client gửi `isDefault=false`.
+  - Chặn bỏ mặc định của địa chỉ hiện tại khi cập nhật (`409 DEFAULT_ADDRESS_REQUIRED`) nếu không chọn địa chỉ thay thế, đảm bảo Customer có địa chỉ luôn có đúng một địa chỉ mặc định.

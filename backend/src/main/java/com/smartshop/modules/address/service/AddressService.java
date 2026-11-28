@@ -35,12 +35,8 @@ public class AddressService {
 
     @Transactional
     public AddressResponse createAddress(Long userId, AddressRequest request) {
-        boolean shouldBeDefault;
-        if (request.getIsDefault() != null) {
-            shouldBeDefault = Boolean.TRUE.equals(request.getIsDefault());
-        } else {
-            shouldBeDefault = addressRepository.countByUserId(userId) == 0;
-        }
+        boolean isFirstAddress = addressRepository.countByUserId(userId) == 0;
+        boolean shouldBeDefault = isFirstAddress || Boolean.TRUE.equals(request.getIsDefault());
 
         if (shouldBeDefault) {
             addressRepository.clearDefaultForUser(userId, LocalDateTime.now());
@@ -65,12 +61,18 @@ public class AddressService {
     public AddressResponse updateAddress(Long userId, Long addressId, AddressRequest request) {
         Address address = findOwnedAddress(userId, addressId);
 
+        if (Boolean.TRUE.equals(address.getIsDefault()) && Boolean.FALSE.equals(request.getIsDefault())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "DEFAULT_ADDRESS_REQUIRED",
+                "Cannot unset default address without selecting another default address"
+            );
+        }
+
         if (Boolean.TRUE.equals(request.getIsDefault())) {
             addressRepository.clearDefaultForUser(userId, LocalDateTime.now());
             address = findOwnedAddress(userId, addressId);
             address.setIsDefault(true);
-        } else if (Boolean.FALSE.equals(request.getIsDefault())) {
-            address.setIsDefault(false);
         }
 
         address.setRecipientName(request.getRecipientName().trim());
