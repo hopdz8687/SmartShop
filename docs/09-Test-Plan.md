@@ -67,3 +67,14 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - Hai Payment có `payment_method = 'COD'`, trạng thái ban đầu `PENDING`.
 - Tồn kho sau checkout theo Variant.
 - Các kiểm thử seed này chỉ xác nhận dữ liệu mẫu; chưa thay thế unit/integration test cho logic transaction và xử lý đồng thời trong Spring Boot.
+
+
+---
+
+## Cập nhật kiểm thử Shipment Management (Task 07.5) – 28/11/2026
+
+Đã bổ sung `ShipmentIntegrationTest` và chạy toàn bộ bộ kiểm thử Backend (`.\mvnw.cmd test`): **56/56 PASS** (0 failures, 0 errors, 0 skipped).
+- **TC-SHIP-01**: Seller chuyển đơn `PROCESSING` → `SHIPPED`, tạo `Shipment` (`IN_TRANSIT`) kèm `providerId`, `trackingCode`, `note` và đồng bộ Order cha.
+- **TC-SHIP-02**: Seller xem thông tin Shipment qua `GET /api/v1/seller/orders/{id}/shipment`.
+- **TC-SHIP-03**: Admin xác nhận giao thành công qua `PUT /api/v1/admin/shipments/{id}/delivered`, cập nhật đồng bộ `Shipment` (`DELIVERED`), `SellerOrder` (`DELIVERED`) và Order cha (`DELIVERED`).
+- **TC-SHIP-04**: Chặn gửi hàng cho đơn `CANCELLED` / `PENDING`, chặn thao tác lặp `ship` / `delivered` (`409`), rollback khi `providerId` không hợp lệ (`404`), và chặn truy cập trái phép (`403` / `401`).

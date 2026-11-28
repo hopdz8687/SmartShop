@@ -91,7 +91,7 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 
 | Method | Endpoint | Chức năng |
 |---|---|---|
-| GET | `/seller-orders/{id}/shipment` | Xem thông tin vận chuyển theo quyền |
+| GET | `/seller/orders/{id}/shipment` | Seller xem thông tin vận chuyển đơn thuộc Store mình |
 | PUT | `/admin/shipments/{id}/delivered` | Admin/operator xác nhận giao thành công trong MVP |
 | PUT | `/admin/payments/{id}/mark-paid` | Actor được phân quyền xác nhận đã thu COD |
 

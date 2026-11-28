@@ -172,6 +172,44 @@ public class OrderService {
         );
     }
 
+    @Transactional
+    public void markSellerOrderShipped(Long sellerOrderId, Long storeId, Long parentOrderId) {
+        int updated = sellerOrderRepository.transitionStatusIfExpected(
+            sellerOrderId,
+            storeId,
+            SellerOrderStatus.PROCESSING,
+            SellerOrderStatus.SHIPPED,
+            LocalDateTime.now()
+        );
+        if (updated == 0) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "INVALID_ORDER_STATE",
+                "Order must be in PROCESSING status to be shipped"
+            );
+        }
+        recalculateParentOrderStatus(parentOrderId);
+    }
+
+    @Transactional
+    public void markSellerOrderDelivered(Long sellerOrderId, Long storeId, Long parentOrderId) {
+        int updated = sellerOrderRepository.transitionStatusIfExpected(
+            sellerOrderId,
+            storeId,
+            SellerOrderStatus.SHIPPED,
+            SellerOrderStatus.DELIVERED,
+            LocalDateTime.now()
+        );
+        if (updated == 0) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "INVALID_ORDER_STATE",
+                "Order must be in SHIPPED status to be marked delivered"
+            );
+        }
+        recalculateParentOrderStatus(parentOrderId);
+    }
+
     private SellerOrderManageResponse transitionSellerOrderStatus(
         Long sellerUserId,
         Long sellerOrderId,

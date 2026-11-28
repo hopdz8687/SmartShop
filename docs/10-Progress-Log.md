@@ -391,3 +391,25 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với backend server đang chạy (`localhost:8080`).
 - **Bước tiếp theo**:
   - Triển khai hủy đơn hàng (Customer & Seller cancellation + hoàn kho) và Shipment/COD.
+
+### Task 07.5 – Backend Shipment Management
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Phạm vi API**:
+  - `PUT /api/v1/seller/orders/{id}/ship`: Seller chuyển đơn `PROCESSING` → `SHIPPED`, tạo `Shipment` (tùy chọn `providerId`, `trackingCode`, `note`) và đồng bộ Order tổng.
+  - `GET /api/v1/seller/orders/{id}/shipment`: Seller xem `Shipment` của đơn thuộc Store mình.
+  - `PUT /api/v1/admin/shipments/{id}/delivered`: Admin xác nhận giao thành công, cập nhật có điều kiện `Shipment` → `DELIVERED`, `SellerOrder` → `DELIVERED` và đồng bộ Order tổng.
+- **File tạo mới / chỉnh sửa**:
+  - `backend/.../shipment/entity/{Shipment,ShipmentStatus,ShippingProvider,ShippingProviderStatus}.java`
+  - `backend/.../shipment/repository/{ShipmentRepository,ShippingProviderRepository}.java`
+  - `backend/.../shipment/dto/{ShipOrderRequest,ShipmentResponse}.java`
+  - `backend/.../shipment/service/ShipmentService.java`, `backend/.../shipment/controller/AdminShipmentController.java`
+  - `backend/.../order/service/OrderService.java` (bổ sung `markSellerOrderShipped`, `markSellerOrderDelivered`)
+  - `backend/.../order/controller/SellerOrderController.java` (bổ sung `PUT /{id}/ship`, `GET /{id}/shipment`)
+  - `backend/src/test/java/com/smartshop/modules/shipment/ShipmentIntegrationTest.java`
+  - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 56, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test mới cho Shipment flow, state/cancelled/rollback và phân quyền).
+- **Vấn đề còn lại / Ngoài phạm vi**:
+  - Chưa triển khai hủy đơn (`cancel`), xác nhận thu tiền COD (`mark-paid`) và giao diện Frontend cho Shipment.

@@ -3,7 +3,11 @@ package com.smartshop.modules.order.controller;
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.order.dto.SellerOrderManageResponse;
 import com.smartshop.modules.order.service.OrderService;
+import com.smartshop.modules.shipment.dto.ShipOrderRequest;
+import com.smartshop.modules.shipment.dto.ShipmentResponse;
+import com.smartshop.modules.shipment.service.ShipmentService;
 import com.smartshop.security.CustomUserDetails;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -12,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -20,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SellerOrderController {
 
     private final OrderService orderService;
+    private final ShipmentService shipmentService;
 
-    public SellerOrderController(OrderService orderService) {
+    public SellerOrderController(OrderService orderService, ShipmentService shipmentService) {
         this.orderService = orderService;
+        this.shipmentService = shipmentService;
     }
 
     @GetMapping
@@ -67,5 +74,28 @@ public class SellerOrderController {
             currentUser.getUserId(), id
         );
         return ResponseEntity.ok(ApiResponse.ok("Seller order is now processing", updated));
+    }
+
+    @PutMapping("/{id}/ship")
+    public ResponseEntity<ApiResponse<ShipmentResponse>> shipOrder(
+        @PathVariable Long id,
+        @Valid @RequestBody(required = false) ShipOrderRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        ShipmentResponse shipment = shipmentService.shipSellerOrder(
+            currentUser.getUserId(), id, request
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Seller order shipped", shipment));
+    }
+
+    @GetMapping("/{id}/shipment")
+    public ResponseEntity<ApiResponse<ShipmentResponse>> getShipment(
+        @PathVariable Long id,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        ShipmentResponse shipment = shipmentService.getSellerOrderShipment(
+            currentUser.getUserId(), id
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Shipment retrieved", shipment));
     }
 }
