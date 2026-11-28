@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AccountPage } from '@/features/auth/pages/AccountPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { RegisterPage } from '@/features/auth/pages/RegisterPage'
+import { AddressesPage } from '@/features/address/pages/AddressesPage'
 import { CartPage } from '@/features/cart/pages/CartPage'
 import { AdminCategoriesPage } from '@/features/catalog/pages/AdminCategoriesPage'
 import { ProductDetailPage } from '@/features/catalog/pages/ProductDetailPage'
@@ -41,6 +42,7 @@ export function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/:id" element={<OrderDetailPage />} />
+          <Route path="/addresses" element={<AddressesPage />} />
           <Route path="/seller-application" element={<SellerApplicationPage />} />
         </Route>
 

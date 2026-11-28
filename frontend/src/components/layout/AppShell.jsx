@@ -7,6 +7,7 @@ import {
   FolderTree,
   Loader2,
   LogOut,
+  MapPin,
   Package,
   ReceiptText,
   ShoppingBag,
@@ -76,6 +77,10 @@ export function AppShell({ children }) {
                 <NavLink to="/orders" className={navLinkClass}>
                   <ReceiptText className="size-4" aria-hidden="true" />
                   Đơn mua
+                </NavLink>
+                <NavLink to="/addresses" className={navLinkClass}>
+                  <MapPin className="size-4" aria-hidden="true" />
+                  Sổ địa chỉ
                 </NavLink>
                 <NavLink to="/seller-application" className={navLinkClass}>
                   <UserCheck className="size-4" aria-hidden="true" />

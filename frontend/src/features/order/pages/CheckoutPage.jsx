@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -12,8 +12,10 @@ import {
   Loader2,
   MapPin,
   Package,
+  Plus,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Store,
   Truck,
 } from 'lucide-react'
@@ -29,6 +31,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AddressFormDialog } from '@/features/address/components/AddressFormDialog'
+import {
+  useAddressesQuery,
+  useCreateAddressMutation,
+} from '@/features/address/hooks/useAddresses'
 import { CART_QUERY_KEY, useCartQuery } from '@/features/cart/hooks/useCart'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
@@ -59,8 +66,14 @@ export function CheckoutPage() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const cartQuery = useCartQuery()
+  const addressesQuery = useAddressesQuery()
+  const createAddressMutation = useCreateAddressMutation()
   const [placedOrder, setPlacedOrder] = useState(null)
   const [apiError, setApiError] = useState(null)
+  const [selectedAddressId, setSelectedAddressId] = useState(null)
+  const [isAddAddressOpen, setIsAddAddressOpen] = useState(false)
+  const [addAddressError, setAddAddressError] = useState(null)
+  const hasInitializedAddressRef = useRef(false)
 
   const selectedIds = useMemo(() => {
     const fromState = location.state?.selectedCartItemIds
@@ -103,12 +116,13 @@ export function CheckoutPage() {
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(checkoutSchema),
-    values: {
-      recipientName: user?.fullName || '',
-      recipientPhone: user?.phone || '',
+    defaultValues: {
+      recipientName: '',
+      recipientPhone: '',
       shippingProvince: '',
       shippingDistrict: '',
       shippingWard: '',
@@ -116,6 +130,51 @@ export function CheckoutPage() {
       customerNote: '',
     },
   })
+
+  const savedAddresses = useMemo(() => addressesQuery.data || [], [addressesQuery.data])
+  const preferredAddress = useMemo(
+    () => savedAddresses.find((a) => a.isDefault) || savedAddresses[0] || null,
+    [savedAddresses],
+  )
+  const effectiveSelectedAddressId = selectedAddressId ?? preferredAddress?.id ?? null
+
+  const applyAddressToForm = useCallback(
+    (addr) => {
+      setValue('recipientName', addr.recipientName || '', { shouldValidate: true })
+      setValue('recipientPhone', addr.phone || '', { shouldValidate: true })
+      setValue('shippingProvince', addr.province || '', { shouldValidate: true })
+      setValue('shippingDistrict', addr.district || '', { shouldValidate: true })
+      setValue('shippingWard', addr.ward || '', { shouldValidate: true })
+      setValue('shippingAddress', addr.addressDetail || '', { shouldValidate: true })
+    },
+    [setValue],
+  )
+
+  useEffect(() => {
+    if (hasInitializedAddressRef.current || !addressesQuery.isSuccess) return
+    hasInitializedAddressRef.current = true
+    if (preferredAddress) {
+      applyAddressToForm(preferredAddress)
+    } else if (user) {
+      setValue('recipientName', user.fullName || '')
+      setValue('recipientPhone', user.phone || '')
+    }
+  }, [addressesQuery.isSuccess, preferredAddress, user, setValue, applyAddressToForm])
+
+  const handleCreateAddressAtCheckout = (payload) => {
+    setAddAddressError(null)
+    createAddressMutation.mutate(payload, {
+      onSuccess: (res) => {
+        const created = res.data
+        setIsAddAddressOpen(false)
+        setSelectedAddressId(created.id)
+        applyAddressToForm(created)
+      },
+      onError: (err) => {
+        setAddAddressError(err?.message || 'Không thể thêm địa chỉ mới.')
+      },
+    })
+  }
 
   const checkoutMutation = useMutation({
     mutationFn: (values) =>
@@ -379,17 +438,133 @@ export function CheckoutPage() {
 
               <Card className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="size-5 text-primary" aria-hidden="true" />
-                    <div>
-                      <CardTitle className="text-lg">Địa chỉ nhận hàng</CardTitle>
-                      <CardDescription>
-                        Thông tin người nhận được lưu cố định trên đơn hàng.
-                      </CardDescription>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <MapPin className="size-5 text-primary" aria-hidden="true" />
+                      <div>
+                        <CardTitle className="text-lg">Địa chỉ nhận hàng</CardTitle>
+                        <CardDescription>
+                          Thông tin người nhận được lưu cố định trên đơn hàng.
+                        </CardDescription>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setAddAddressError(null)
+                          setIsAddAddressOpen(true)
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Thêm địa chỉ mới
+                      </Button>
+                      <Button asChild variant="ghost" size="sm">
+                        <Link to="/addresses">Quản lý sổ địa chỉ</Link>
+                      </Button>
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
+                <CardContent className="space-y-5 pt-5">
+                  <div className="space-y-2.5">
+                    <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                      Sổ địa chỉ đã lưu
+                    </p>
+                    {addressesQuery.isLoading ? (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <Skeleton className="h-20 w-full rounded-lg" />
+                        <Skeleton className="h-20 w-full rounded-lg" />
+                      </div>
+                    ) : addressesQuery.isError ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                        <span>
+                          {addressesQuery.error?.message ||
+                            'Không thể tải sổ địa chỉ đã lưu.'}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => addressesQuery.refetch()}
+                          className="h-7 cursor-pointer bg-white text-xs"
+                        >
+                          Thử lại
+                        </Button>
+                      </div>
+                    ) : savedAddresses.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-border bg-muted/20 px-3.5 py-3 text-xs text-muted-foreground">
+                        Bạn chưa có địa chỉ nào trong sổ địa chỉ. Nhấn{' '}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddAddressError(null)
+                            setIsAddAddressOpen(true)
+                          }}
+                          className="font-semibold text-primary underline underline-offset-2"
+                        >
+                          Thêm địa chỉ mới
+                        </button>{' '}
+                        hoặc nhập trực tiếp thông tin giao hàng bên dưới.
+                      </div>
+                    ) : (
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        {savedAddresses.map((addr) => {
+                          const isSelected = effectiveSelectedAddressId === addr.id
+                          return (
+                            <button
+                              key={addr.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedAddressId(addr.id)
+                                applyAddressToForm(addr)
+                              }}
+                              className={`flex flex-col items-start gap-1 rounded-lg border p-3 text-left text-xs transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'border-primary bg-secondary/40 ring-1 ring-primary/30'
+                                  : 'border-border/80 bg-card hover:border-primary/40 hover:bg-muted/20'
+                              }`}
+                            >
+                              <div className="flex w-full items-center justify-between gap-2">
+                                <span className="font-semibold text-foreground">
+                                  {addr.recipientName} • {addr.phone}
+                                </span>
+                                {addr.isDefault && (
+                                  <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                    <Star
+                                      className="size-2.5 fill-current"
+                                      aria-hidden="true"
+                                    />
+                                    Mặc định
+                                  </span>
+                                )}
+                              </div>
+                              <p className="line-clamp-2 text-muted-foreground">
+                                {[
+                                  addr.addressDetail,
+                                  addr.ward,
+                                  addr.district,
+                                  addr.province,
+                                ]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </p>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {savedAddresses.length > 0 && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Chỉnh sửa các ô bên dưới chỉ áp dụng cho đơn hàng này và không làm
+                        thay đổi địa chỉ đã lưu.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid gap-4 border-t border-border/60 pt-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="recipientName">
                       Họ tên người nhận <span className="text-destructive">*</span>
@@ -493,6 +668,7 @@ export function CheckoutPage() {
                       className="w-full min-w-0 rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                       {...register('customerNote')}
                     />
+                  </div>
                   </div>
                 </CardContent>
               </Card>
@@ -663,6 +839,18 @@ export function CheckoutPage() {
           </form>
         )}
       </div>
+
+      <AddressFormDialog
+        open={isAddAddressOpen}
+        isFirstAddress={savedAddresses.length === 0}
+        isPending={createAddressMutation.isPending}
+        errorMessage={addAddressError}
+        onClose={() => {
+          setIsAddAddressOpen(false)
+          setAddAddressError(null)
+        }}
+        onSubmit={handleCreateAddressAtCheckout}
+      />
     </AppShell>
   )
 }

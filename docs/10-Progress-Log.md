@@ -546,3 +546,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Điều chỉnh invariant địa chỉ mặc định**:
   - Địa chỉ đầu tiên luôn tự động là mặc định kể cả khi Client gửi `isDefault=false`.
   - Chặn bỏ mặc định của địa chỉ hiện tại khi cập nhật (`409 DEFAULT_ADDRESS_REQUIRED`) nếu không chọn địa chỉ thay thế, đảm bảo Customer có địa chỉ luôn có đúng một địa chỉ mặc định.
+
+### Task 08.2 – Frontend Address Management
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Tạo feature `address` (`addressApi.js`, `addressSchema.js`, `useAddresses.js`, `AddressFormDialog.jsx`, `DeleteAddressDialog.jsx`, `AddressesPage.jsx`).
+  - Route `/addresses` (chỉ `CUSTOMER`) và menu **Sổ địa chỉ** trên `AppShell.jsx`: hiển thị danh sách địa chỉ dạng card, làm nổi bật địa chỉ mặc định, hỗ trợ thêm/sửa/xóa (có hộp thoại xác nhận) và đặt mặc định; đầy đủ loading, empty, error và feedback state.
+  - Tích hợp sổ địa chỉ vào `CheckoutPage.jsx`: tự động tải và điền địa chỉ mặc định (nếu có), cho phép chọn địa chỉ khác hoặc thêm địa chỉ mới ngay tại Checkout, giữ nguyên snapshot trên đơn hàng và không tự ý ghi đè Address đã lưu khi người dùng chỉnh tay tại Checkout.
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/address/{api/addressApi.js,schemas/addressSchema.js,hooks/useAddresses.js,components/AddressFormDialog.jsx,components/DeleteAddressDialog.jsx,pages/AddressesPage.jsx}`
+  - [CheckoutPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/order/pages/CheckoutPage.jsx)
+  - [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx), [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx)
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn).
+  - `npm.cmd run build` (`vite build`): **PASS**.
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp frontend với backend server (`localhost:8080`) cho luồng CRUD địa chỉ và Checkout.
