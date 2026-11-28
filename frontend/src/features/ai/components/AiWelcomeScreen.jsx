@@ -84,7 +84,7 @@ export function AiWelcomeScreen({ userName, onSelectPrompt, disabled }) {
                 key={item.id}
                 type="button"
                 disabled={disabled}
-                onClick={() => onSelectPrompt(item.prompt)}
+                onClick={() => onSelectPrompt(item.prompt, item.mode)}
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: prefersReducedMotion ? 0 : idx * 0.04 }}

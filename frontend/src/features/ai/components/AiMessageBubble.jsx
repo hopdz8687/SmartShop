@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { PackageSearch, Sparkles, User } from 'lucide-react'
+import { PackageSearch, SlidersHorizontal, Sparkles, User } from 'lucide-react'
 import { AiProductCard } from '@/features/ai/components/AiProductCard'
+import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 
 function formatTime(value) {
   if (!value) return ''
@@ -16,6 +17,21 @@ export function AiMessageBubble({ message }) {
   const prefersReducedMotion = useReducedMotion()
   const isUser = message.role === 'user'
   const products = Array.isArray(message.products) ? message.products : null
+  const filters = message.appliedFilters
+
+  const filterChips = []
+  if (filters?.keyword) {
+    filterChips.push(`Từ khóa: ${filters.keyword}`)
+  }
+  if (filters?.categoryName) {
+    filterChips.push(`Danh mục: ${filters.categoryName}`)
+  }
+  if (filters?.minPrice != null) {
+    filterChips.push(`Từ ${formatCurrency(filters.minPrice)}`)
+  }
+  if (filters?.maxPrice != null) {
+    filterChips.push(`Đến ${formatCurrency(filters.maxPrice)}`)
+  }
 
   if (isUser) {
     return (
@@ -64,9 +80,9 @@ export function AiMessageBubble({ message }) {
               <span className="text-xs font-semibold text-foreground">
                 Trợ lý SmartShop
               </span>
-              {message.isPreview && (
+              {message.mode === 'search' && (
                 <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">
-                  Xem trước UI
+                  Tìm kiếm nhanh
                 </span>
               )}
               {message.outOfScope && (
@@ -88,6 +104,23 @@ export function AiMessageBubble({ message }) {
           <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
             {message.content}
           </p>
+
+          {filterChips.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                <SlidersHorizontal className="size-3" aria-hidden="true" />
+                Bộ lọc đã áp dụng:
+              </span>
+              {filterChips.map((chip) => (
+                <span
+                  key={chip}
+                  className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
+          )}
 
           {products && products.length > 0 && (
             <div className="mt-4 space-y-2.5 border-t border-border/60 pt-3.5">

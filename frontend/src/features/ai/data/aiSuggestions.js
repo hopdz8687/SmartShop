@@ -24,14 +24,16 @@ export const AI_CAPABILITIES = [
 export const AI_SUGGESTED_PROMPTS = [
   {
     id: 'budget-headphones',
-    category: 'Ngân sách',
-    icon: 'wallet',
+    category: 'Tìm kiếm',
+    mode: 'search',
+    icon: 'search',
     title: 'Tai nghe dưới 500.000đ',
     prompt: 'Tìm giúp tôi tai nghe bluetooth dưới 500.000đ đang còn hàng',
   },
   {
     id: 'compare-options',
     category: 'So sánh',
+    mode: 'chat',
     icon: 'scale',
     title: 'So sánh lựa chọn bán chạy',
     prompt: 'So sánh giúp tôi các mẫu áo thun cotton phổ biến và giá tốt nhất',
@@ -39,6 +41,7 @@ export const AI_SUGGESTED_PROMPTS = [
   {
     id: 'gift-suggestion',
     category: 'Tư vấn',
+    mode: 'chat',
     icon: 'sparkles',
     title: 'Gợi ý quà tặng công nghệ',
     prompt: 'Tư vấn phụ kiện công nghệ làm quà tặng trong khoảng 300k đến 700k',
@@ -46,55 +49,9 @@ export const AI_SUGGESTED_PROMPTS = [
   {
     id: 'quick-search',
     category: 'Tìm nhanh',
-    icon: 'search',
+    mode: 'search',
+    icon: 'wallet',
     title: 'Sản phẩm mới về hôm nay',
-    prompt: 'Gợi ý cho tôi các sản phẩm nổi bật mới mở bán trên SmartShop',
+    prompt: 'Tìm các sản phẩm nổi bật mới mở bán trên SmartShop',
   },
 ]
-
-/**
- * Local UI-only preview responder for Task 10.3.1.
- * Will be replaced by real /api/v1/ai/chat integration in Task 10.3.2.
- */
-export function buildPreviewAssistantReply(userText) {
-  const normalized = userText.trim().toLowerCase()
-
-  if (normalized.includes('không có') || normalized.includes('empty')) {
-    return {
-      reply:
-        'Chế độ xem trước UI: chưa có sản phẩm mẫu phù hợp với từ khóa này. Khi kết nối Backend ở bước tiếp theo, hệ thống sẽ hiển thị kết quả thật từ catalog SmartShop.',
-      products: [],
-      isPreview: true,
-    }
-  }
-
-  return {
-    reply:
-      'Đây là giao diện phản hồi xem trước cho câu hỏi của bạn. Ở Task 10.3.2, khu vực bên dưới sẽ hiển thị các Product Card thực tế do Backend xác thực từ catalog SmartShop.',
-    products: [
-      {
-        id: 'preview-1',
-        categoryName: 'Gợi ý phù hợp',
-        brand: 'SmartShop Preview',
-        name: 'Khung hiển thị Product Card #1 (sẵn sàng kết nối API)',
-        minPrice: 249000,
-        maxPrice: 299000,
-        storeName: 'Gian hàng đối tác SmartShop',
-        primaryImageUrl: null,
-        isPreviewPlaceholder: true,
-      },
-      {
-        id: 'preview-2',
-        categoryName: 'So sánh giá tốt',
-        brand: 'SmartShop Preview',
-        name: 'Khung hiển thị Product Card #2 (sẵn sàng kết nối API)',
-        minPrice: 390000,
-        maxPrice: 390000,
-        storeName: 'Cửa hàng chính hãng',
-        primaryImageUrl: null,
-        isPreviewPlaceholder: true,
-      },
-    ],
-    isPreview: true,
-  }
-}

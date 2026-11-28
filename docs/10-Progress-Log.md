@@ -647,3 +647,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (built in 2.17s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt/E2E trên giao diện `/ai-assistant` và chưa kết nối API `/api/v1/ai/chat` / `/api/v1/ai/search` (thuộc Task 10.3.2).
+
+### Task 10.3.2 – Frontend AI API Integration
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Tạo [aiApi.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/api/aiApi.js) gọi `POST /api/v1/ai/chat` (`{ message }`) và `POST /api/v1/ai/search` (`{ query }`) qua `apiClient` (timeout 25s, không lưu hay gửi `GEMINI_API_KEY` từ Frontend).
+  - Tạo [useAiAssistant.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/hooks/useAiAssistant.js) dùng TanStack Query `useMutation` (`useAiChatMutation`, `useAiSearchMutation`).
+  - Loại bỏ dữ liệu xem trước mock trong [aiSuggestions.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/data/aiSuggestions.js); kết nối [AiAssistantPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/pages/AiAssistantPage.jsx) với API thật, hỗ trợ chuyển chế độ **Tư vấn & So sánh** (`/ai/chat`) và **Tìm kiếm nhanh** (`/ai/search`) trên [AiComposer.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/components/AiComposer.jsx).
+  - Hiển thị ngay tin nhắn Customer và `AiThinkingIndicator`, khóa gửi trùng khi `isPending`, hiển thị `appliedFilters` và thẻ sản phẩm thật trên [AiMessageBubble.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/components/AiMessageBubble.jsx), hiển thị lỗi kèm nút **Thử lại** khi API lỗi/timeout, và reset sạch state khi nhấn **Cuộc trò chuyện mới**.
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/ai/api/aiApi.js` (mới)
+  - `frontend/src/features/ai/hooks/useAiAssistant.js` (mới)
+  - `frontend/src/features/ai/{data/aiSuggestions.js,components/AiWelcomeScreen.jsx,components/AiMessageBubble.jsx,components/AiComposer.jsx,pages/AiAssistantPage.jsx}`
+  - [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md)
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn, 78 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (2.48s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt/E2E thực tế kết nối `/ai-assistant` với Backend đang chạy và `GEMINI_API_KEY` thực tế (do chưa chạy live server + trình duyệt trong phiên này).
