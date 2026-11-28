@@ -524,3 +524,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Bổ sung `getAdminPendingShipments` và `getAdminPendingCodPayments` trong `orderApi.js`.
   - Thay form nhập Shipment ID ở `AdminShipmentsPage.jsx` (`/admin/shipments`) bằng danh sách đơn đang giao có tìm kiếm, phân trang, loading/empty/error state, hộp thoại xác nhận **Xác nhận đã giao** và tự động refetch sau khi xác nhận.
   - Thay form nhập Payment ID ở `AdminCodPaymentsPage.jsx` (`/admin/payments`) bằng danh sách COD chờ thu có tìm kiếm, phân trang, loading/empty/error state, hộp thoại xác nhận **Xác nhận đã thu COD** kèm ô nhập ghi chú tùy chọn (tối đa 1000 ký tự) và tự động refetch sau khi xác nhận.
+
+### Task 08.1 – Backend Address Management
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Phạm vi API (chỉ `CUSTOMER`)**:
+  - `GET /api/v1/addresses`: danh sách địa chỉ của Customer hiện tại (mặc định lên đầu).
+  - `POST /api/v1/addresses`: thêm địa chỉ mới, validate theo DDL `addresses`.
+  - `PUT /api/v1/addresses/{id}`: cập nhật địa chỉ thuộc Customer hiện tại.
+  - `PUT /api/v1/addresses/{id}/default`: đặt địa chỉ làm mặc định (bỏ mặc định cũ và gán mặc định mới trong cùng transaction).
+  - `DELETE /api/v1/addresses/{id}`: xóa địa chỉ thuộc Customer hiện tại (tự động chọn địa chỉ còn lại làm mặc định nếu xóa địa chỉ mặc định).
+- **File tạo mới / chỉnh sửa**:
+  - [Address.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/entity/Address.java)
+  - [AddressRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/repository/AddressRepository.java)
+  - [AddressRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/dto/AddressRequest.java), [AddressResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/dto/AddressResponse.java)
+  - [AddressService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/service/AddressService.java), [AddressController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/address/controller/AddressController.java)
+  - [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java) (khóa `/api/v1/addresses/**` cho `CUSTOMER`)
+  - [AddressIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/address/AddressIntegrationTest.java)
+  - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`

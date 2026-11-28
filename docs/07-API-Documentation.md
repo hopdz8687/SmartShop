@@ -26,12 +26,13 @@
 
 | Method | Endpoint | Chức năng |
 |---|---|---|
-| GET | `/addresses` | Danh sách địa chỉ của user hiện tại |
-| POST | `/addresses` | Tạo địa chỉ |
-| PUT | `/addresses/{id}` | Cập nhật địa chỉ thuộc user hiện tại |
-| DELETE | `/addresses/{id}` | Xóa địa chỉ thuộc user hiện tại |
+| GET | `/addresses` | Danh sách địa chỉ của Customer hiện tại (mặc định lên đầu) |
+| POST | `/addresses` | Tạo địa chỉ mới (tự bỏ mặc định cũ nếu đặt mặc định) |
+| PUT | `/addresses/{id}` | Cập nhật địa chỉ thuộc Customer hiện tại |
+| PUT | `/addresses/{id}/default` | Đặt địa chỉ thuộc Customer hiện tại làm mặc định |
+| DELETE | `/addresses/{id}` | Xóa địa chỉ thuộc Customer hiện tại (tự chuyển mặc định nếu xóa địa chỉ mặc định) |
 
-Checkout phải copy snapshot địa chỉ vào Order; không chỉ lưu một tham chiếu Address.
+Tất cả endpoint `/api/v1/addresses/**` chỉ cho phép vai trò `CUSTOMER`; `userId` lấy từ Security Context. Checkout phải copy snapshot địa chỉ vào Order; không chỉ lưu một tham chiếu Address.
 
 ## 7.4. Seller Application và Store
 

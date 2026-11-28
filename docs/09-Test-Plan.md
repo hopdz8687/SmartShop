@@ -103,3 +103,13 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 
 - **TC-ADM-LIST-01 (`GET /api/v1/admin/shipments/pending-delivery`)**: Admin lấy danh sách Shipment chưa `DELIVERED` của đơn `SHIPPED`, sắp xếp mới nhất trước, hỗ trợ tìm kiếm `keyword` theo `sellerOrderCode`, loại trừ đơn đã `DELIVERED`, và chặn `CUSTOMER` / `SELLER` (`403`) / chưa đăng nhập (`401`).
 - **TC-ADM-LIST-02 (`GET /api/v1/admin/payments/pending`)**: Admin lấy danh sách COD `PENDING` của đơn `DELIVERED`, sắp xếp mới nhất trước, hỗ trợ tìm kiếm `keyword` theo `sellerOrderCode`, loại trừ Payment `PAID` và đơn chưa `DELIVERED`, và chặn `CUSTOMER` / `SELLER` (`403`) / chưa đăng nhập (`401`).
+
+---
+
+## Cập nhật kiểm thử Address Management (Task 08.1) – 28/11/2026
+
+Đã bổ sung `AddressIntegrationTest`:
+- **TC-ADDR-01**: `CUSTOMER` thực hiện đầy đủ CRUD (`GET`, `POST`, `PUT`, `DELETE`), đặt/chuyển địa chỉ mặc định (`PUT /api/v1/addresses/{id}/default`) và tự động chuyển mặc định sang địa chỉ còn lại khi xóa địa chỉ mặc định.
+- **TC-ADDR-02**: Cô lập dữ liệu giữa các Customer (`403 ACCESS_DENIED` khi truy cập địa chỉ của người khác), trả `404 ADDRESS_NOT_FOUND` khi ID không tồn tại và `400` khi dữ liệu không hợp lệ.
+- **TC-ADDR-03**: Phân quyền chỉ `CUSTOMER` (`403` cho `SELLER` / `ADMIN`, `401` khi chưa đăng nhập).
+- **TC-ADDR-04**: Kiểm chứng transaction/rollback khi `setDefaultAddress` lỗi giữa chừng — địa chỉ mặc định cũ vẫn được giữ nguyên.
