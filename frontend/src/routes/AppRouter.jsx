@@ -9,6 +9,7 @@ import { ProductsPage } from '@/features/catalog/pages/ProductsPage'
 import { SellerProductFormPage } from '@/features/catalog/pages/SellerProductFormPage'
 import { SellerProductsPage } from '@/features/catalog/pages/SellerProductsPage'
 import { CheckoutPage } from '@/features/order/pages/CheckoutPage'
+import { AdminCodPaymentsPage } from '@/features/order/pages/AdminCodPaymentsPage'
 import { AdminShipmentsPage } from '@/features/order/pages/AdminShipmentsPage'
 import { OrderDetailPage } from '@/features/order/pages/OrderDetailPage'
 import { OrdersPage } from '@/features/order/pages/OrdersPage'
@@ -55,6 +56,7 @@ export function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
           <Route path="/admin/categories" element={<AdminCategoriesPage />} />
           <Route path="/admin/shipments" element={<AdminShipmentsPage />} />
+          <Route path="/admin/payments" element={<AdminCodPaymentsPage />} />
           <Route
             path="/admin/seller-applications"
             element={<AdminSellerApplicationsPage />}

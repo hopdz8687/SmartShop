@@ -96,3 +96,10 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - **TC-COD-01**: Admin xác nhận đã thu tiền COD qua `PUT /api/v1/admin/payments/{id}/mark-paid` khi `SellerOrder` = `DELIVERED` và `Payment` = `PENDING`; kiểm tra `paymentStatus = PAID`, `paidAt != null`, `collectedBy = fullName Admin`, `note` được lưu đúng và thao tác lặp bị chặn (`409`).
 - **TC-COD-02**: Chặn xác nhận khi `SellerOrder` chưa `DELIVERED` (`SHIPPED`/`PROCESSING` → `409`), chặn khi Payment ở trạng thái `PAID` / `CANCELLED` / `FAILED` (`409`), và trả `404` khi Payment không tồn tại.
 - **TC-COD-03**: Kiểm tra phân quyền chỉ `ADMIN` được phép (`401` khi chưa đăng nhập, `403` cho `CUSTOMER` và `SELLER`).
+
+---
+
+## Cập nhật kiểm thử Admin Pending Lists (28/11/2026)
+
+- **TC-ADM-LIST-01 (`GET /api/v1/admin/shipments/pending-delivery`)**: Admin lấy danh sách Shipment chưa `DELIVERED` của đơn `SHIPPED`, sắp xếp mới nhất trước, hỗ trợ tìm kiếm `keyword` theo `sellerOrderCode`, loại trừ đơn đã `DELIVERED`, và chặn `CUSTOMER` / `SELLER` (`403`) / chưa đăng nhập (`401`).
+- **TC-ADM-LIST-02 (`GET /api/v1/admin/payments/pending`)**: Admin lấy danh sách COD `PENDING` của đơn `DELIVERED`, sắp xếp mới nhất trước, hỗ trợ tìm kiếm `keyword` theo `sellerOrderCode`, loại trừ Payment `PAID` và đơn chưa `DELIVERED`, và chặn `CUSTOMER` / `SELLER` (`403`) / chưa đăng nhập (`401`).

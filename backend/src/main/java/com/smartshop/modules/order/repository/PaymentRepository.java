@@ -1,6 +1,8 @@
 package com.smartshop.modules.order.repository;
 
 import com.smartshop.modules.order.entity.Payment;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,6 +20,16 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Optional<Payment> findWithSellerOrderById(Long id);
 
     java.util.List<Payment> findBySellerOrderIdIn(java.util.List<Long> sellerOrderIds);
+
+    @EntityGraph(attributePaths = {"sellerOrder", "sellerOrder.store", "sellerOrder.order"})
+    @Query("""
+        SELECT p FROM Payment p
+        WHERE p.paymentMethod = com.smartshop.modules.order.entity.PaymentMethod.COD
+          AND p.paymentStatus = com.smartshop.modules.order.entity.PaymentStatus.PENDING
+          AND p.sellerOrder.status = com.smartshop.modules.order.entity.SellerOrderStatus.DELIVERED
+          AND (:keyword IS NULL OR LOWER(p.sellerOrder.sellerOrderCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
+        """)
+    Page<Payment> findPendingCodPayments(@Param("keyword") String keyword, Pageable pageable);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""

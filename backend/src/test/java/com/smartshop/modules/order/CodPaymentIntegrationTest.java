@@ -253,4 +253,66 @@ class CodPaymentIntegrationTest {
         mockMvc.perform(put("/api/v1/admin/payments/" + payment.getId() + "/mark-paid"))
             .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void adminShouldListPendingCodPaymentsWithSearchPaginationAndAuth() throws Exception {
+        User customer = createUser("CUSTOMER", "Buyer Pending");
+        User seller = createUser("SELLER", "Seller Pending");
+        User admin = createUser("ADMIN", "Admin Pending");
+        Store store = createStore(seller);
+
+        Payment deliveredPending1 = createPayment(customer, store, SellerOrderStatus.DELIVERED, PaymentStatus.PENDING);
+        Payment deliveredPending2 = createPayment(customer, store, SellerOrderStatus.DELIVERED, PaymentStatus.PENDING);
+        Payment deliveredPaid = createPayment(customer, store, SellerOrderStatus.DELIVERED, PaymentStatus.PAID);
+        Payment shippedPending = createPayment(customer, store, SellerOrderStatus.SHIPPED, PaymentStatus.PENDING);
+
+        String adminToken = tokenFor(admin, "ADMIN");
+        String custToken = tokenFor(customer, "CUSTOMER");
+        String sellerToken = tokenFor(seller, "SELLER");
+
+        // Admin lists pending COD payments (newest first: deliveredPending2 before deliveredPending1)
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("page", "0")
+                .param("size", "10"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements", org.hamcrest.Matchers.greaterThanOrEqualTo(2)))
+            .andExpect(jsonPath("$.data.content[0].id").value(deliveredPending2.getId()))
+            .andExpect(jsonPath("$.data.content[1].id").value(deliveredPending1.getId()))
+            .andExpect(jsonPath("$.data.content[0].paymentStatus").value("PENDING"))
+            .andExpect(jsonPath("$.data.content[0].recipientName").value("Customer"));
+
+        // Excluded states must not appear even when searched by sellerOrderCode
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("keyword", deliveredPaid.getSellerOrder().getSellerOrderCode()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("keyword", shippedPending.getSellerOrder().getSellerOrderCode()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+
+        // Keyword search by sellerOrderCode
+        String targetCode = deliveredPending1.getSellerOrder().getSellerOrderCode();
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("keyword", targetCode))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(deliveredPending1.getId()))
+            .andExpect(jsonPath("$.data.content[0].sellerOrderCode").value(targetCode));
+
+        // Role enforcement
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending")
+                .header("Authorization", "Bearer " + sellerToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/admin/payments/pending"))
+            .andExpect(status().isUnauthorized());
+    }
 }

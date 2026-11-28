@@ -2,19 +2,29 @@ package com.smartshop.modules.order.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.order.dto.AdminPendingCodPaymentResponse;
 import com.smartshop.modules.order.dto.MarkPaymentPaidRequest;
 import com.smartshop.modules.order.dto.PaymentResponse;
 import com.smartshop.modules.order.entity.Payment;
 import com.smartshop.modules.order.entity.PaymentStatus;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
 import com.smartshop.modules.order.repository.PaymentRepository;
+import com.smartshop.modules.shipment.entity.Shipment;
+import com.smartshop.modules.shipment.repository.ShipmentRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class PaymentService {
@@ -23,10 +33,16 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final UserRepository userRepository;
+    private final ShipmentRepository shipmentRepository;
 
-    public PaymentService(PaymentRepository paymentRepository, UserRepository userRepository) {
+    public PaymentService(
+        PaymentRepository paymentRepository,
+        UserRepository userRepository,
+        ShipmentRepository shipmentRepository
+    ) {
         this.paymentRepository = paymentRepository;
         this.userRepository = userRepository;
+        this.shipmentRepository = shipmentRepository;
     }
 
     @Transactional
@@ -84,5 +100,35 @@ public class PaymentService {
         Payment reloaded = paymentRepository.findWithSellerOrderById(paymentId)
             .orElseThrow(() -> new ResourceNotFoundException("PAYMENT_NOT_FOUND", "Payment not found"));
         return PaymentResponse.from(reloaded);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AdminPendingCodPaymentResponse> getPendingCodPayments(String keyword, Pageable pageable) {
+        Pageable effectivePageable = pageable.getSort().isUnsorted()
+            ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "createdAt", "id"))
+            : pageable;
+        String normalizedKeyword = keyword != null && !keyword.trim().isEmpty() ? keyword.trim() : null;
+
+        Page<Payment> payments = paymentRepository.findPendingCodPayments(normalizedKeyword, effectivePageable);
+        if (payments.isEmpty()) {
+            return payments.map(p -> AdminPendingCodPaymentResponse.from(p, p.getSellerOrder().getUpdatedAt()));
+        }
+
+        List<Long> sellerOrderIds = payments.getContent().stream()
+            .map(p -> p.getSellerOrder().getId())
+            .toList();
+        Map<Long, LocalDateTime> deliveredAtBySellerOrderId = shipmentRepository.findBySellerOrderIdIn(sellerOrderIds)
+            .stream()
+            .filter(s -> s.getDeliveredAt() != null)
+            .collect(Collectors.toMap(
+                s -> s.getSellerOrder().getId(),
+                Shipment::getDeliveredAt,
+                (a, b) -> a
+            ));
+
+        return payments.map(p -> AdminPendingCodPaymentResponse.from(
+            p,
+            deliveredAtBySellerOrderId.getOrDefault(p.getSellerOrder().getId(), p.getSellerOrder().getUpdatedAt())
+        ));
     }
 }

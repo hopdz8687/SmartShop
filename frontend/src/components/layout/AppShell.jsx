@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Banknote,
   ClipboardCheck,
   FolderTree,
   Loader2,
@@ -113,6 +114,10 @@ export function AppShell({ children }) {
                 <NavLink to="/admin/shipments" className={navLinkClass}>
                   <Truck className="size-4" aria-hidden="true" />
                   Giao hàng
+                </NavLink>
+                <NavLink to="/admin/payments" className={navLinkClass}>
+                  <Banknote className="size-4" aria-hidden="true" />
+                  Thu COD
                 </NavLink>
               </>
             )}

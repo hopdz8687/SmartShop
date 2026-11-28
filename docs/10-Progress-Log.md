@@ -491,3 +491,36 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 62, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test tích hợp cho luồng xác nhận COD thành công, chặn lặp, chặn sai trạng thái/không tồn tại và phân quyền `ADMIN`).
 - **Vấn đề chưa xử lý / Ngoài phạm vi**:
   - Chưa triển khai giao diện Frontend xác nhận COD, quy trình hoàn tiền (`REFUNDED`) và thanh toán trực tuyến.
+
+### Task 07.10 – Frontend Admin xác nhận COD
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Thay đổi thực tế**:
+  - Bổ sung `markPaymentPaid(id, payload)` (`PUT /admin/payments/{id}/mark-paid`) vào `orderApi.js`.
+  - Tạo `paymentSchema.js` (Zod validation cho `paymentId` nguyên dương và `note` tùy chọn tối đa 1000 ký tự).
+  - Tạo `AdminCodPaymentsPage.jsx` (`/admin/payments`, bảo vệ cho `ADMIN`): form nhập Payment ID + ghi chú (kèm bộ đếm ký tự), trạng thái loading & chặn gửi lặp, hiển thị thông báo thành công/lỗi API, hiển thị đầy đủ thông tin Payment (`id`, `sellerOrderId`, `paymentMethod`, `amount`, `paymentStatus`, `paidAt`, `collectedBy`, `note`) và lưu lịch sử xác nhận trong phiên hiện tại.
+  - Cập nhật `AppShell.jsx` (thêm menu **Thu COD** cho `ADMIN`) và `AppRouter.jsx`.
+- **File tạo mới / chỉnh sửa**:
+  - [orderApi.js](file:///c:/Projects/SmartShop/frontend/src/features/order/api/orderApi.js)
+  - [paymentSchema.js](file:///c:/Projects/SmartShop/frontend/src/features/order/schemas/paymentSchema.js)
+  - [AdminCodPaymentsPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/order/pages/AdminCodPaymentsPage.jsx)
+  - [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx), [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx)
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn từ Task 04/05).
+  - `npm.cmd run build` (`vite build`): **PASS** (2.16s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với backend server (`localhost:8080`) cho các tình huống thực tế (thành công, 404, chưa `DELIVERED`, đã `PAID`, lỗi mạng); các trạng thái lỗi và thành công đã được xử lý qua `normalizeApiError` và mutation state trên giao diện.
+
+### Điều chỉnh nghiệp vụ Admin – Danh sách xác nhận giao hàng & thu COD
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Backend**:
+  - Bổ sung `GET /api/v1/admin/shipments/pending-delivery` (`AdminPendingShipmentResponse`, `ShipmentRepository.findPendingDelivery`, `ShipmentService.getPendingDeliveryShipments`, `AdminShipmentController.getPendingDelivery`): danh sách Shipment chưa `DELIVERED` của `SellerOrder` đang `SHIPPED`, phân trang, tìm theo `keyword` (`sellerOrderCode`), sắp xếp mới nhất trước.
+  - Bổ sung `GET /api/v1/admin/payments/pending` (`AdminPendingCodPaymentResponse`, `PaymentRepository.findPendingCodPayments`, `PaymentService.getPendingCodPayments`, `AdminPaymentController.getPendingCodPayments`): danh sách Payment COD `PENDING` của `SellerOrder` đã `DELIVERED`, batch-load `deliveredAt` từ `ShipmentRepository.findBySellerOrderIdIn`, phân trang, tìm theo `keyword`, sắp xếp mới nhất trước.
+  - Bổ sung Integration Test trong `ShipmentIntegrationTest` và `CodPaymentIntegrationTest`.
+- **Frontend**:
+  - Bổ sung `getAdminPendingShipments` và `getAdminPendingCodPayments` trong `orderApi.js`.
+  - Thay form nhập Shipment ID ở `AdminShipmentsPage.jsx` (`/admin/shipments`) bằng danh sách đơn đang giao có tìm kiếm, phân trang, loading/empty/error state, hộp thoại xác nhận **Xác nhận đã giao** và tự động refetch sau khi xác nhận.
+  - Thay form nhập Payment ID ở `AdminCodPaymentsPage.jsx` (`/admin/payments`) bằng danh sách COD chờ thu có tìm kiếm, phân trang, loading/empty/error state, hộp thoại xác nhận **Xác nhận đã thu COD** kèm ô nhập ghi chú tùy chọn (tối đa 1000 ký tự) và tự động refetch sau khi xác nhận.

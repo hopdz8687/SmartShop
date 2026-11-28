@@ -321,4 +321,81 @@ class ShipmentIntegrationTest {
         mockMvc.perform(put("/api/v1/admin/shipments/" + shipmentId + "/delivered"))
             .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void adminShouldListPendingDeliveryShipmentsWithSearchPaginationAndAuth() throws Exception {
+        User customer = createUser("CUSTOMER");
+        User seller = createUser("SELLER");
+        User admin = createUser("ADMIN");
+        Store store = createStore(seller, "Pending Ship Store");
+
+        String sellerToken = tokenFor(seller, "SELLER");
+        String custToken = tokenFor(customer, "CUSTOMER");
+        String adminToken = tokenFor(admin, "ADMIN");
+
+        SellerOrder so1 = createSellerOrder(
+            createParentOrder(customer, OrderStatus.PROCESSING), store, SellerOrderStatus.PROCESSING
+        );
+        SellerOrder so2 = createSellerOrder(
+            createParentOrder(customer, OrderStatus.PROCESSING), store, SellerOrderStatus.PROCESSING
+        );
+        SellerOrder so3 = createSellerOrder(
+            createParentOrder(customer, OrderStatus.PROCESSING), store, SellerOrderStatus.PROCESSING
+        );
+
+        // Ship so1, so2, so3; then mark so1 as DELIVERED so only so2 & so3 remain pending delivery
+        String ship1Resp = mockMvc.perform(put("/api/v1/seller/orders/" + so1.getId() + "/ship")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"trackingCode\":\"TRK-1\"}"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        Long ship1Id = extractId(ship1Resp);
+
+        mockMvc.perform(put("/api/v1/seller/orders/" + so2.getId() + "/ship")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"trackingCode\":\"TRK-2\"}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/seller/orders/" + so3.getId() + "/ship")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"trackingCode\":\"TRK-3\"}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/admin/shipments/" + ship1Id + "/delivered")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+
+        // Admin lists pending-delivery (newest first: so3 before so2, so1 excluded)
+        mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("page", "0")
+                .param("size", "10"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.content[0].sellerOrderCode").value(so3.getSellerOrderCode()))
+            .andExpect(jsonPath("$.data.content[1].sellerOrderCode").value(so2.getSellerOrderCode()))
+            .andExpect(jsonPath("$.data.content[0].storeName").value("Pending Ship Store"))
+            .andExpect(jsonPath("$.data.content[0].trackingCode").value("TRK-3"));
+
+        // Keyword search by sellerOrderCode
+        mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("keyword", so2.getSellerOrderCode()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].sellerOrderCode").value(so2.getSellerOrderCode()));
+
+        // Role enforcement
+        mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery")
+                .header("Authorization", "Bearer " + sellerToken))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery"))
+            .andExpect(status().isUnauthorized());
+    }
 }

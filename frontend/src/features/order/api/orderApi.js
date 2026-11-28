@@ -46,8 +46,31 @@ export const orderApi = {
     return res.data
   },
 
+  async getAdminPendingShipments({ page = 0, size = 10, keyword } = {}) {
+    const params = { page, size }
+    if (keyword && keyword.trim()) {
+      params.keyword = keyword.trim()
+    }
+    const res = await apiClient.get('/admin/shipments/pending-delivery', { params })
+    return res.data
+  },
+
   async confirmShipmentDelivered(shipmentId) {
     const res = await apiClient.put(`/admin/shipments/${shipmentId}/delivered`)
+    return res.data
+  },
+
+  async getAdminPendingCodPayments({ page = 0, size = 10, keyword } = {}) {
+    const params = { page, size }
+    if (keyword && keyword.trim()) {
+      params.keyword = keyword.trim()
+    }
+    const res = await apiClient.get('/admin/payments/pending', { params })
+    return res.data
+  },
+
+  async markPaymentPaid(id, payload = {}) {
+    const res = await apiClient.put(`/admin/payments/${id}/mark-paid`, payload)
     return res.data
   },
 

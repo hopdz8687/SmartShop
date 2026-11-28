@@ -7,6 +7,7 @@ import com.smartshop.modules.order.entity.SellerOrder;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
 import com.smartshop.modules.order.repository.SellerOrderRepository;
 import com.smartshop.modules.order.service.OrderService;
+import com.smartshop.modules.shipment.dto.AdminPendingShipmentResponse;
 import com.smartshop.modules.shipment.dto.ShipOrderRequest;
 import com.smartshop.modules.shipment.dto.ShipmentResponse;
 import com.smartshop.modules.shipment.entity.Shipment;
@@ -18,6 +19,10 @@ import com.smartshop.modules.shipment.repository.ShippingProviderRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -167,6 +172,15 @@ public class ShipmentService {
         Shipment reloaded = shipmentRepository.findWithDetailsById(shipmentId)
             .orElseThrow(() -> new ResourceNotFoundException("SHIPMENT_NOT_FOUND", "Shipment not found"));
         return ShipmentResponse.from(reloaded);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AdminPendingShipmentResponse> getPendingDeliveryShipments(String keyword, Pageable pageable) {
+        Pageable effectivePageable = pageable.getSort().isUnsorted()
+            ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "shippedAt", "id"))
+            : pageable;
+        return shipmentRepository.findPendingDelivery(trimToNull(keyword), effectivePageable)
+            .map(AdminPendingShipmentResponse::from);
     }
 
     private Store resolveSellerStore(Long sellerUserId) {
