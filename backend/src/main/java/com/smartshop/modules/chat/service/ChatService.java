@@ -61,10 +61,10 @@ public class ChatService {
         this.userRepository = userRepository;
 
         this.requiresNewWriteTx = new TransactionTemplate(transactionManager);
-        this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
         this.readOnlyTx = new TransactionTemplate(transactionManager);
-        this.readOnlyTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        this.readOnlyTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.readOnlyTx.setReadOnly(true);
     }
 

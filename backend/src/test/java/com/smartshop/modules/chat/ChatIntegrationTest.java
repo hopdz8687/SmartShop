@@ -2,6 +2,7 @@ package com.smartshop.modules.chat;
 
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
 import com.smartshop.modules.chat.repository.ConversationRepository;
+import com.smartshop.modules.chat.repository.MessageRepository;
 import com.smartshop.modules.chat.service.ChatService;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
@@ -15,6 +16,7 @@ import com.smartshop.modules.user.repository.RoleRepository;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
 import com.smartshop.security.JwtService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,10 +26,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -37,14 +38,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
-@Transactional
 class ChatIntegrationTest {
 
     @Autowired
@@ -66,6 +65,9 @@ class ChatIntegrationTest {
     private ConversationRepository conversationRepository;
 
     @Autowired
+    private MessageRepository messageRepository;
+
+    @Autowired
     private ChatService chatService;
 
     @Autowired
@@ -75,12 +77,42 @@ class ChatIntegrationTest {
     private JwtService jwtService;
 
     private MockMvc mockMvc;
+    private final List<Long> createdUserIds = new ArrayList<>();
+    private final List<Long> createdStoreIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
             .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (!createdUserIds.isEmpty()) {
+            var convs = conversationRepository.findAll().stream()
+                .filter(c -> createdUserIds.contains(c.getCustomer().getId())
+                    || createdStoreIds.contains(c.getStore().getId()))
+                .toList();
+            var convIds = convs.stream().map(c -> c.getId()).toList();
+            if (!convIds.isEmpty()) {
+                messageRepository.deleteAll(messageRepository.findAll().stream()
+                    .filter(m -> convIds.contains(m.getConversation().getId()))
+                    .toList());
+                conversationRepository.deleteAll(convs);
+            }
+        }
+        if (!createdStoreIds.isEmpty()) {
+            storeRepository.deleteAllById(createdStoreIds);
+        }
+        if (!createdUserIds.isEmpty()) {
+            userRoleRepository.deleteAll(userRoleRepository.findAll().stream()
+                .filter(ur -> createdUserIds.contains(ur.getUser().getId()))
+                .toList());
+            userRepository.deleteAllById(createdUserIds);
+        }
+        createdStoreIds.clear();
+        createdUserIds.clear();
     }
 
     private User createUser(String roleName, String fullName) {
@@ -98,16 +130,19 @@ class ChatIntegrationTest {
             .user(user)
             .role(role)
             .build());
+        createdUserIds.add(user.getId());
         return user;
     }
 
     private Store createStore(User seller, String name, StoreStatus status) {
-        return storeRepository.saveAndFlush(Store.builder()
+        Store store = storeRepository.saveAndFlush(Store.builder()
             .user(seller)
             .storeName(name)
             .slug("chat-store-" + UUID.randomUUID().toString().substring(0, 8))
             .status(status)
             .build());
+        createdStoreIds.add(store.getId());
+        return store;
     }
 
     private String tokenFor(User user, String... roles) {
@@ -300,7 +335,6 @@ class ChatIntegrationTest {
     }
 
     @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentOpenOrCreateShouldReturnSingleConversationWithoutRollbackError() throws Exception {
         User customer = createUser("CUSTOMER", "Concurrent Customer");
         User seller = createUser("SELLER", "Concurrent Seller");
@@ -310,7 +344,6 @@ class ChatIntegrationTest {
         ExecutorService executor = Executors.newFixedThreadPool(threads);
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch start = new CountDownLatch(1);
-        Long createdConversationId = null;
 
         try {
             Callable<ChatService.ConversationOpenResult> task = () -> {
@@ -339,21 +372,10 @@ class ChatIntegrationTest {
 
             List<Long> ids = results.stream().map(r -> r.conversation().getId()).distinct().toList();
             assertThat(ids).hasSize(1);
-            createdConversationId = ids.get(0);
             long createdCount = results.stream().filter(ChatService.ConversationOpenResult::created).count();
             assertThat(createdCount).isEqualTo(1);
         } finally {
             executor.shutdownNow();
-            if (createdConversationId != null) {
-                conversationRepository.deleteById(createdConversationId);
-            }
-            storeRepository.deleteById(store.getId());
-            userRoleRepository.deleteAll(userRoleRepository.findAll().stream()
-                .filter(ur -> ur.getUser().getId().equals(customer.getId())
-                    || ur.getUser().getId().equals(seller.getId()))
-                .toList());
-            userRepository.deleteById(customer.getId());
-            userRepository.deleteById(seller.getId());
         }
     }
 }
