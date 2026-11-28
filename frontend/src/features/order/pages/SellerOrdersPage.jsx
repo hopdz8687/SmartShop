@@ -14,6 +14,7 @@ import {
   MapPin,
   PackageCheck,
   User as UserIcon,
+  XCircle,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -28,6 +29,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
+import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -39,6 +41,8 @@ export function SellerOrdersPage() {
   const [page, setPage] = useState(0)
   const [busyId, setBusyId] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelError, setCancelError] = useState(null)
 
   const ordersQuery = useQuery({
     queryKey: ['seller', 'orders', page],
@@ -90,6 +94,26 @@ export function SellerOrdersPage() {
       })
     },
     onSettled: () => setBusyId(null),
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ id, payload }) => orderApi.cancelSellerOrderBySeller(id, payload),
+    onMutate: () => {
+      setCancelError(null)
+      setFeedback(null)
+    },
+    onSuccess: (res) => {
+      setCancelTarget(null)
+      setFeedback({
+        type: 'success',
+        message: `Đã hủy đơn hàng ${res.data?.sellerOrderCode || ''} và hoàn tồn kho.`,
+      })
+      queryClient.invalidateQueries({ queryKey: ['seller', 'orders'] })
+      queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
+    },
+    onError: (err) => {
+      setCancelError(err?.message || 'Không thể hủy đơn hàng này.')
+    },
   })
 
   const pageData = ordersQuery.data
@@ -296,6 +320,26 @@ export function SellerOrdersPage() {
                           </Button>
                         )}
 
+                        {(order.status === 'PENDING' || order.status === 'CONFIRMED') && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setCancelError(null)
+                              setCancelTarget({
+                                id: order.id,
+                                label: order.sellerOrderCode,
+                              })
+                            }}
+                            className="cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <XCircle className="size-3.5" aria-hidden="true" />
+                            Hủy đơn
+                          </Button>
+                        )}
+
                         <Button asChild variant="outline" size="sm">
                           <Link to={`/seller/orders/${order.id}`}>
                             Chi tiết
@@ -343,6 +387,24 @@ export function SellerOrdersPage() {
           </div>
         )}
       </div>
+
+      <CancelOrderDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancelMutation.isPending) {
+            setCancelTarget(null)
+            setCancelError(null)
+          }
+        }}
+        onConfirm={(payload) => {
+          if (!cancelTarget) return
+          cancelMutation.mutate({ id: cancelTarget.id, payload })
+        }}
+        isPending={cancelMutation.isPending}
+        error={cancelError}
+        actor="SELLER"
+        targetLabel={cancelTarget?.label || ''}
+      />
     </AppShell>
   )
 }

@@ -15,6 +15,7 @@ import {
   Package,
   PackageCheck,
   Truck,
+  XCircle,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -31,6 +32,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
+import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -50,6 +52,8 @@ export function SellerOrderDetailPage() {
   const { id } = useParams()
   const queryClient = useQueryClient()
   const [feedback, setFeedback] = useState(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelError, setCancelError] = useState(null)
 
   const orderQuery = useQuery({
     queryKey: ['seller', 'orders', 'detail', id],
@@ -156,10 +160,32 @@ export function SellerOrderDetailPage() {
   const currentStepIndex = order
     ? LIFECYCLE_STEPS.findIndex((s) => s.key === order.status)
     : -1
+
+  const cancelMutation = useMutation({
+    mutationFn: (payload) => orderApi.cancelSellerOrderBySeller(id, payload),
+    onMutate: () => {
+      setCancelError(null)
+      setFeedback(null)
+    },
+    onSuccess: (res) => {
+      setCancelOpen(false)
+      invalidate(res.data)
+      queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
+      setFeedback({
+        type: 'success',
+        message: 'Đã hủy đơn hàng và hoàn lại tồn kho cho cửa hàng.',
+      })
+    },
+    onError: (err) => {
+      setCancelError(err?.message || 'Không thể hủy đơn hàng này.')
+    },
+  })
+
   const isMutating =
     confirmMutation.isPending ||
     processingMutation.isPending ||
-    shipMutation.isPending
+    shipMutation.isPending ||
+    cancelMutation.isPending
 
   return (
     <AppShell>
@@ -336,37 +362,67 @@ export function SellerOrderDetailPage() {
                 </CardHeader>
                 <CardContent className="space-y-3 pt-4">
                   {order.status === 'PENDING' ? (
-                    <motion.div whileTap={{ scale: 0.98 }}>
+                    <div className="space-y-2.5">
+                      <motion.div whileTap={{ scale: 0.98 }}>
+                        <Button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() => confirmMutation.mutate()}
+                          className="h-10 w-full cursor-pointer font-semibold shadow-xs"
+                        >
+                          {confirmMutation.isPending ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Check className="size-4" aria-hidden="true" />
+                          )}
+                          Xác nhận đơn hàng
+                        </Button>
+                      </motion.div>
                       <Button
                         type="button"
+                        variant="outline"
                         disabled={isMutating}
-                        onClick={() => confirmMutation.mutate()}
-                        className="h-10 w-full cursor-pointer font-semibold shadow-xs"
+                        onClick={() => {
+                          setCancelError(null)
+                          setCancelOpen(true)
+                        }}
+                        className="h-9 w-full cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                       >
-                        {confirmMutation.isPending ? (
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Check className="size-4" aria-hidden="true" />
-                        )}
-                        Xác nhận đơn hàng
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Hủy đơn hàng
                       </Button>
-                    </motion.div>
+                    </div>
                   ) : order.status === 'CONFIRMED' ? (
-                    <motion.div whileTap={{ scale: 0.98 }}>
+                    <div className="space-y-2.5">
+                      <motion.div whileTap={{ scale: 0.98 }}>
+                        <Button
+                          type="button"
+                          disabled={isMutating}
+                          onClick={() => processingMutation.mutate()}
+                          className="h-10 w-full cursor-pointer font-semibold shadow-xs"
+                        >
+                          {processingMutation.isPending ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <PackageCheck className="size-4" aria-hidden="true" />
+                          )}
+                          Bắt đầu chuẩn bị hàng
+                        </Button>
+                      </motion.div>
                       <Button
                         type="button"
+                        variant="outline"
                         disabled={isMutating}
-                        onClick={() => processingMutation.mutate()}
-                        className="h-10 w-full cursor-pointer font-semibold shadow-xs"
+                        onClick={() => {
+                          setCancelError(null)
+                          setCancelOpen(true)
+                        }}
+                        className="h-9 w-full cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
                       >
-                        {processingMutation.isPending ? (
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <PackageCheck className="size-4" aria-hidden="true" />
-                        )}
-                        Bắt đầu chuẩn bị hàng
+                        <XCircle className="size-4" aria-hidden="true" />
+                        Hủy đơn hàng
                       </Button>
-                    </motion.div>
+                    </div>
                   ) : order.status === 'PROCESSING' ? (
                     <form
                       onSubmit={shipForm.handleSubmit((vals) => shipMutation.mutate(vals))}
@@ -579,6 +635,21 @@ export function SellerOrderDetailPage() {
           </motion.div>
         ) : null}
       </div>
+
+      <CancelOrderDialog
+        open={cancelOpen}
+        onClose={() => {
+          if (!cancelMutation.isPending) {
+            setCancelOpen(false)
+            setCancelError(null)
+          }
+        }}
+        onConfirm={(payload) => cancelMutation.mutate(payload)}
+        isPending={cancelMutation.isPending}
+        error={cancelError}
+        actor="SELLER"
+        targetLabel={order?.sellerOrderCode || ''}
+      />
     </AppShell>
   )
 }

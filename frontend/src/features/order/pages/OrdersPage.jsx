@@ -1,16 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Package,
   ReceiptText,
   ShoppingBag,
   Store,
+  XCircle,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -25,17 +27,44 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
+import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import { OrderStatusBadge } from '@/features/order/components/OrderStatusBadge'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrdersPage() {
+  const queryClient = useQueryClient()
   const [page, setPage] = useState(0)
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelError, setCancelError] = useState(null)
+  const [feedback, setFeedback] = useState(null)
 
   const ordersQuery = useQuery({
     queryKey: ['orders', 'my', page],
     queryFn: async () => {
       const res = await orderApi.getMyOrders({ page, size: 10 })
       return res.data
+    },
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ sellerOrderId, payload }) =>
+      orderApi.cancelSellerOrderByCustomer(sellerOrderId, payload),
+    onMutate: () => {
+      setCancelError(null)
+      setFeedback(null)
+    },
+    onSuccess: (_res, vars) => {
+      setCancelTarget(null)
+      setFeedback({
+        type: 'success',
+        message: `Đã hủy đơn ${vars.label} thành công.`,
+      })
+      queryClient.invalidateQueries({ queryKey: ['orders', 'my'] })
+      queryClient.invalidateQueries({ queryKey: ['orders', 'detail'] })
+      queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
+    },
+    onError: (err) => {
+      setCancelError(err?.message || 'Không thể hủy đơn hàng này.')
     },
   })
 
@@ -61,6 +90,25 @@ export function OrdersPage() {
             </span>
           )}
         </div>
+
+        <AnimatePresence>
+          {feedback && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <Alert className="border-green-200 bg-green-50 text-green-800">
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <AlertTitle>Thành công</AlertTitle>
+                <AlertDescription className="text-green-800/90">
+                  {feedback.message}
+                </AlertDescription>
+              </Alert>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {ordersQuery.isLoading ? (
           <div className="space-y-4" aria-busy="true" aria-label="Đang tải đơn hàng">
@@ -157,34 +205,67 @@ export function OrdersPage() {
                       </div>
                     </CardHeader>
 
-                    <CardContent className="flex flex-col gap-4 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="space-y-2 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {sellerOrders.map((so) => (
-                            <span
-                              key={so.id}
-                              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground"
-                            >
+                    <CardContent className="space-y-4 pt-4">
+                      <div className="space-y-2">
+                        {sellerOrders.map((so) => (
+                          <div
+                            key={so.id}
+                            className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
                               <Store className="size-3.5 text-primary" aria-hidden="true" />
-                              {so.storeName}
-                            </span>
-                          ))}
-                        </div>
-                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                              <span className="font-semibold text-foreground">
+                                {so.storeName}
+                              </span>
+                              <span className="font-mono text-muted-foreground">
+                                ({so.sellerOrderCode})
+                              </span>
+                              <OrderStatusBadge status={so.status} />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-3 sm:justify-end">
+                              <span className="text-xs font-bold text-foreground tabular-nums">
+                                {formatCurrency(so.totalAmount)}
+                              </span>
+                              {so.status === 'PENDING' && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setCancelError(null)
+                                    setCancelTarget({
+                                      id: so.id,
+                                      label: `${so.sellerOrderCode} (${so.storeName})`,
+                                    })
+                                  }}
+                                  className="h-7 cursor-pointer border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <XCircle className="size-3.5" aria-hidden="true" />
+                                  Hủy đơn
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
                           <Package className="size-3.5 shrink-0" aria-hidden="true" />
                           <span className="truncate">
                             Giao tới: {order.recipientName} ({order.recipientPhone}) —{' '}
                             {order.shippingProvince}
                           </span>
                         </p>
-                      </div>
 
-                      <Button asChild variant="outline" size="sm" className="w-fit shrink-0">
-                        <Link to={`/orders/${order.id}`}>
-                          Xem chi tiết
-                          <ArrowRight className="size-3.5" aria-hidden="true" />
-                        </Link>
-                      </Button>
+                        <Button asChild variant="outline" size="sm" className="w-fit shrink-0">
+                          <Link to={`/orders/${order.id}`}>
+                            Xem chi tiết
+                            <ArrowRight className="size-3.5" aria-hidden="true" />
+                          </Link>
+                        </Button>
+                      </div>
                     </CardContent>
                   </Card>
                 </motion.div>
@@ -225,6 +306,28 @@ export function OrdersPage() {
           </div>
         )}
       </div>
+
+      <CancelOrderDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancelMutation.isPending) {
+            setCancelTarget(null)
+            setCancelError(null)
+          }
+        }}
+        onConfirm={(payload) => {
+          if (!cancelTarget) return
+          cancelMutation.mutate({
+            sellerOrderId: cancelTarget.id,
+            label: cancelTarget.label,
+            payload,
+          })
+        }}
+        isPending={cancelMutation.isPending}
+        error={cancelError}
+        actor="CUSTOMER"
+        targetLabel={cancelTarget?.label || ''}
+      />
     </AppShell>
   )
 }

@@ -1,13 +1,16 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowLeft,
   Banknote,
+  CheckCircle2,
   MapPin,
   Package,
   Store,
+  XCircle,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -22,6 +25,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
+import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -30,6 +34,10 @@ import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrderDetailPage() {
   const { id } = useParams()
+  const queryClient = useQueryClient()
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelError, setCancelError] = useState(null)
+  const [feedback, setFeedback] = useState(null)
 
   const orderQuery = useQuery({
     queryKey: ['orders', 'detail', id],
@@ -38,6 +46,28 @@ export function OrderDetailPage() {
       return res.data
     },
     enabled: Boolean(id),
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ sellerOrderId, payload }) =>
+      orderApi.cancelSellerOrderByCustomer(sellerOrderId, payload),
+    onMutate: () => {
+      setCancelError(null)
+      setFeedback(null)
+    },
+    onSuccess: (_res, vars) => {
+      setCancelTarget(null)
+      setFeedback({
+        type: 'success',
+        message: `Đã hủy đơn ${vars.label} thành công.`,
+      })
+      queryClient.invalidateQueries({ queryKey: ['orders', 'detail', id] })
+      queryClient.invalidateQueries({ queryKey: ['orders', 'my'] })
+      queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
+    },
+    onError: (err) => {
+      setCancelError(err?.message || 'Không thể hủy đơn hàng này.')
+    },
   })
 
   const order = orderQuery.data
@@ -53,6 +83,25 @@ export function OrderDetailPage() {
             </Link>
           </Button>
         </div>
+
+        <AnimatePresence>
+          {feedback && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <Alert className="border-green-200 bg-green-50 text-green-800">
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <AlertTitle>Thành công</AlertTitle>
+                <AlertDescription className="text-green-800/90">
+                  {feedback.message}
+                </AlertDescription>
+              </Alert>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {orderQuery.isLoading ? (
           <div className="space-y-5" aria-busy="true" aria-label="Đang tải chi tiết đơn hàng">
@@ -165,6 +214,24 @@ export function OrderDetailPage() {
                       {so.payment && (
                         <PaymentStatusBadge status={so.payment.paymentStatus} />
                       )}
+                      {so.status === 'PENDING' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setCancelError(null)
+                            setCancelTarget({
+                              id: so.id,
+                              label: `${so.sellerOrderCode} (${so.storeName})`,
+                            })
+                          }}
+                          className="h-7 cursor-pointer border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
+                        >
+                          <XCircle className="size-3.5" aria-hidden="true" />
+                          Hủy đơn
+                        </Button>
+                      )}
                     </div>
                   </CardHeader>
 
@@ -268,6 +335,28 @@ export function OrderDetailPage() {
           </motion.div>
         ) : null}
       </div>
+
+      <CancelOrderDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => {
+          if (!cancelMutation.isPending) {
+            setCancelTarget(null)
+            setCancelError(null)
+          }
+        }}
+        onConfirm={(payload) => {
+          if (!cancelTarget) return
+          cancelMutation.mutate({
+            sellerOrderId: cancelTarget.id,
+            label: cancelTarget.label,
+            payload,
+          })
+        }}
+        isPending={cancelMutation.isPending}
+        error={cancelError}
+        actor="CUSTOMER"
+        targetLabel={cancelTarget?.label || ''}
+      />
     </AppShell>
   )
 }

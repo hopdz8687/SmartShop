@@ -454,3 +454,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 59, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test mới kiểm tra Customer/Seller cancel, hoàn kho một lần, partial/full cancel sync Order cha, chặn Payment `PAID`, chặn sai quyền `403` và sai trạng thái/lặp `409`).
 - **Vấn đề chưa xử lý / Ngoài phạm vi**:
   - Chưa triển khai giao diện Frontend hủy đơn, xác nhận COD `PAID` và quy trình hoàn tiền (refund).
+
+### Task 07.8 – Frontend Order Cancellation
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Thay đổi thực tế**:
+  - Bổ sung `cancelSellerOrderByCustomer` (`PUT /seller-orders/{id}/cancel`) và `cancelSellerOrderBySeller` (`PUT /seller/orders/{id}/cancel`) vào `orderApi.js`.
+  - Tạo `CancelOrderDialog.jsx`: dialog xác nhận hủy đơn dùng chung cho Customer & Seller, hiệu ứng Framer Motion, hỗ trợ Escape/backdrop, nhập `reason` tùy chọn (Zod max 1000 ký tự), disable nút & loading khi đang gửi, hiển thị lỗi API ngay trong dialog mà không làm mất dữ liệu trang.
+  - Tích hợp nút **Hủy đơn** trên `OrdersPage.jsx` và `OrderDetailPage.jsx` (chỉ hiển thị khi `SellerOrder.status === 'PENDING'`).
+  - Tích hợp nút **Hủy đơn** trên `SellerOrdersPage.jsx` và `SellerOrderDetailPage.jsx` (chỉ hiển thị khi `status === 'PENDING' || status === 'CONFIRMED'`).
+  - Tự động invalidate cache danh sách đơn, chi tiết đơn và danh sách sản phẩm sau khi hủy thành công.
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/order/{api/orderApi.js,components/CancelOrderDialog.jsx,pages/OrdersPage.jsx,pages/OrderDetailPage.jsx,pages/SellerOrdersPage.jsx,pages/SellerOrderDetailPage.jsx}`
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn từ Task 04/05).
+  - `npm.cmd run build` (`vite build`): **PASS** (2.00s).
+- **Chưa kiểm thử / Lưu ý**:
+  - Chưa chạy kiểm thử E2E trên trình duyệt kết nối trực tiếp với backend server (`localhost:8080`).
+- **Bước tiếp theo**:
+  - Triển khai xác nhận thu tiền COD (`PUT /api/v1/admin/payments/{id}/mark-paid`) và các module còn lại của MVP (Address, Review, Chat, AI).

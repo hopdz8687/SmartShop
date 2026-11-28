@@ -50,4 +50,14 @@ export const orderApi = {
     const res = await apiClient.put(`/admin/shipments/${shipmentId}/delivered`)
     return res.data
   },
+
+  async cancelSellerOrderByCustomer(sellerOrderId, payload = {}) {
+    const res = await apiClient.put(`/seller-orders/${sellerOrderId}/cancel`, payload)
+    return res.data
+  },
+
+  async cancelSellerOrderBySeller(sellerOrderId, payload = {}) {
+    const res = await apiClient.put(`/seller/orders/${sellerOrderId}/cancel`, payload)
+    return res.data
+  },
 }
