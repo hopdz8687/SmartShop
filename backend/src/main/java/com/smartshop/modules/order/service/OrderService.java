@@ -2,6 +2,8 @@ package com.smartshop.modules.order.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.order.dto.CancelOrderRequest;
 import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.order.dto.OrderResponse;
 import com.smartshop.modules.order.dto.PaymentResponse;
@@ -11,6 +13,7 @@ import com.smartshop.modules.order.entity.Order;
 import com.smartshop.modules.order.entity.OrderItem;
 import com.smartshop.modules.order.entity.OrderStatus;
 import com.smartshop.modules.order.entity.Payment;
+import com.smartshop.modules.order.entity.PaymentStatus;
 import com.smartshop.modules.order.entity.SellerOrder;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
 import com.smartshop.modules.order.repository.OrderItemRepository;
@@ -19,6 +22,8 @@ import com.smartshop.modules.order.repository.PaymentRepository;
 import com.smartshop.modules.order.repository.SellerOrderRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
+import com.smartshop.modules.user.entity.User;
+import com.smartshop.modules.user.repository.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -30,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 @Service
 public class OrderService {
@@ -39,19 +45,25 @@ public class OrderService {
     private final OrderItemRepository orderItemRepository;
     private final PaymentRepository paymentRepository;
     private final StoreRepository storeRepository;
+    private final ProductVariantRepository variantRepository;
+    private final UserRepository userRepository;
 
     public OrderService(
         OrderRepository orderRepository,
         SellerOrderRepository sellerOrderRepository,
         OrderItemRepository orderItemRepository,
         PaymentRepository paymentRepository,
-        StoreRepository storeRepository
+        StoreRepository storeRepository,
+        ProductVariantRepository variantRepository,
+        UserRepository userRepository
     ) {
         this.orderRepository = orderRepository;
         this.sellerOrderRepository = sellerOrderRepository;
         this.orderItemRepository = orderItemRepository;
         this.paymentRepository = paymentRepository;
         this.storeRepository = storeRepository;
+        this.variantRepository = variantRepository;
+        this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
@@ -207,6 +219,138 @@ public class OrderService {
                 "Order must be in SHIPPED status to be marked delivered"
             );
         }
+        recalculateParentOrderStatus(parentOrderId);
+    }
+
+    // ─── Order Cancellation & Stock Restoration ─────────────────────────────────
+
+    @Transactional
+    public SellerOrderResponse cancelSellerOrderByCustomer(
+        Long customerUserId,
+        Long sellerOrderId,
+        CancelOrderRequest request
+    ) {
+        SellerOrder existing = sellerOrderRepository.findWithOrderAndStoreById(sellerOrderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SELLER_ORDER_NOT_FOUND", "Seller order not found"));
+
+        if (!existing.getOrder().getUser().getId().equals(customerUserId)) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "You can only cancel your own order"
+            );
+        }
+
+        executeCancellation(
+            existing,
+            customerUserId,
+            List.of(SellerOrderStatus.PENDING),
+            request != null ? request.getReason() : null
+        );
+
+        SellerOrder refreshed = sellerOrderRepository.findWithOrderAndStoreById(sellerOrderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SELLER_ORDER_NOT_FOUND", "Seller order not found"));
+        List<OrderItemResponse> items = loadItemsMap(List.of(sellerOrderId)).getOrDefault(sellerOrderId, List.of());
+        PaymentResponse payment = loadPaymentsMap(List.of(sellerOrderId)).get(sellerOrderId);
+        return SellerOrderResponse.of(refreshed, items, payment);
+    }
+
+    @Transactional
+    public SellerOrderManageResponse cancelSellerOrderBySeller(
+        Long sellerUserId,
+        Long sellerOrderId,
+        CancelOrderRequest request
+    ) {
+        Store store = resolveSellerStore(sellerUserId);
+        SellerOrder existing = findOwnedSellerOrder(sellerOrderId, store.getId());
+
+        executeCancellation(
+            existing,
+            sellerUserId,
+            List.of(SellerOrderStatus.PENDING, SellerOrderStatus.CONFIRMED),
+            request != null ? request.getReason() : null
+        );
+
+        SellerOrder refreshed = sellerOrderRepository.findWithOrderAndStoreById(sellerOrderId)
+            .orElseThrow(() -> new ResourceNotFoundException("SELLER_ORDER_NOT_FOUND", "Seller order not found"));
+        return buildSellerOrderManageResponse(refreshed);
+    }
+
+    private void executeCancellation(
+        SellerOrder existing,
+        Long actorUserId,
+        List<SellerOrderStatus> allowedStatuses,
+        String rawReason
+    ) {
+        Long sellerOrderId = existing.getId();
+        Long parentOrderId = existing.getOrder().getId();
+
+        if (!allowedStatuses.contains(existing.getStatus())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "INVALID_ORDER_STATE",
+                "Order cannot be cancelled from its current status"
+            );
+        }
+
+        Payment payment = paymentRepository.findBySellerOrderId(sellerOrderId).orElse(null);
+        if (payment != null) {
+            if (payment.getPaymentStatus() == PaymentStatus.PAID) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "PAYMENT_ALREADY_PAID",
+                    "Cannot cancel an order whose COD payment is already PAID; refund workflow is required"
+                );
+            }
+            if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_PAYMENT_STATE",
+                    "Cannot cancel order with payment status: " + payment.getPaymentStatus()
+                );
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String reason = rawReason != null && !rawReason.trim().isEmpty() ? rawReason.trim() : null;
+        User actor = userRepository.getReferenceById(actorUserId);
+
+        int updated = sellerOrderRepository.cancelIfStatusIn(
+            sellerOrderId,
+            allowedStatuses,
+            actor,
+            now,
+            reason
+        );
+        if (updated == 0) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "INVALID_ORDER_STATE",
+                "Order cannot be cancelled from its current status"
+            );
+        }
+
+        // Restore stock only after conditional status update succeeds, in ascending variantId order
+        List<OrderItem> items = orderItemRepository.findBySellerOrderIdOrderByIdAsc(sellerOrderId);
+        Map<Long, Integer> qtyByVariantAsc = new TreeMap<>();
+        for (OrderItem item : items) {
+            qtyByVariantAsc.merge(item.getVariant().getId(), item.getQuantity(), Integer::sum);
+        }
+        for (Map.Entry<Long, Integer> entry : qtyByVariantAsc.entrySet()) {
+            variantRepository.incrementStock(entry.getKey(), entry.getValue());
+        }
+
+        if (payment != null) {
+            int paymentUpdated = paymentRepository.cancelPendingPayment(sellerOrderId, now);
+            if (paymentUpdated == 0) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_PAYMENT_STATE",
+                    "Payment could not be cancelled"
+                );
+            }
+        }
+
         recalculateParentOrderStatus(parentOrderId);
     }
 

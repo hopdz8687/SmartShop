@@ -35,6 +35,14 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
         """)
     int decrementStockIfAvailable(@Param("variantId") Long variantId, @Param("quantity") int quantity);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE ProductVariant v
+        SET v.stockQuantity = v.stockQuantity + :quantity
+        WHERE v.id = :variantId
+        """)
+    int incrementStock(@Param("variantId") Long variantId, @Param("quantity") int quantity);
+
     boolean existsBySku(String sku);
 
     boolean existsBySkuAndIdNot(String sku, Long id);

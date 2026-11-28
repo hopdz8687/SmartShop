@@ -87,6 +87,8 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 
 `POST /orders` chỉ nhận lựa chọn Cart Item và thông tin checkout cần thiết. Backend tự tính giá, nhóm Store, tạo Order cha/con, Payment COD, trừ kho và xóa đúng Cart Item đã chọn trong transaction.
 
+`PUT /seller-orders/{id}/cancel` (Customer) và `PUT /seller/orders/{id}/cancel` (Seller) nhận body tùy chọn `{ "reason": "..." }` (tối đa 1000 ký tự), thực hiện cập nhật có điều kiện sang `CANCELLED`, hoàn kho tăng dần theo `variantId`, hủy Payment COD đang `PENDING` và đồng bộ `orders.order_status` trong một transaction.
+
 ## 7.7. Shipment và COD
 
 | Method | Endpoint | Chức năng |

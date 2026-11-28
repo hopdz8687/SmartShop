@@ -78,3 +78,12 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - **TC-SHIP-02**: Seller xem thông tin Shipment qua `GET /api/v1/seller/orders/{id}/shipment`.
 - **TC-SHIP-03**: Admin xác nhận giao thành công qua `PUT /api/v1/admin/shipments/{id}/delivered`, cập nhật đồng bộ `Shipment` (`DELIVERED`), `SellerOrder` (`DELIVERED`) và Order cha (`DELIVERED`).
 - **TC-SHIP-04**: Chặn gửi hàng cho đơn `CANCELLED` / `PENDING`, chặn thao tác lặp `ship` / `delivered` (`409`), rollback khi `providerId` không hợp lệ (`404`), và chặn truy cập trái phép (`403` / `401`).
+
+---
+
+## Cập nhật kiểm thử Order Cancellation & Stock Restoration (Task 07.7) – 28/11/2026
+
+Đã bổ sung `OrderCancellationIntegrationTest` và chạy toàn bộ bộ kiểm thử Backend (`.\mvnw.cmd test`): **59/59 PASS** (0 failures, 0 errors, 0 skipped).
+- **TC-CANCEL-01**: Customer hủy Seller Order `PENDING` thành công, hoàn đúng tồn kho, Payment chuyển `CANCELLED`, giữ nguyên snapshot tiền và đồng bộ Order cha sang `CANCELLED`.
+- **TC-CANCEL-02**: Seller hủy Seller Order `PENDING`/`CONFIRMED` thuộc Store mình, không ảnh hưởng Seller Order/tồn kho của Store khác, đồng bộ Order cha khi hủy một phần.
+- **TC-CANCEL-03**: Chặn hủy sai quyền (`403`), sai trạng thái (`409`), thao tác hủy lặp (`409`, không hoàn kho 2 lần) và đơn có Payment `PAID` (`409 PAYMENT_ALREADY_PAID`, giữ nguyên trạng thái & tồn kho).

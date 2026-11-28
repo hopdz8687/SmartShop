@@ -1,6 +1,7 @@
 package com.smartshop.modules.order.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.order.dto.CancelOrderRequest;
 import com.smartshop.modules.order.dto.SellerOrderManageResponse;
 import com.smartshop.modules.order.service.OrderService;
 import com.smartshop.modules.shipment.dto.ShipOrderRequest;
@@ -97,5 +98,17 @@ public class SellerOrderController {
             currentUser.getUserId(), id
         );
         return ResponseEntity.ok(ApiResponse.ok("Shipment retrieved", shipment));
+    }
+
+    @PutMapping("/{id}/cancel")
+    public ResponseEntity<ApiResponse<SellerOrderManageResponse>> cancelOrder(
+        @PathVariable Long id,
+        @Valid @RequestBody(required = false) CancelOrderRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        SellerOrderManageResponse cancelled = orderService.cancelSellerOrderBySeller(
+            currentUser.getUserId(), id, request
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Seller order cancelled", cancelled));
     }
 }

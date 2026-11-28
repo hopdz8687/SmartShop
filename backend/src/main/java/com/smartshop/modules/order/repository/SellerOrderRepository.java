@@ -2,6 +2,7 @@ package com.smartshop.modules.order.repository;
 
 import com.smartshop.modules.order.entity.SellerOrder;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
+import com.smartshop.modules.user.entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -44,6 +45,25 @@ public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long> 
         @Param("expectedStatus") SellerOrderStatus expectedStatus,
         @Param("targetStatus") SellerOrderStatus targetStatus,
         @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE SellerOrder so
+        SET so.status = 'CANCELLED',
+            so.cancelledByUser = :cancelledBy,
+            so.cancelledAt = :now,
+            so.cancellationReason = :reason,
+            so.updatedAt = :now
+        WHERE so.id = :id
+          AND so.status IN :allowedStatuses
+        """)
+    int cancelIfStatusIn(
+        @Param("id") Long id,
+        @Param("allowedStatuses") List<SellerOrderStatus> allowedStatuses,
+        @Param("cancelledBy") User cancelledBy,
+        @Param("now") LocalDateTime now,
+        @Param("reason") String reason
     );
 
     boolean existsBySellerOrderCode(String sellerOrderCode);

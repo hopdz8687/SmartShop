@@ -434,3 +434,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với backend server (`localhost:8080`).
 - **Bước tiếp theo**:
   - Triển khai hủy đơn hàng (Customer/Seller cancellation + hoàn kho) và xác nhận thu tiền COD (`mark-paid`).
+
+### Task 07.7 – Backend Order Cancellation & Stock Restoration
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Phạm vi API**:
+  - `PUT /api/v1/seller-orders/{id}/cancel`: Customer hủy Seller Order của chính mình khi ở trạng thái `PENDING` (nhận `reason` tùy chọn, tối đa 1000 ký tự).
+  - `PUT /api/v1/seller/orders/{id}/cancel`: Seller hủy Seller Order thuộc Store mình khi ở trạng thái `PENDING` hoặc `CONFIRMED`.
+- **File tạo mới / chỉnh sửa**:
+  - [CancelOrderRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/dto/CancelOrderRequest.java)
+  - [CustomerSellerOrderController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/controller/CustomerSellerOrderController.java), [SellerOrderController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/controller/SellerOrderController.java)
+  - [OrderService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/service/OrderService.java) (conditional update `CANCELLED`, hoàn kho theo `variantId` tăng dần, hủy Payment `PENDING`, gọi `recalculateParentOrderStatus`)
+  - [SellerOrderRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/repository/SellerOrderRepository.java), [PaymentRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/repository/PaymentRepository.java), [ProductVariantRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/repository/ProductVariantRepository.java)
+  - [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java)
+  - [OrderCancellationIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/order/OrderCancellationIntegrationTest.java)
+  - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 59, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test mới kiểm tra Customer/Seller cancel, hoàn kho một lần, partial/full cancel sync Order cha, chặn Payment `PAID`, chặn sai quyền `403` và sai trạng thái/lặp `409`).
+- **Vấn đề chưa xử lý / Ngoài phạm vi**:
+  - Chưa triển khai giao diện Frontend hủy đơn, xác nhận COD `PAID` và quy trình hoàn tiền (refund).
