@@ -40,6 +40,11 @@ export const storeApi = {
     return response.data
   },
 
+  async getPublicStore(id) {
+    const response = await apiClient.get(`/stores/${id}`)
+    return response.data
+  },
+
   async getMyStore() {
     const response = await apiClient.get('/seller/stores/me')
     return response.data

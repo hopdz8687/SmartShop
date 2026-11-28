@@ -8,6 +8,7 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  MessageSquare,
   Package,
   ReceiptText,
   ShoppingBag,
@@ -104,6 +105,13 @@ export function AppShell({ children }) {
                   Cửa hàng
                 </NavLink>
               </>
+            )}
+
+            {(isCustomer || isSeller) && (
+              <NavLink to="/messages" className={navLinkClass}>
+                <MessageSquare className="size-4" aria-hidden="true" />
+                Tin nhắn
+              </NavLink>
             )}
 
             {isAdmin && (

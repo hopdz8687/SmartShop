@@ -583,3 +583,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - [ChatIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatIntegrationTest.java)
   - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`
 - **Ngoài phạm vi MVP**: WebSocket/STOMP, gửi file/ảnh, đánh dấu đã đọc (`read_at`) và giao diện Frontend Chat.
+
+### Task 09.2 – Frontend Chat MVP
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Tạo feature `chat` (`chatApi.js`, `chatSchema.js`, `useChat.js`, `ConversationList.jsx`, `ChatThread.jsx`, `MessagesPage.jsx`).
+  - Route `/messages` (phân quyền `CUSTOMER` và `SELLER`) cùng menu **Tin nhắn** trên `AppShell.jsx`: bố cục 2 cột trên desktop và chuyển đổi 2 màn hình trên mobile, tìm kiếm hội thoại phía client, tải thêm hội thoại, phân trang lịch sử tin nhắn ("Tải tin nhắn cũ hơn"), tự động polling tin nhắn mới (4s) và hội thoại (8s) qua TanStack Query (tự cleanup khi rời trang/đổi hội thoại), phân tách ngày, Enter gửi / Shift+Enter xuống dòng, chặn gửi rỗng & gửi lặp.
+  - Bổ sung `getPublicStore` trong `storeApi.js`, tạo `StoreDetailPage.jsx` (`/stores/:id`) và tích hợp nút **Chat với cửa hàng** / **Chat với Shop** (chỉ `CUSTOMER`) tại `StoreDetailPage.jsx` và `ProductDetailPage.jsx`.
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/chat/{api/chatApi.js,schemas/chatSchema.js,hooks/useChat.js,components/ConversationList.jsx,components/ChatThread.jsx,pages/MessagesPage.jsx}`
+  - [storeApi.js](file:///c:/Projects/SmartShop/frontend/src/features/store/api/storeApi.js), [StoreDetailPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/pages/StoreDetailPage.jsx), [ProductDetailPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/catalog/pages/ProductDetailPage.jsx)
+  - [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx), [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx)
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd run lint` (`oxlint`): **PASS** (0 errors).
+  - `npm.cmd run build` (`vite build`): **PASS**.
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp frontend với backend server cho luồng polling realtime giữa Customer và Seller.

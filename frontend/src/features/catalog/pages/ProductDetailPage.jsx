@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Loader2,
+  MessageSquare,
   Minus,
   Package,
   Plus,
@@ -24,6 +25,8 @@ import { cartApi } from '@/features/cart/api/cartApi'
 import { CART_QUERY_KEY } from '@/features/cart/hooks/useCart'
 import { catalogApi } from '@/features/catalog/api/catalogApi'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
+import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
+import { useAuth } from '@/hooks/useAuth'
 
 const CHECKOUT_SELECTION_KEY = 'smartshop_checkout_cart_item_ids'
 
@@ -31,10 +34,13 @@ export function ProductDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageUrl, setSelectedImageUrl] = useState(null)
   const [quantity, setQuantity] = useState(1)
   const [cartFeedback, setCartFeedback] = useState(null)
+  const openConversationMutation = useOpenConversationMutation()
+  const isCustomer = (user?.roles || []).includes('CUSTOMER')
 
   const productQuery = useQuery({
     queryKey: ['public', 'products', 'detail', id],
@@ -236,10 +242,46 @@ export function ProductDetailPage() {
                         Thương hiệu: {product.brand}
                       </span>
                     )}
-                    <span className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-primary">
+                    <Link
+                      to={`/stores/${product.storeId}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-blue-100"
+                    >
                       <Store className="size-3" aria-hidden="true" />
                       {product.storeName}
-                    </span>
+                    </Link>
+                    {isCustomer && product.storeId && (
+                      <button
+                        type="button"
+                        disabled={openConversationMutation.isPending}
+                        onClick={() => {
+                          setCartFeedback(null)
+                          openConversationMutation.mutate(product.storeId, {
+                            onSuccess: (res) => {
+                              const convId = res?.data?.id
+                              navigate(
+                                convId ? `/messages?conversationId=${convId}` : '/messages',
+                                { state: { initialConversation: res?.data } },
+                              )
+                            },
+                            onError: (err) => {
+                              setCartFeedback({
+                                type: 'error',
+                                message:
+                                  err?.message || 'Không thể mở cuộc trò chuyện với Shop.',
+                              })
+                            },
+                          })
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/35 bg-card px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-secondary disabled:opacity-50"
+                      >
+                        {openConversationMutation.isPending ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <MessageSquare className="size-3" aria-hidden="true" />
+                        )}
+                        Chat với Shop
+                      </button>
+                    )}
                   </div>
 
                   <div>
