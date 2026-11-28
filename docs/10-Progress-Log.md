@@ -564,3 +564,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd run build` (`vite build`): **PASS**.
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp frontend với backend server (`localhost:8080`) cho luồng CRUD địa chỉ và Checkout.
+
+### Task 09 – Backend Chat cơ bản (MVP)
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Phạm vi API**:
+  - `GET /api/v1/conversations`: danh sách hội thoại phân trang của user hiện tại (`CUSTOMER` hoặc chủ `Store`), sắp xếp mới nhất trước kèm `lastMessageContent`.
+  - `POST /api/v1/conversations`: `CUSTOMER` tạo hoặc mở lại hội thoại với Store `ACTIVE` (không tạo trùng theo `uk_conversation_customer_store`).
+  - `GET /api/v1/conversations/{id}/messages`: lịch sử tin nhắn phân trang (kiểm tra membership).
+  - `POST /api/v1/conversations/{id}/messages`: gửi tin nhắn `TEXT` (`NotBlank`, tối đa 5000 ký tự), kiểm tra membership và cập nhật `conversations.updated_at`.
+- **File tạo mới / chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/chat/entity/{Conversation,ConversationStatus,Message,MessageType}.java`
+  - `backend/src/main/java/com/smartshop/modules/chat/repository/{ConversationRepository,MessageRepository}.java`
+  - `backend/src/main/java/com/smartshop/modules/chat/dto/{CreateConversationRequest,SendMessageRequest,ConversationResponse,MessageResponse}.java`
+  - [ChatService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/service/ChatService.java), [ConversationController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/controller/ConversationController.java)
+  - [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java)
+  - [ChatIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatIntegrationTest.java)
+  - `docs/{07-API-Documentation.md,09-Test-Plan.md,10-Progress-Log.md}`
+- **Ngoài phạm vi MVP**: WebSocket/STOMP, gửi file/ảnh, đánh dấu đã đọc (`read_at`) và giao diện Frontend Chat.

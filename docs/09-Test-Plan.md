@@ -113,3 +113,13 @@ Cần xác nhận tiếp bằng truy vấn SQL:
 - **TC-ADDR-02**: Cô lập dữ liệu giữa các Customer (`403 ACCESS_DENIED` khi truy cập địa chỉ của người khác), trả `404 ADDRESS_NOT_FOUND` khi ID không tồn tại và `400` khi dữ liệu không hợp lệ.
 - **TC-ADDR-03**: Phân quyền chỉ `CUSTOMER` (`403` cho `SELLER` / `ADMIN`, `401` khi chưa đăng nhập).
 - **TC-ADDR-04**: Kiểm chứng transaction/rollback khi `setDefaultAddress` lỗi giữa chừng — địa chỉ mặc định cũ vẫn được giữ nguyên.
+
+---
+
+## Cập nhật kiểm thử Chat MVP (Task 09) – 29/11/2026
+
+Đã bổ sung `ChatIntegrationTest`:
+- **TC-CHAT-01**: `CUSTOMER` tạo Conversation với Store `ACTIVE`, mở lại trả đúng Conversation cũ không tạo bản ghi trùng (`uk_conversation_customer_store`), gửi và đọc tin nhắn theo thứ tự thời gian.
+- **TC-CHAT-02**: `SELLER` sở hữu Store xem được danh sách Conversation (kèm `lastMessageContent`) và trả lời tin nhắn.
+- **TC-CHAT-03**: Chặn Customer khác, Seller Store khác (`403 ACCESS_DENIED`), `ADMIN` (`403`) và người chưa đăng nhập (`401`).
+- **TC-CHAT-04**: Chặn nội dung rỗng / vượt 5000 ký tự (`400`), Store không tồn tại hoặc không `ACTIVE` (`404 STORE_NOT_FOUND`), và Conversation không tồn tại (`404 CONVERSATION_NOT_FOUND`).

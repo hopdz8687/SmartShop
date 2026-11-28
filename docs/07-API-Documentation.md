@@ -108,12 +108,12 @@ Các endpoint trên đã/đang triển khai theo schema v2.1 và workflow hiện
 
 | Method | Endpoint | Chức năng |
 |---|---|---|
-| GET | `/conversations` | Danh sách conversation của user |
-| POST | `/conversations` | Tạo hoặc lấy conversation theo Store |
-| GET | `/conversations/{id}/messages` | Lịch sử tin nhắn nếu là thành viên |
-| POST | `/conversations/{id}/messages` | Gửi tin nếu là thành viên |
+| GET | `/conversations` | Danh sách conversation của user (`CUSTOMER`/`SELLER`), phân trang, mới nhất trước |
+| POST | `/conversations` | Customer tạo hoặc mở lại conversation theo `storeId` (Store `ACTIVE`) |
+| GET | `/conversations/{id}/messages` | Lịch sử tin nhắn phân trang nếu là thành viên (`CUSTOMER` hoặc chủ `Store`) |
+| POST | `/conversations/{id}/messages` | Gửi tin nhắn văn bản (`TEXT`, `content` không rỗng, tối đa 5000 ký tự) nếu là thành viên |
 
-WebSocket/STOMP chỉ là mở rộng, không phải MVP.
+WebSocket/STOMP, gửi file/ảnh đính kèm và trạng thái đã đọc chỉ là mở rộng sau MVP.
 
 ## 7.9. AI
 
