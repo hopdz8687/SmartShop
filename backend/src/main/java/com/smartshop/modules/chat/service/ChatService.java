@@ -24,7 +24,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -42,64 +45,86 @@ public class ChatService {
     private final MessageRepository messageRepository;
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
+    private final TransactionTemplate requiresNewWriteTx;
+    private final TransactionTemplate readOnlyTx;
 
     public ChatService(
         ConversationRepository conversationRepository,
         MessageRepository messageRepository,
         StoreRepository storeRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        PlatformTransactionManager transactionManager
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.storeRepository = storeRepository;
         this.userRepository = userRepository;
+
+        this.requiresNewWriteTx = new TransactionTemplate(transactionManager);
+        this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+
+        this.readOnlyTx = new TransactionTemplate(transactionManager);
+        this.readOnlyTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        this.readOnlyTx.setReadOnly(true);
     }
 
-    @Transactional
     public ConversationOpenResult openOrCreateConversation(
         Long customerId,
         CreateConversationRequest request
     ) {
-        Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(
-                request.getStoreId(), StoreStatus.ACTIVE
-            )
-            .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
+        ConversationOpenResult preCheck = readOnlyTx.execute(status -> {
+            Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(
+                    request.getStoreId(), StoreStatus.ACTIVE
+                )
+                .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
 
-        if (store.getUser().getId().equals(customerId)) {
-            throw new BusinessException(
-                HttpStatus.CONFLICT,
-                "CANNOT_CHAT_OWN_STORE",
-                "Cannot start a conversation with your own store"
-            );
+            if (store.getUser().getId().equals(customerId)) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "CANNOT_CHAT_OWN_STORE",
+                    "Cannot start a conversation with your own store"
+                );
+            }
+
+            return findExistingConversationResult(customerId, store.getId()).orElse(null);
+        });
+
+        if (preCheck != null) {
+            return preCheck;
         }
-
-        Optional<Conversation> existing = conversationRepository
-            .findWithParticipantsByCustomerIdAndStoreId(customerId, store.getId());
-        if (existing.isPresent()) {
-            Conversation conv = existing.get();
-            Message lastMsg = findLatestMessageMap(List.of(conv.getId())).get(conv.getId());
-            return new ConversationOpenResult(ConversationResponse.from(conv, lastMsg), false);
-        }
-
-        User customer = userRepository.findById(customerId)
-            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Customer not found"));
-
-        Conversation newConv = Conversation.builder()
-            .customer(customer)
-            .store(store)
-            .status(ConversationStatus.OPEN)
-            .build();
 
         try {
-            Conversation saved = conversationRepository.saveAndFlush(newConv);
-            return new ConversationOpenResult(ConversationResponse.from(saved, null), true);
+            return requiresNewWriteTx.execute(status -> {
+                Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(
+                        request.getStoreId(), StoreStatus.ACTIVE
+                    )
+                    .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
+                User customer = userRepository.findById(customerId)
+                    .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Customer not found"));
+
+                Conversation newConv = Conversation.builder()
+                    .customer(customer)
+                    .store(store)
+                    .status(ConversationStatus.OPEN)
+                    .build();
+                Conversation saved = conversationRepository.saveAndFlush(newConv);
+                return new ConversationOpenResult(ConversationResponse.from(saved, null), true);
+            });
         } catch (DataIntegrityViolationException ex) {
-            Conversation concurrent = conversationRepository
-                .findWithParticipantsByCustomerIdAndStoreId(customerId, store.getId())
+            // Only treat as concurrent duplicate creation if the (customerId, storeId) row now exists;
+            // otherwise rethrow so unrelated DB errors are never swallowed.
+            return readOnlyTx.execute(status -> findExistingConversationResult(customerId, request.getStoreId()))
                 .orElseThrow(() -> ex);
-            Message lastMsg = findLatestMessageMap(List.of(concurrent.getId())).get(concurrent.getId());
-            return new ConversationOpenResult(ConversationResponse.from(concurrent, lastMsg), false);
         }
+    }
+
+    private Optional<ConversationOpenResult> findExistingConversationResult(Long customerId, Long storeId) {
+        return conversationRepository
+            .findWithParticipantsByCustomerIdAndStoreId(customerId, storeId)
+            .map(conv -> {
+                Message lastMsg = findLatestMessageMap(List.of(conv.getId())).get(conv.getId());
+                return new ConversationOpenResult(ConversationResponse.from(conv, lastMsg), false);
+            });
     }
 
     @Transactional(readOnly = true)
