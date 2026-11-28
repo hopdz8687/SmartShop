@@ -81,3 +81,49 @@ export function PaymentStatusBadge({ status }) {
     </span>
   )
 }
+
+const SHIPMENT_STATUS_MAP = {
+  PENDING: {
+    label: 'Chờ lấy hàng',
+    className: 'border-amber-200 bg-amber-50 text-amber-700',
+  },
+  PICKED_UP: {
+    label: 'Đã lấy hàng',
+    className: 'border-blue-200 bg-blue-50 text-blue-700',
+  },
+  IN_TRANSIT: {
+    label: 'Đang vận chuyển',
+    className: 'border-indigo-200 bg-indigo-50 text-indigo-700',
+  },
+  OUT_FOR_DELIVERY: {
+    label: 'Đang giao tới khách',
+    className: 'border-purple-200 bg-purple-50 text-purple-700',
+  },
+  DELIVERED: {
+    label: 'Giao thành công',
+    className: 'border-green-200 bg-green-50 text-green-700',
+  },
+  FAILED: {
+    label: 'Giao thất bại',
+    className: 'border-red-200 bg-red-50 text-red-700',
+  },
+  RETURNED: {
+    label: 'Đã hoàn hàng',
+    className: 'border-slate-200 bg-slate-100 text-slate-600',
+  },
+}
+
+export function ShipmentStatusBadge({ status }) {
+  const meta = SHIPMENT_STATUS_MAP[status] || {
+    label: status || 'Không rõ',
+    className: 'border-border bg-secondary text-secondary-foreground',
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.className}`}
+    >
+      {meta.label}
+    </span>
+  )
+}

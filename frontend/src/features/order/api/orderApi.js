@@ -35,4 +35,19 @@ export const orderApi = {
     const res = await apiClient.put(`/seller/orders/${id}/processing`)
     return res.data
   },
+
+  async shipSellerOrder(id, payload) {
+    const res = await apiClient.put(`/seller/orders/${id}/ship`, payload)
+    return res.data
+  },
+
+  async getSellerOrderShipment(id) {
+    const res = await apiClient.get(`/seller/orders/${id}/shipment`)
+    return res.data
+  },
+
+  async confirmShipmentDelivered(shipmentId) {
+    const res = await apiClient.put(`/admin/shipments/${shipmentId}/delivered`)
+    return res.data
+  },
 }

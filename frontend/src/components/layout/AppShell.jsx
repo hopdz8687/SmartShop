@@ -11,6 +11,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Store,
+  Truck,
   User as UserIcon,
   UserCheck,
 } from 'lucide-react'
@@ -108,6 +109,10 @@ export function AppShell({ children }) {
                 <NavLink to="/admin/seller-applications" className={navLinkClass}>
                   <ClipboardCheck className="size-4" aria-hidden="true" />
                   Duyệt Seller
+                </NavLink>
+                <NavLink to="/admin/shipments" className={navLinkClass}>
+                  <Truck className="size-4" aria-hidden="true" />
+                  Giao hàng
                 </NavLink>
               </>
             )}

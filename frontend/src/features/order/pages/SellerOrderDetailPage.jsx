@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -12,6 +14,7 @@ import {
   MapPin,
   Package,
   PackageCheck,
+  Truck,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -23,13 +26,17 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
+  ShipmentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
+import { shipOrderSchema } from '@/features/order/schemas/shipmentSchema'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 const LIFECYCLE_STEPS = [
@@ -99,10 +106,60 @@ export function SellerOrderDetailPage() {
   })
 
   const order = orderQuery.data
+  const canHaveShipment =
+    order?.status === 'SHIPPED' || order?.status === 'DELIVERED'
+
+  const shipmentQuery = useQuery({
+    queryKey: ['seller', 'orders', 'shipment', id],
+    queryFn: async () => {
+      const res = await orderApi.getSellerOrderShipment(id)
+      return res.data
+    },
+    enabled: Boolean(id) && canHaveShipment,
+  })
+
+  const shipForm = useForm({
+    resolver: zodResolver(shipOrderSchema),
+    defaultValues: {
+      providerId: '',
+      trackingCode: '',
+      note: '',
+    },
+  })
+
+  const shipMutation = useMutation({
+    mutationFn: (values) =>
+      orderApi.shipSellerOrder(id, {
+        providerId: values.providerId?.trim() ? Number(values.providerId.trim()) : null,
+        trackingCode: values.trackingCode?.trim() || null,
+        note: values.note?.trim() || null,
+      }),
+    onMutate: () => setFeedback(null),
+    onSuccess: (res) => {
+      queryClient.setQueryData(['seller', 'orders', 'shipment', id], res.data)
+      queryClient.invalidateQueries({ queryKey: ['seller', 'orders', 'detail', id] })
+      queryClient.invalidateQueries({ queryKey: ['seller', 'orders'] })
+      shipForm.reset()
+      setFeedback({
+        type: 'success',
+        message: `Đã gửi hàng và tạo vận đơn Shipment #${res.data?.id}.`,
+      })
+    },
+    onError: (err) => {
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Không thể gửi hàng cho đơn này.',
+      })
+    },
+  })
+
   const currentStepIndex = order
     ? LIFECYCLE_STEPS.findIndex((s) => s.key === order.status)
     : -1
-  const isMutating = confirmMutation.isPending || processingMutation.isPending
+  const isMutating =
+    confirmMutation.isPending ||
+    processingMutation.isPending ||
+    shipMutation.isPending
 
   return (
     <AppShell>
@@ -268,7 +325,7 @@ export function SellerOrderDetailPage() {
               </Card>
             </div>
 
-            {/* Right Column: Actions + Recipient + Totals */}
+            {/* Right Column: Actions + Shipment + Recipient + Totals */}
             <div className="space-y-5 lg:col-span-4">
               <Card className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60 pb-3">
@@ -310,14 +367,143 @@ export function SellerOrderDetailPage() {
                         Bắt đầu chuẩn bị hàng
                       </Button>
                     </motion.div>
+                  ) : order.status === 'PROCESSING' ? (
+                    <form
+                      onSubmit={shipForm.handleSubmit((vals) => shipMutation.mutate(vals))}
+                      className="space-y-3"
+                      noValidate
+                    >
+                      <div className="space-y-1">
+                        <Label htmlFor="providerId">Đơn vị vận chuyển (ID, tùy chọn)</Label>
+                        <Input
+                          id="providerId"
+                          placeholder="Ví dụ: 1"
+                          aria-invalid={Boolean(shipForm.formState.errors.providerId)}
+                          {...shipForm.register('providerId')}
+                        />
+                        {shipForm.formState.errors.providerId && (
+                          <p className="text-xs text-destructive">
+                            {shipForm.formState.errors.providerId.message}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label htmlFor="trackingCode">Mã vận đơn (tùy chọn)</Label>
+                        <Input
+                          id="trackingCode"
+                          placeholder="Ví dụ: GHN123456"
+                          {...shipForm.register('trackingCode')}
+                        />
+                        {shipForm.formState.errors.trackingCode && (
+                          <p className="text-xs text-destructive">
+                            {shipForm.formState.errors.trackingCode.message}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label htmlFor="shipNote">Ghi chú gửi hàng</Label>
+                        <textarea
+                          id="shipNote"
+                          rows={2}
+                          placeholder="Ghi chú cho đơn vị vận chuyển..."
+                          className="w-full min-w-0 rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                          {...shipForm.register('note')}
+                        />
+                      </div>
+
+                      <motion.div whileTap={{ scale: 0.98 }}>
+                        <Button
+                          type="submit"
+                          disabled={isMutating}
+                          className="h-10 w-full cursor-pointer font-semibold shadow-xs"
+                        >
+                          {shipMutation.isPending ? (
+                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Truck className="size-4" aria-hidden="true" />
+                          )}
+                          Xác nhận gửi hàng (SHIPPED)
+                        </Button>
+                      </motion.div>
+                    </form>
                   ) : (
                     <p className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-                      Đơn hàng đang ở trạng thái <strong>{order.status}</strong>. Không có
-                      thao tác xác nhận hoặc chuẩn bị hàng khả dụng.
+                      Đơn hàng đang ở trạng thái <strong>{order.status}</strong>. Không thể
+                      gửi hàng lặp lại.
                     </p>
                   )}
                 </CardContent>
               </Card>
+
+              {canHaveShipment && (
+                <Card className="border-border/80 shadow-sm">
+                  <CardHeader className="border-b border-border/60 pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Truck className="size-4 text-primary" aria-hidden="true" />
+                        <CardTitle className="text-base">Thông tin vận chuyển</CardTitle>
+                      </div>
+                      {shipmentQuery.data && (
+                        <ShipmentStatusBadge status={shipmentQuery.data.shipmentStatus} />
+                      )}
+                    </div>
+                  </CardHeader>
+                  <CardContent className="pt-4 text-sm">
+                    {shipmentQuery.isLoading ? (
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-2/3" />
+                        <Skeleton className="h-4 w-1/2" />
+                      </div>
+                    ) : shipmentQuery.isError ? (
+                      <p className="text-xs text-destructive">
+                        {shipmentQuery.error?.message || 'Chưa có thông tin Shipment.'}
+                      </p>
+                    ) : shipmentQuery.data ? (
+                      <dl className="space-y-2 text-xs">
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">Shipment ID</dt>
+                          <dd className="font-mono font-semibold text-primary">
+                            #{shipmentQuery.data.id}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">Đơn vị vận chuyển</dt>
+                          <dd className="font-medium text-foreground">
+                            {shipmentQuery.data.providerName || 'Tự giao / Chưa chọn'}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">Mã vận đơn</dt>
+                          <dd className="font-mono font-medium text-foreground">
+                            {shipmentQuery.data.trackingCode || 'Không có'}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-muted-foreground">Gửi hàng lúc</dt>
+                          <dd className="text-foreground">
+                            {formatDateTime(shipmentQuery.data.shippedAt)}
+                          </dd>
+                        </div>
+                        {shipmentQuery.data.deliveredAt && (
+                          <div className="flex justify-between gap-2">
+                            <dt className="text-muted-foreground">Giao thành công</dt>
+                            <dd className="font-medium text-green-700">
+                              {formatDateTime(shipmentQuery.data.deliveredAt)}
+                            </dd>
+                          </div>
+                        )}
+                        {shipmentQuery.data.note && (
+                          <div className="rounded-md bg-muted/40 p-2 text-muted-foreground">
+                            Ghi chú: {shipmentQuery.data.note}
+                          </div>
+                        )}
+                      </dl>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              )}
 
               <Card className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60 pb-3">

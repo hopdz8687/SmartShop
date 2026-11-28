@@ -413,3 +413,24 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test`: **BUILD SUCCESS** — **Tests run: 56, Failures: 0, Errors: 0, Skipped: 0** (thêm 3 test mới cho Shipment flow, state/cancelled/rollback và phân quyền).
 - **Vấn đề còn lại / Ngoài phạm vi**:
   - Chưa triển khai hủy đơn (`cancel`), xác nhận thu tiền COD (`mark-paid`) và giao diện Frontend cho Shipment.
+
+### Task 07.6 – Frontend Shipment Management
+
+**Ngày hoàn thành:** 28/11/2026
+
+- **Thay đổi thực tế**:
+  - Mở rộng `orderApi.js` với `shipSellerOrder` (`PUT /seller/orders/{id}/ship`), `getSellerOrderShipment` (`GET /seller/orders/{id}/shipment`) và `confirmShipmentDelivered` (`PUT /admin/shipments/{id}/delivered`).
+  - Bổ sung `ShipmentStatusBadge` vào `OrderStatusBadge.jsx` và `shipmentSchema.js` (Zod validation).
+  - Nâng cấp `SellerOrderDetailPage.jsx`: khi đơn ở `PROCESSING` hiển thị form gửi hàng (`providerId`, `trackingCode`, `note` tùy chọn); khi `SHIPPED` / `DELIVERED` tự động tải và hiển thị card Thông tin vận chuyển (kèm Shipment ID) và chặn gửi hàng lặp lại.
+  - Tạo `AdminShipmentsPage.jsx` (`/admin/shipments`, bảo vệ cho `ADMIN`): form xác nhận giao hàng thành công theo Shipment ID và danh sách kết quả đã xác nhận trong phiên.
+  - Cập nhật `AppShell.jsx` (thêm menu **Giao hàng** cho `ADMIN`) và `AppRouter.jsx`.
+- **File tạo mới / chỉnh sửa**:
+  - `frontend/src/features/order/{api/orderApi.js,components/OrderStatusBadge.jsx,schemas/shipmentSchema.js,pages/SellerOrderDetailPage.jsx,pages/AdminShipmentsPage.jsx}`
+  - `frontend/src/components/layout/AppShell.jsx`, `frontend/src/routes/AppRouter.jsx`
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn từ Task 04/05).
+  - `npm.cmd run build` (`vite build`): **PASS** (2.33s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với backend server (`localhost:8080`).
+- **Bước tiếp theo**:
+  - Triển khai hủy đơn hàng (Customer/Seller cancellation + hoàn kho) và xác nhận thu tiền COD (`mark-paid`).
