@@ -63,14 +63,21 @@ export function AiAssistantPage() {
         if (sessionIdRef.current !== currentSessionId) return
 
         const payload = res?.data || {}
+        const products = Array.isArray(payload.products) ? payload.products : []
+        const isShopping =
+          targetMode === 'search' ||
+          Boolean(payload.appliedFilters) ||
+          products.length > 0
+
         const assistantMessage = {
           id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'assistant',
           mode: targetMode,
+          isShopping,
           content:
             payload.reply ||
             'Hệ thống đã hoàn tất xử lý yêu cầu của bạn.',
-          products: Array.isArray(payload.products) ? payload.products : [],
+          products,
           appliedFilters: payload.appliedFilters || null,
           fallbackUsed: Boolean(payload.fallbackUsed),
           fallbackReason: payload.fallbackReason || null,

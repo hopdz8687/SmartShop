@@ -719,3 +719,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 94/94 PASS** (0 failures, 0 errors, 0 skipped).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy thử nghiệm trực tiếp với server Google Gemini thật (unit test dùng `MockRestServiceServer` và integration test dùng `@MockitoBean`).
+
+### Hợp AI – Fix General Conversation & Improve Shopping Intent
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - **Frontend** ([AiAssistantPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/pages/AiAssistantPage.jsx), [AiMessageBubble.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/components/AiMessageBubble.jsx)): xác định `isShopping = targetMode === 'search' || Boolean(payload.appliedFilters) || products.length > 0`; chỉ hiển thị `filterChips`, lưới `AiProductCard` và thông báo *"Không có sản phẩm phù hợp để hiển thị..."* khi `isShopping === true`, đồng thời phân biệt nhãn `Tìm kiếm trực tiếp` (Shopping fallback) với `AI tạm gián đoạn` (General error).
+  - **Backend – Intent** ([ConversationIntentClassifier.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/ConversationIntentClassifier.java)): dùng ranh giới từ (`containsTerm` với Unicode word boundary) tránh khớp nhầm từ giao tiếp thông thường; bổ sung tín hiệu đánh giá/review (`"đánh giá"`, `"review"`, `"nhận xét"`, `"nên chọn"`) và các dòng thiết bị (`galaxy`, `iqoo`, `xiaomi`, `ultra`, `turbo`, ...); thêm `isComparisonRequest(message)`.
+  - **Backend – Fallback Keyword & Comparison** ([AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java)): lọc bỏ từ giao tiếp/hành động và token giá tiền khi tạo fallback keyword; trích xuất khoảng giá (`triệu`/`k`) và tách tên từng sản phẩm trong câu so sánh (`extractComparisonProductPhrases`) để tìm đủ sản phẩm liên quan trong catalog; thông báo rõ khi AI gián đoạn không thể so sánh/tư vấn chi tiết và phân biệt log fallback catalog với Gemini Model Fallback.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 95/95 PASS** (0 failures, 0 errors, 0 skipped).
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (2.11s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trực tiếp với Google Gemini API thật trên trình duyệt cho các câu hỏi đánh giá và so sánh thực tế.

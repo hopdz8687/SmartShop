@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Lightweight deterministic intent classifier for routing /api/v1/ai/chat
@@ -27,17 +28,25 @@ public class ConversationIntentClassifier {
     );
 
     private static final List<String> SHOPPING_ACTION_WORDS = List.of(
-        "tìm", "tư vấn", "gợi ý", "giới thiệu", "mua", "chọn", "so sánh",
+        "tìm", "tư vấn", "đánh giá", "nhận xét", "review", "gợi ý", "giới thiệu",
+        "mua", "chọn", "nên chọn", "nên mua", "so sánh", "đối chiếu",
         "có bán", "bán không", "giá", "dưới", "trên", "từ", "khoảng"
     );
 
     private static final List<String> PRODUCT_AND_PRICE_SIGNALS = List.of(
         "sản phẩm", "tai nghe", "điện thoại", "smartphone", "iphone", "samsung",
-        "laptop", "máy tính", "bàn phím", "chuột", "màn hình", "loa", "phụ kiện",
-        "sạc", "cáp", "ốp lưng", "đồng hồ", "áo", "quần", "váy", "giày", "dép",
-        "balo", "túi xách", "mỹ phẩm", "nước hoa", "gia dụng", "nồi", "đèn",
-        "ghế", "bàn", "sách", "đồ chơi", "chiếc", "cái", "mẫu", "loại",
-        "vnđ", "vnd", "triệu", "000đ", "000d"
+        "galaxy", "iqoo", "xiaomi", "redmi", "oppo", "vivo", "realme", "pixel",
+        "oneplus", "huawei", "ultra", "pro max", "turbo", "macbook", "ipad",
+        "tablet", "máy tính bảng", "laptop", "máy tính", "bàn phím", "chuột",
+        "màn hình", "loa", "phụ kiện", "sạc", "cáp", "ốp lưng", "đồng hồ",
+        "smartwatch", "tivi", "tủ lạnh", "máy giặt", "áo", "quần", "váy",
+        "giày", "dép", "balo", "túi xách", "mỹ phẩm", "nước hoa", "gia dụng",
+        "nồi", "đèn", "ghế", "bàn", "sách", "đồ chơi", "chiếc", "cái", "mẫu",
+        "loại", "vnđ", "vnd", "triệu", "000đ", "000d"
+    );
+
+    private static final List<String> COMPARISON_PHRASES = List.of(
+        "so sánh", "đối chiếu", "khác nhau", "nên chọn", " vs ", "compare"
     );
 
     public Intent classify(String message) {
@@ -47,13 +56,13 @@ public class ConversationIntentClassifier {
         String lower = message.toLowerCase(Locale.ROOT).trim();
 
         for (String phrase : DIRECT_SHOPPING_PHRASES) {
-            if (lower.contains(phrase)) {
+            if (containsTerm(lower, phrase)) {
                 return Intent.SHOPPING;
             }
         }
 
-        boolean hasAction = containsAny(lower, SHOPPING_ACTION_WORDS);
-        boolean hasProductOrPriceSignal = containsAny(lower, PRODUCT_AND_PRICE_SIGNALS)
+        boolean hasAction = containsAnyTerm(lower, SHOPPING_ACTION_WORDS);
+        boolean hasProductOrPriceSignal = containsAnyTerm(lower, PRODUCT_AND_PRICE_SIGNALS)
             || lower.matches(".*\\b\\d+\\s*(k|tr|triệu|đ|d)\\b.*");
 
         if (hasAction && hasProductOrPriceSignal) {
@@ -63,12 +72,30 @@ public class ConversationIntentClassifier {
         return Intent.GENERAL;
     }
 
-    private static boolean containsAny(String text, List<String> keywords) {
-        for (String kw : keywords) {
-            if (text.contains(kw)) {
+    public boolean isComparisonRequest(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        for (String phrase : COMPARISON_PHRASES) {
+            if (lower.contains(phrase)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean containsAnyTerm(String text, List<String> terms) {
+        for (String term : terms) {
+            if (containsTerm(text, term)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsTerm(String text, String term) {
+        String pattern = "(?iu)(?<!\\p{L})" + Pattern.quote(term.trim()) + "(?!\\p{L})";
+        return Pattern.compile(pattern).matcher(text).find();
     }
 }

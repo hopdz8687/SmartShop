@@ -18,6 +18,8 @@ import com.smartshop.modules.catalog.repository.CategoryRepository;
 import com.smartshop.modules.catalog.repository.ProductRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
 import com.smartshop.modules.catalog.service.ProductService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -32,9 +34,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AiAssistantService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiAssistantService.class);
 
     private static final int CANDIDATE_FETCH_SIZE = 20;
     private static final int MAX_KEYWORD_LENGTH = 100;
@@ -59,11 +65,25 @@ public class AiAssistantService {
         "order history", "my orders", "password"
     );
 
-    private static final Set<String> SEARCH_STOP_WORDS = Set.of(
-        "tôi", "mình", "cần", "muốn", "tìm", "mua", "giúp", "cho", "với", "giá",
-        "dưới", "trên", "từ", "đến", "khoảng", "tầm", "loại", "nào", "tốt", "nhất",
-        "so", "sánh", "và", "hoặc", "các", "của", "có", "không", "sản", "phẩm",
+    private static final Set<String> SEARCH_STOP_WORDS = Set.copyOf(List.of(
+        "tôi", "mình", "bạn", "tao", "tớ", "em", "anh", "chị", "cậu", "ad", "shop", "smartshop",
+        "cần", "muốn", "tìm", "kiếm", "mua", "giúp", "hộ", "cho", "với", "về", "của", "trong",
+        "giá", "dưới", "trên", "từ", "đến", "khoảng", "tầm", "loại", "nào", "tốt", "nhất",
+        "đánh", "nhận", "xét", "review", "tư", "vấn", "gợi", "ý", "giới", "thiệu", "chọn", "nên",
+        "so", "sánh", "đối", "chiếu", "giữa", "và", "hay", "hoặc", "các", "những", "hai", "này",
+        "kia", "đó", "đây", "chiếc", "cái", "mẫu", "con", "có", "không", "được", "nhé",
+        "nha", "ạ", "ơi", "thử", "xem", "bán", "hàng", "sản", "phẩm", "đang", "còn", "mở",
         "find", "search", "for", "with", "under", "below", "above", "compare", "best", "cheap"
+    ));
+
+    private static final Pattern PRICE_UPPER_BOUND_PATTERN = Pattern.compile(
+        "(?iu)(?:dưới|tối đa|không quá|tầm|khoảng)\\s*(\\d+(?:[.,]\\d+)?)\\s*(triệu|tr|k|nghìn|ngàn|đ|vnđ|vnd)?"
+    );
+    private static final Pattern PRICE_LOWER_BOUND_PATTERN = Pattern.compile(
+        "(?iu)(?:trên|từ|tối thiểu)\\s*(\\d+(?:[.,]\\d+)?)\\s*(triệu|tr|k|nghìn|ngàn|đ|vnđ|vnd)?"
+    );
+    private static final Pattern STANDALONE_PRICE_TOKEN_PATTERN = Pattern.compile(
+        "(?iu)\\b\\d+(?:[.,]\\d+)*\\s*(?:triệu|tr|k|nghìn|ngàn|đ|vnđ|vnd)\\b"
     );
 
     private final GeminiClient geminiClient;
@@ -188,6 +208,14 @@ public class AiAssistantService {
                 .build();
         }
 
+        boolean comparisonRequested = criteria.isComparisonRequested()
+            || (generateAdvice && intentClassifier.isComparisonRequest(cleanInput));
+
+        if (fallbackUsed) {
+            log.warn("AiAssistantService falling back to direct catalog search [reason={}, comparison={}]",
+                fallbackReason, comparisonRequested);
+        }
+
         NormalizedCriteria normalized = normalizeCriteria(criteria, activeCategories);
         AiAppliedFiltersResponse appliedFilters = AiAppliedFiltersResponse.builder()
             .keyword(normalized.keyword())
@@ -199,11 +227,14 @@ public class AiAssistantService {
             .build();
 
         int maxContextProducts = Math.max(1, Math.min(10, geminiProperties.getMaxContextProducts()));
-        CatalogLookupResult lookup = queryInStockProducts(normalized, maxContextProducts);
+        CatalogLookupResult lookup = queryInStockProducts(normalized, cleanInput, comparisonRequested, maxContextProducts);
 
         if (lookup.products().isEmpty()) {
+            String emptyReply = fallbackUsed
+                ? buildFallbackNoProductsReply(fallbackReason)
+                : NO_PRODUCTS_REPLY;
             return AiAssistantResponse.builder()
-                .reply(NO_PRODUCTS_REPLY)
+                .reply(emptyReply)
                 .products(List.of())
                 .appliedFilters(appliedFilters)
                 .fallbackUsed(fallbackUsed)
@@ -214,7 +245,7 @@ public class AiAssistantService {
 
         if (!generateAdvice) {
             String searchReply = fallbackUsed
-                ? buildFallbackReply(fallbackReason)
+                ? buildFallbackReply(fallbackReason, false)
                 : "Tìm thấy " + lookup.products().size() + " sản phẩm phù hợp trong catalog SmartShop.";
             return AiAssistantResponse.builder()
                 .reply(searchReply)
@@ -228,7 +259,7 @@ public class AiAssistantService {
 
         if (fallbackUsed) {
             return AiAssistantResponse.builder()
-                .reply(buildFallbackReply(fallbackReason))
+                .reply(buildFallbackReply(fallbackReason, comparisonRequested))
                 .products(lookup.products())
                 .appliedFilters(appliedFilters)
                 .fallbackUsed(true)
@@ -241,7 +272,7 @@ public class AiAssistantService {
             AiAdviceResult advice = geminiClient.generateShoppingAdvice(
                 cleanInput,
                 lookup.contexts(),
-                criteria.isComparisonRequested()
+                comparisonRequested
             );
             List<ProductSummaryResponse> verifiedProducts = verifyRecommendedProducts(
                 advice != null ? advice.getRecommendedProductIds() : null,
@@ -259,8 +290,10 @@ public class AiAssistantService {
                 .outOfScope(false)
                 .build();
         } catch (AiProviderException ex) {
+            log.warn("AiAssistantService falling back to direct catalog search after advice failure [reason={}, comparison={}]",
+                ex.getErrorCode(), comparisonRequested);
             return AiAssistantResponse.builder()
-                .reply(buildFallbackReply(ex.getErrorCode()))
+                .reply(buildFallbackReply(ex.getErrorCode(), comparisonRequested))
                 .products(lookup.products())
                 .appliedFilters(appliedFilters)
                 .fallbackUsed(true)
@@ -270,21 +303,47 @@ public class AiAssistantService {
         }
     }
 
-    private CatalogLookupResult queryInStockProducts(NormalizedCriteria criteria, int limit) {
-        Page<ProductSummaryResponse> firstPass = productService.searchPublicProducts(
-            criteria.keyword(),
-            criteria.categoryId(),
-            null,
-            criteria.minPrice(),
-            criteria.maxPrice(),
-            criteria.sort(),
-            PageRequest.of(0, CANDIDATE_FETCH_SIZE)
-        );
-
+    private CatalogLookupResult queryInStockProducts(
+        NormalizedCriteria criteria,
+        String rawInput,
+        boolean comparisonRequested,
+        int limit
+    ) {
         Map<Long, ProductSummaryResponse> candidatesById = new LinkedHashMap<>();
-        for (ProductSummaryResponse item : firstPass.getContent()) {
-            if (item != null) {
-                candidatesById.putIfAbsent(item.getId(), item);
+
+        if (comparisonRequested) {
+            for (String phrase : extractComparisonProductPhrases(rawInput)) {
+                Page<ProductSummaryResponse> phrasePage = productService.searchPublicProducts(
+                    phrase,
+                    criteria.categoryId(),
+                    null,
+                    criteria.minPrice(),
+                    criteria.maxPrice(),
+                    criteria.sort(),
+                    PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+                );
+                for (ProductSummaryResponse item : phrasePage.getContent()) {
+                    if (item != null) {
+                        candidatesById.putIfAbsent(item.getId(), item);
+                    }
+                }
+            }
+        }
+
+        if (candidatesById.isEmpty()) {
+            Page<ProductSummaryResponse> firstPass = productService.searchPublicProducts(
+                criteria.keyword(),
+                criteria.categoryId(),
+                null,
+                criteria.minPrice(),
+                criteria.maxPrice(),
+                criteria.sort(),
+                PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+            );
+            for (ProductSummaryResponse item : firstPass.getContent()) {
+                if (item != null) {
+                    candidatesById.putIfAbsent(item.getId(), item);
+                }
             }
         }
 
@@ -468,30 +527,80 @@ public class AiAssistantService {
 
     private AiSearchCriteria buildFallbackCriteria(String input) {
         String keyword = extractFallbackKeyword(input);
+        BigDecimal minPrice = extractPriceBound(input, PRICE_LOWER_BOUND_PATTERN);
+        BigDecimal maxPrice = extractPriceBound(input, PRICE_UPPER_BOUND_PATTERN);
         return AiSearchCriteria.builder()
             .keyword(keyword)
+            .minPrice(minPrice)
+            .maxPrice(maxPrice)
             .sort("newest")
             .outOfScope(false)
-            .comparisonRequested(false)
+            .comparisonRequested(intentClassifier.isComparisonRequest(input))
             .build();
     }
 
-    private String extractFallbackKeyword(String input) {
+    String extractFallbackKeyword(String input) {
         if (input == null || input.isBlank()) {
             return null;
         }
+        String withoutPrices = STANDALONE_PRICE_TOKEN_PATTERN.matcher(input).replaceAll(" ");
         List<String> tokens = new ArrayList<>();
-        for (String token : input.trim().split("\\s+")) {
-            String cleaned = token.replaceAll("[?!.,;:\"'()]", "").trim();
+        for (String token : withoutPrices.trim().split("\\s+")) {
+            String cleaned = token.replaceAll("^[?!.,;:\"'()\\[\\]]+|[?!.,;:\"'()\\[\\]]+$", "").trim();
             if (cleaned.length() >= 2 && !SEARCH_STOP_WORDS.contains(cleaned.toLowerCase(Locale.ROOT))) {
                 tokens.add(cleaned);
             }
         }
-        String joined = tokens.isEmpty() ? input.trim() : String.join(" ", tokens);
+        String joined = String.join(" ", tokens).trim();
         if (joined.length() > MAX_KEYWORD_LENGTH) {
             joined = joined.substring(0, MAX_KEYWORD_LENGTH).trim();
         }
         return joined.isBlank() ? null : joined;
+    }
+
+    List<String> extractComparisonProductPhrases(String input) {
+        if (input == null || input.isBlank()) {
+            return List.of();
+        }
+        String[] parts = input.split("(?iu)\\s+(?:và|với|vs)\\s+|\\s*,\\s*");
+        if (parts.length < 2) {
+            return List.of();
+        }
+        List<String> phrases = new ArrayList<>();
+        for (String part : parts) {
+            String cleaned = extractFallbackKeyword(part);
+            if (cleaned != null && !cleaned.isBlank()) {
+                phrases.add(cleaned);
+            }
+        }
+        return phrases;
+    }
+
+    private BigDecimal extractPriceBound(String input, Pattern pattern) {
+        if (input == null || input.isBlank()) {
+            return null;
+        }
+        Matcher matcher = pattern.matcher(input);
+        if (!matcher.find()) {
+            return null;
+        }
+        String numStr = matcher.group(1).replace(",", ".");
+        String unit = matcher.group(2) != null ? matcher.group(2).toLowerCase(Locale.ROOT) : "";
+        try {
+            BigDecimal base = new BigDecimal(numStr);
+            if (unit.equals("triệu") || unit.equals("tr")) {
+                return base.multiply(new BigDecimal("1000000"));
+            }
+            if (unit.equals("k") || unit.equals("nghìn") || unit.equals("ngàn")) {
+                return base.multiply(new BigDecimal("1000"));
+            }
+            if (base.compareTo(new BigDecimal("1000")) >= 0) {
+                return base;
+            }
+            return null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private boolean isExplicitlyOutOfScope(String input) {
@@ -531,12 +640,29 @@ public class AiAssistantService {
         return "Hợp AI hiện tạm thời không khả dụng. Bạn vui lòng thử lại sau ít phút nhé.";
     }
 
-    private String buildFallbackReply(String reason) {
+    private String buildFallbackNoProductsReply(String reason) {
         if ("AI_OVERLOADED".equals(reason)) {
-            return "Hệ thống AI đang quá tải tạm thời. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+            return "Hệ thống AI đang quá tải tạm thời và tìm kiếm trực tiếp cũng chưa thấy sản phẩm phù hợp đang còn hàng trên SmartShop.";
         }
         if ("AI_TIMEOUT".equals(reason)) {
-            return "Trợ lý AI phản hồi chậm hơn dự kiến. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+            return "Trợ lý AI phản hồi chậm hơn dự kiến và tìm kiếm trực tiếp cũng chưa thấy sản phẩm phù hợp đang còn hàng trên SmartShop.";
+        }
+        return "Trợ lý AI hiện tạm thời gián đoạn và tìm kiếm trực tiếp cũng chưa thấy sản phẩm phù hợp đang còn hàng trên SmartShop.";
+    }
+
+    private String buildFallbackReply(String reason, boolean comparisonRequested) {
+        String actionNotice = comparisonRequested
+            ? " chưa thể thực hiện so sánh chi tiết bằng AI lúc này. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm liên quan từ catalog SmartShop."
+            : " đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+
+        if ("AI_OVERLOADED".equals(reason)) {
+            return "Hệ thống AI đang quá tải tạm thời nên" + actionNotice;
+        }
+        if ("AI_TIMEOUT".equals(reason)) {
+            return "Trợ lý AI phản hồi chậm hơn dự kiến nên" + actionNotice;
+        }
+        if (comparisonRequested) {
+            return "Trợ lý AI hiện tạm thời gián đoạn nên" + actionNotice;
         }
         return FALLBACK_WITH_PRODUCTS_REPLY;
     }

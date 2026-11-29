@@ -42,12 +42,14 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import org.hamcrest.Matchers;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -324,6 +326,60 @@ class AiAssistantIntegrationTest {
             .andExpect(jsonPath("$.data.reply").value("Hiện tại Hợp AI đang có nhiều người trò chuyện cùng lúc nên tạm thời chưa phản hồi được. Bạn thử nhắn lại sau ít giây nhé."));
 
         verify(geminiClient, never()).extractSearchCriteria(anyString(), anyList());
+    }
+
+    @Test
+    void chat_evaluateAndComparePhones_usesCatalogAndCleansFallbackKeywords() throws Exception {
+        Store phoneStore = storeRepository.findAll().stream().findFirst().orElseThrow();
+        Product s24Ultra = createProductWithVariant(
+            phoneStore, activeCategory,
+            "Samsung S24 Ultra 256GB", "Samsung",
+            ProductStatus.ACTIVE, "Titan", new BigDecimal("25990000"), 5, "s24u"
+        );
+        Product iqooZ9 = createProductWithVariant(
+            phoneStore, activeCategory,
+            "iQOO Z9 Turbo 12GB", "iQOO",
+            ProductStatus.ACTIVE, "Đen", new BigDecimal("8990000"), 7, "iqooz9"
+        );
+
+        // 1. Evaluate Samsung S24 Ultra with active Gemini
+        when(geminiClient.extractSearchCriteria(eq("Đánh giá giúp mình Samsung S24 Ultra"), anyList())).thenReturn(
+            AiSearchCriteria.builder()
+                .keyword("Samsung S24 Ultra")
+                .outOfScope(false)
+                .build()
+        );
+        when(geminiClient.generateShoppingAdvice(eq("Đánh giá giúp mình Samsung S24 Ultra"), anyList(), eq(false)))
+            .thenReturn(AiAdviceResult.builder()
+                .reply("Samsung S24 Ultra có giá 25.990.000đ trên SmartShop, phù hợp nhu cầu flagship.")
+                .recommendedProductIds(List.of(s24Ultra.getId()))
+                .build());
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Đánh giá giúp mình Samsung S24 Ultra\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(false))
+            .andExpect(jsonPath("$.data.products", hasSize(1)))
+            .andExpect(jsonPath("$.data.products[0].id").value(s24Ultra.getId().intValue()));
+
+        // 2. Compare two phones when Gemini fails -> clean fallback keywords find both products and state AI could not compare
+        org.mockito.Mockito.reset(geminiClient);
+        when(geminiClient.extractSearchCriteria(eq("So sánh iQOO Z9 Turbo và Samsung S24 Ultra"), anyList()))
+            .thenThrow(new AiProviderException("AI_OVERLOADED", "Overloaded"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"So sánh iQOO Z9 Turbo và Samsung S24 Ultra\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_OVERLOADED"))
+            .andExpect(jsonPath("$.data.appliedFilters.keyword").value("iQOO Z9 Turbo Samsung S24 Ultra"))
+            .andExpect(jsonPath("$.data.reply").value(Matchers.containsString("chưa thể thực hiện so sánh chi tiết bằng AI")))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(s24Ultra.getId().intValue())))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(iqooZ9.getId().intValue())));
     }
 
     @Test
