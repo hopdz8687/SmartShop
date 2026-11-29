@@ -324,7 +324,7 @@ class GeminiRestClientTest {
     }
 
     @Test
-    void extractSearchCriteria_mapsTimeoutAndRequestCancelledToAiTimeoutWithoutRetry() {
+    void extractSearchCriteria_mapsTimeoutAndLateRequestCancelledToAiTimeoutWithoutRetry() {
         mockServer.expect(requestTo(GEMINI_URL))
             .andExpect(method(HttpMethod.POST))
             .andRespond(request -> {
@@ -336,18 +336,81 @@ class GeminiRestClientTest {
             .extracting("errorCode")
             .isEqualTo("AI_TIMEOUT");
 
-        mockServer.reset();
-        mockServer.expect(requestTo(GEMINI_URL))
+        assertThat(recordedSleeps).isEmpty();
+
+        // Simulate "Request cancelled" occurring near timeoutMs (4800ms >= 90% of 5000ms) -> HTTP_TIMEOUT, no retry
+        RestClient.Builder lateBuilder = RestClient.builder().baseUrl(properties.getBaseUrl());
+        MockRestServiceServer lateServer = MockRestServiceServer.bindTo(lateBuilder).build();
+        long[] clockSequence = {0L, 0L, 4_800_000_000L};
+        int[] idx = {0};
+        GeminiRestClient lateClient = new GeminiRestClient(
+            properties,
+            lateBuilder.build(),
+            recordedSleeps::add,
+            () -> clockSequence[Math.min(idx[0]++, clockSequence.length - 1)]
+        );
+
+        lateServer.expect(requestTo(GEMINI_URL))
             .andRespond(request -> {
                 throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
             });
 
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+        assertThatThrownBy(() -> lateClient.extractSearchCriteria("áo thun", List.of()))
             .isInstanceOf(AiProviderException.class)
             .extracting("errorCode")
             .isEqualTo("AI_TIMEOUT");
 
         assertThat(recordedSleeps).isEmpty();
+        lateServer.verify();
+    }
+
+    @Test
+    void extractSearchCriteria_earlyRequestCancelledRetriesOnceAndSucceedsOrThrowsProviderError() {
+        String successEnvelope = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [{
+                    "text": "{\\"keyword\\": \\"tai nghe\\", \\"sort\\": \\"newest\\", \\"outOfScope\\": false}"
+                  }]
+                }
+              }]
+            }
+            """;
+
+        // Fast clock (< 100ms elapsed) -> EARLY_REQUEST_CANCELLED -> retries once and succeeds
+        mockServer.expect(requestTo(GEMINI_URL))
+            .andRespond(request -> {
+                throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
+            });
+        mockServer.expect(requestTo(GEMINI_URL))
+            .andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
+
+        AiSearchCriteria criteria = client.extractSearchCriteria("tai nghe", List.of());
+
+        assertThat(criteria.getKeyword()).isEqualTo("tai nghe");
+        assertThat(recordedSleeps).hasSize(1);
+        mockServer.verify();
+
+        // If retry also gets cancelled early, stop after 1 retry and throw AI_PROVIDER_ERROR (not AI_TIMEOUT)
+        recordedSleeps.clear();
+        mockServer.reset();
+        mockServer.expect(requestTo(GEMINI_URL))
+            .andRespond(request -> {
+                throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
+            });
+        mockServer.expect(requestTo(GEMINI_URL))
+            .andRespond(request -> {
+                throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
+            });
+
+        assertThatThrownBy(() -> client.extractSearchCriteria("tai nghe", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_PROVIDER_ERROR");
+
+        assertThat(recordedSleeps).hasSize(1);
+        mockServer.verify();
     }
 
     @Test

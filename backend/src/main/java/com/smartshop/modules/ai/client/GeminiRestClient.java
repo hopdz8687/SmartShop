@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 
 @Component
 public class GeminiRestClient implements GeminiClient {
@@ -39,6 +40,8 @@ public class GeminiRestClient implements GeminiClient {
     private static final Logger log = LoggerFactory.getLogger(GeminiRestClient.class);
 
     private static final int MAX_RETRIES = 2;
+    private static final int MAX_EARLY_CANCEL_RETRIES = 1;
+    private static final double TIMEOUT_ELAPSED_RATIO = 0.9d;
     private static final long BASE_BACKOFF_MS = 600L;
     private static final int MAX_JITTER_MS = 300;
     private static final long MAX_RETRY_AFTER_WAIT_MS = 3000L;
@@ -94,20 +97,31 @@ public class GeminiRestClient implements GeminiClient {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final LongConsumer sleeper;
+    private final LongSupplier nanoClock;
 
     @Autowired
     public GeminiRestClient(GeminiProperties properties) {
-        this(properties, buildDefaultRestClient(properties), GeminiRestClient::defaultSleep);
+        this(properties, buildDefaultRestClient(properties), GeminiRestClient::defaultSleep, System::nanoTime);
     }
 
     public GeminiRestClient(GeminiProperties properties, RestClient restClient) {
-        this(properties, restClient, GeminiRestClient::defaultSleep);
+        this(properties, restClient, GeminiRestClient::defaultSleep, System::nanoTime);
     }
 
     public GeminiRestClient(GeminiProperties properties, RestClient restClient, LongConsumer sleeper) {
+        this(properties, restClient, sleeper, System::nanoTime);
+    }
+
+    public GeminiRestClient(
+        GeminiProperties properties,
+        RestClient restClient,
+        LongConsumer sleeper,
+        LongSupplier nanoClock
+    ) {
         this.properties = properties;
         this.restClient = restClient;
         this.sleeper = sleeper != null ? sleeper : GeminiRestClient::defaultSleep;
+        this.nanoClock = nanoClock != null ? nanoClock : System::nanoTime;
         this.objectMapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
@@ -208,11 +222,16 @@ public class GeminiRestClient implements GeminiClient {
             "generationConfig", generationConfig
         );
 
-        String path = "/models/" + properties.getModel() + ":generateContent";
+        String model = properties.getModel();
+        String mode = jsonResponse ? "json" : "text";
+        String path = "/models/" + model + ":generateContent";
         String trimmedKey = apiKey.trim();
         boolean retried429 = false;
+        int earlyCancelRetries = 0;
+        long totalStartNanos = nanoClock.getAsLong();
 
         for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            long attemptStartNanos = nanoClock.getAsLong();
             try {
                 String responseBody = restClient.post()
                     .uri(path)
@@ -223,54 +242,90 @@ public class GeminiRestClient implements GeminiClient {
                     .retrieve()
                     .body(String.class);
 
+                long attemptElapsedMs = elapsedMillis(attemptStartNanos);
+                long totalElapsedMs = elapsedMillis(totalStartNanos);
+                log.info("Gemini API call succeeded [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
+                    model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs);
                 return extractCandidateText(responseBody, jsonResponse);
             } catch (HttpClientErrorException ex) {
+                long attemptElapsedMs = elapsedMillis(attemptStartNanos);
+                long totalElapsedMs = elapsedMillis(totalStartNanos);
                 HttpStatusCode status = ex.getStatusCode();
                 if (status.value() == 429) {
                     Long retryAfterMs = parseRetryAfterMs(ex.getResponseHeaders());
                     if (!retried429 && retryAfterMs != null && retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_AFTER_WAIT_MS) {
                         retried429 = true;
-                        log.warn("Gemini API quota exceeded (429), honoring Retry-After ({} ms) once", retryAfterMs);
+                        log.warn("Gemini API quota exceeded (429) [model={}, mode={}, attempt={}, attemptElapsedMs={}, retryAfterMs={}]",
+                            model, mode, attempt + 1, attemptElapsedMs, retryAfterMs);
                         sleeper.accept(retryAfterMs);
                         continue;
                     }
-                    log.warn("Gemini API quota exceeded (429)");
+                    log.warn("Gemini API quota exceeded (429) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
+                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs);
                     throw new AiProviderException("AI_QUOTA_EXCEEDED", "AI service quota exceeded");
                 }
                 if (status.value() == 401 || status.value() == 403) {
-                    log.warn("Gemini API authentication/authorization error ({})", status.value());
+                    log.warn("Gemini API auth error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}]",
+                        status.value(), model, mode, attempt + 1, attemptElapsedMs);
                     throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
                 }
-                log.warn("Gemini API client error ({}): {}", status.value(), ex.getResponseBodyAsString());
+                log.warn("Gemini API client error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}]: {}",
+                    status.value(), model, mode, attempt + 1, attemptElapsedMs, ex.getResponseBodyAsString());
                 throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
             } catch (HttpServerErrorException ex) {
+                long attemptElapsedMs = elapsedMillis(attemptStartNanos);
+                long totalElapsedMs = elapsedMillis(totalStartNanos);
                 int statusCode = ex.getStatusCode().value();
                 boolean retryableServerError = statusCode == 502 || statusCode == 503 || statusCode == 504;
                 if (retryableServerError && attempt < MAX_RETRIES) {
                     long backoffMs = computeBackoffWithJitterMs(attempt);
-                    log.warn("Gemini API transient server error ({}), retrying in {} ms (attempt {}/{})",
-                        statusCode, backoffMs, attempt + 1, MAX_RETRIES);
+                    log.warn("Gemini API transient server error ({}) [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}]",
+                        statusCode, model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs);
                     sleeper.accept(backoffMs);
                     continue;
                 }
-                log.warn("Gemini API server error ({}): {}", statusCode, ex.getResponseBodyAsString());
+                log.warn("Gemini API server error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]: {}",
+                    statusCode, model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, ex.getResponseBodyAsString());
                 if (statusCode == 503) {
                     throw new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded");
                 }
                 throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
             } catch (ResourceAccessException ex) {
-                if (isTimeoutCause(ex)) {
-                    log.warn("Gemini API request timed out: {}", ex.getMessage());
+                long attemptElapsedMs = elapsedMillis(attemptStartNanos);
+                long totalElapsedMs = elapsedMillis(totalStartNanos);
+                Throwable root = findRootCause(ex);
+                String rootCauseClass = root != null ? root.getClass().getSimpleName() : ex.getClass().getSimpleName();
+                ResourceFailureKind failureKind = classifyResourceFailure(ex, attemptElapsedMs);
+
+                if (failureKind == ResourceFailureKind.HTTP_TIMEOUT) {
+                    log.warn("Gemini API HTTP_TIMEOUT [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
                     throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
                 }
+
+                if (failureKind == ResourceFailureKind.EARLY_REQUEST_CANCELLED) {
+                    if (earlyCancelRetries < MAX_EARLY_CANCEL_RETRIES && attempt < MAX_RETRIES) {
+                        earlyCancelRetries++;
+                        long backoffMs = computeBackoffWithJitterMs(attempt);
+                        log.warn("Gemini API EARLY_REQUEST_CANCELLED, retrying once [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
+                            model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage());
+                        sleeper.accept(backoffMs);
+                        continue;
+                    }
+                    log.warn("Gemini API EARLY_REQUEST_CANCELLED (not retrying further) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
+                    throw new AiProviderException("AI_PROVIDER_ERROR", "Gemini request was cancelled early", ex);
+                }
+
                 if (attempt < MAX_RETRIES) {
                     long backoffMs = computeBackoffWithJitterMs(attempt);
-                    log.warn("Gemini API transient network error, retrying in {} ms (attempt {}/{}): {}",
-                        backoffMs, attempt + 1, MAX_RETRIES, ex.getMessage());
+                    log.warn("Gemini API NETWORK_ERROR, retrying [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
+                        model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage());
                     sleeper.accept(backoffMs);
                     continue;
                 }
-                log.warn("Gemini API network access error: {}", ex.getMessage());
+                log.warn("Gemini API NETWORK_ERROR [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                    model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
                 throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
             }
         }
@@ -343,22 +398,58 @@ public class GeminiRestClient implements GeminiClient {
         return trimmed.trim();
     }
 
-    private static boolean isTimeoutCause(Throwable ex) {
+    private long elapsedMillis(long startNanos) {
+        return Math.max(0L, (nanoClock.getAsLong() - startNanos) / 1_000_000L);
+    }
+
+    private ResourceFailureKind classifyResourceFailure(ResourceAccessException ex, long attemptElapsedMs) {
+        boolean hasExplicitTimeout = false;
+        boolean hasRequestCancelled = false;
+
         Throwable current = ex;
         while (current != null) {
             if (current instanceof HttpTimeoutException || current instanceof SocketTimeoutException) {
-                return true;
+                hasExplicitTimeout = true;
+                break;
             }
             String msg = current.getMessage();
             if (msg != null) {
                 String lower = msg.toLowerCase(Locale.ROOT);
-                if (lower.contains("timed out") || lower.contains("request cancelled")) {
-                    return true;
+                if (lower.contains("timed out")) {
+                    hasExplicitTimeout = true;
+                    break;
+                }
+                if (lower.contains("request cancelled")) {
+                    hasRequestCancelled = true;
                 }
             }
             current = current.getCause();
         }
-        return false;
+
+        if (hasExplicitTimeout) {
+            return ResourceFailureKind.HTTP_TIMEOUT;
+        }
+        if (hasRequestCancelled) {
+            long thresholdMs = Math.max(1000L, (long) (properties.getTimeoutMs() * TIMEOUT_ELAPSED_RATIO));
+            return attemptElapsedMs >= thresholdMs
+                ? ResourceFailureKind.HTTP_TIMEOUT
+                : ResourceFailureKind.EARLY_REQUEST_CANCELLED;
+        }
+        return ResourceFailureKind.NETWORK_ERROR;
+    }
+
+    private static Throwable findRootCause(Throwable ex) {
+        Throwable current = ex;
+        while (current != null && current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current;
+    }
+
+    private enum ResourceFailureKind {
+        HTTP_TIMEOUT,
+        EARLY_REQUEST_CANCELLED,
+        NETWORK_ERROR
     }
 
     private String toJsonSafe(Object value) {
