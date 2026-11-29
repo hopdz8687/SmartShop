@@ -360,6 +360,20 @@ class AiAssistantIntegrationTest {
             .andExpect(jsonPath("$.data.fallbackUsed").value(true))
             .andExpect(jsonPath("$.data.fallbackReason").value("AI_PROVIDER_ERROR"))
             .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct1.getId().intValue())));
+
+        // 4. Overloaded (503) in Step 1
+        org.mockito.Mockito.reset(geminiClient);
+        when(geminiClient.extractSearchCriteria(anyString(), anyList()))
+            .thenThrow(new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Tìm " + inStockProduct1.getName() + "\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_OVERLOADED"))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(inStockProduct1.getId().intValue())));
     }
 
     private User createUser(String email, String fullName, String roleCode) {

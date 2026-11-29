@@ -667,3 +667,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (2.48s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt/E2E thực tế kết nối `/ai-assistant` với Backend đang chạy và `GEMINI_API_KEY` thực tế (do chưa chạy live server + trình duyệt trong phiên này).
+
+### Task 10.3.3 – Tối ưu độ ổn định & Retry Gemini API
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Bổ sung `thinkingConfig.thinkingLevel = "LOW"` vào `generationConfig` trong [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java) theo chuẩn Gemini 3.8 Flash để giảm độ trễ và tránh `Request cancelled`.
+  - Bổ sung retry tối đa 2 lần (`MAX_RETRIES = 2`) với exponential backoff có jitter (`600ms * 2^attempt + 0..300ms`) cho lỗi `502`/`503`/`504` và lỗi mạng tạm thời (`ResourceAccessException` không phải timeout).
+  - Xử lý `429` riêng: đọc `Retry-After`, chỉ chờ tối đa `3000ms` và thử lại tối đa 1 lần (không retry liên tục); nếu vẫn `429` hoặc header không hợp lệ/quá lớn thì ném `AI_QUOTA_EXCEEDED`.
+  - Phân biệt rõ mã lỗi `AI_OVERLOADED` (`503`), `AI_TIMEOUT` (bao gồm `HttpTimeoutException`, `SocketTimeoutException`, `"timed out"`, `"request cancelled"`) và `AI_PROVIDER_ERROR` (`500`/`502`/`504`/lỗi mạng), đồng thời giữ nguyên cơ chế fallback trong [AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java) và bật `FAIL_ON_NULL_FOR_PRIMITIVES = false` cho Jackson 3.
+- **File sửa đổi**:
+  - [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java)
+  - [AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java)
+  - [GeminiRestClientTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/ai/GeminiRestClientTest.java), [AiAssistantIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/ai/AiAssistantIntegrationTest.java)
+  - [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md)
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 93/93 PASS** (0 failures, 0 errors, 0 skipped; gồm `GeminiRestClientTest` 13/13 và `AiAssistantIntegrationTest` 8/8).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy thử nghiệm trực tiếp với Google Gemini server thật sau khi bật `thinkingLevel: "LOW"` và cơ chế retry (test dùng `MockRestServiceServer` và `@MockitoBean`).

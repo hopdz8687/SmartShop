@@ -1,10 +1,5 @@
 package com.smartshop.modules.ai.client;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 import com.smartshop.modules.ai.config.GeminiProperties;
 import com.smartshop.modules.ai.dto.AiAdviceResult;
 import com.smartshop.modules.ai.dto.AiCatalogProductContext;
@@ -13,6 +8,7 @@ import com.smartshop.modules.ai.exception.AiProviderException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -21,18 +17,32 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.SocketTimeoutException;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.LongConsumer;
 
 @Component
 public class GeminiRestClient implements GeminiClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiRestClient.class);
+
+    private static final int MAX_RETRIES = 2;
+    private static final long BASE_BACKOFF_MS = 600L;
+    private static final int MAX_JITTER_MS = 300;
+    private static final long MAX_RETRY_AFTER_WAIT_MS = 3000L;
+    private static final String THINKING_LEVEL_LOW = "LOW";
 
     private static final String CRITERIA_SYSTEM_PROMPT = """
         Bạn là bộ phân tích truy vấn tìm kiếm sản phẩm cho sàn thương mại điện tử SmartShop.
@@ -70,17 +80,24 @@ public class GeminiRestClient implements GeminiClient {
     private final GeminiProperties properties;
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final LongConsumer sleeper;
 
     @Autowired
     public GeminiRestClient(GeminiProperties properties) {
-        this(properties, buildDefaultRestClient(properties));
+        this(properties, buildDefaultRestClient(properties), GeminiRestClient::defaultSleep);
     }
 
     public GeminiRestClient(GeminiProperties properties, RestClient restClient) {
+        this(properties, restClient, GeminiRestClient::defaultSleep);
+    }
+
+    public GeminiRestClient(GeminiProperties properties, RestClient restClient, LongConsumer sleeper) {
         this.properties = properties;
         this.restClient = restClient;
+        this.sleeper = sleeper != null ? sleeper : GeminiRestClient::defaultSleep;
         this.objectMapper = JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
             .build();
     }
 
@@ -92,9 +109,8 @@ public class GeminiRestClient implements GeminiClient {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
 
-        String baseUrl = properties.getBaseUrl();
         return RestClient.builder()
-            .baseUrl(baseUrl)
+            .baseUrl(properties.getBaseUrl())
             .requestFactory(requestFactory)
             .build();
     }
@@ -105,7 +121,7 @@ public class GeminiRestClient implements GeminiClient {
         String userPrompt = "Danh mục hiện có trên SmartShop: " + categoriesJson + "\n"
             + "Câu hỏi khách hàng: " + userMessage;
 
-        String rawJson = generateJsonContent(CRITERIA_SYSTEM_PROMPT, userPrompt);
+        String rawJson = generateJsonContent(CRITERIA_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW);
         try {
             return objectMapper.readValue(rawJson, AiSearchCriteria.class);
         } catch (JacksonException ex) {
@@ -129,7 +145,7 @@ public class GeminiRestClient implements GeminiClient {
             + "Câu hỏi khách hàng: " + userMessage + "\n"
             + "Danh sách sản phẩm thực tế trong catalog SmartShop:\n" + productsJson;
 
-        String rawJson = generateJsonContent(ADVICE_SYSTEM_PROMPT, userPrompt);
+        String rawJson = generateJsonContent(ADVICE_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW);
         try {
             return objectMapper.readValue(rawJson, AiAdviceResult.class);
         } catch (JacksonException ex) {
@@ -138,11 +154,17 @@ public class GeminiRestClient implements GeminiClient {
         }
     }
 
-    private String generateJsonContent(String systemInstruction, String userPrompt) {
+    private String generateJsonContent(String systemInstruction, String userPrompt, String thinkingLevel) {
         String apiKey = properties.getApiKey();
         if (apiKey == null || apiKey.isBlank()) {
             throw new AiProviderException("AI_API_KEY_MISSING", "Gemini API key is not configured");
         }
+
+        Map<String, Object> generationConfig = Map.of(
+            "temperature", 0.2,
+            "responseMimeType", "application/json",
+            "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)
+        );
 
         Map<String, Object> body = Map.of(
             "systemInstruction", Map.of(
@@ -154,46 +176,110 @@ public class GeminiRestClient implements GeminiClient {
                     "parts", List.of(Map.of("text", userPrompt))
                 )
             ),
-            "generationConfig", Map.of(
-                "temperature", 0.2,
-                "responseMimeType", "application/json"
-            )
+            "generationConfig", generationConfig
         );
 
         String path = "/models/" + properties.getModel() + ":generateContent";
-        try {
-            String responseBody = restClient.post()
-                .uri(path)
-                .header("x-goog-api-key", apiKey.trim())
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .body(body)
-                .retrieve()
-                .body(String.class);
+        String trimmedKey = apiKey.trim();
+        boolean retried429 = false;
 
-            return extractCandidateText(responseBody);
-        } catch (HttpClientErrorException ex) {
-            HttpStatusCode status = ex.getStatusCode();
-            if (status.value() == 429) {
-                log.warn("Gemini API quota exceeded (429)");
-                throw new AiProviderException("AI_QUOTA_EXCEEDED", "AI service quota exceeded");
+        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+            try {
+                String responseBody = restClient.post()
+                    .uri(path)
+                    .header("x-goog-api-key", trimmedKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(String.class);
+
+                return extractCandidateText(responseBody);
+            } catch (HttpClientErrorException ex) {
+                HttpStatusCode status = ex.getStatusCode();
+                if (status.value() == 429) {
+                    Long retryAfterMs = parseRetryAfterMs(ex.getResponseHeaders());
+                    if (!retried429 && retryAfterMs != null && retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_AFTER_WAIT_MS) {
+                        retried429 = true;
+                        log.warn("Gemini API quota exceeded (429), honoring Retry-After ({} ms) once", retryAfterMs);
+                        sleeper.accept(retryAfterMs);
+                        continue;
+                    }
+                    log.warn("Gemini API quota exceeded (429)");
+                    throw new AiProviderException("AI_QUOTA_EXCEEDED", "AI service quota exceeded");
+                }
+                if (status.value() == 401 || status.value() == 403) {
+                    log.warn("Gemini API authentication/authorization error ({})", status.value());
+                    throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
+                }
+                log.warn("Gemini API client error ({}): {}", status.value(), ex.getResponseBodyAsString());
+                throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
+            } catch (HttpServerErrorException ex) {
+                int statusCode = ex.getStatusCode().value();
+                boolean retryableServerError = statusCode == 502 || statusCode == 503 || statusCode == 504;
+                if (retryableServerError && attempt < MAX_RETRIES) {
+                    long backoffMs = computeBackoffWithJitterMs(attempt);
+                    log.warn("Gemini API transient server error ({}), retrying in {} ms (attempt {}/{})",
+                        statusCode, backoffMs, attempt + 1, MAX_RETRIES);
+                    sleeper.accept(backoffMs);
+                    continue;
+                }
+                log.warn("Gemini API server error ({}): {}", statusCode, ex.getResponseBodyAsString());
+                if (statusCode == 503) {
+                    throw new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded");
+                }
+                throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+            } catch (ResourceAccessException ex) {
+                if (isTimeoutCause(ex)) {
+                    log.warn("Gemini API request timed out: {}", ex.getMessage());
+                    throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
+                }
+                if (attempt < MAX_RETRIES) {
+                    long backoffMs = computeBackoffWithJitterMs(attempt);
+                    log.warn("Gemini API transient network error, retrying in {} ms (attempt {}/{}): {}",
+                        backoffMs, attempt + 1, MAX_RETRIES, ex.getMessage());
+                    sleeper.accept(backoffMs);
+                    continue;
+                }
+                log.warn("Gemini API network access error: {}", ex.getMessage());
+                throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
             }
-            if (status.value() == 401 || status.value() == 403) {
-                log.warn("Gemini API authentication/authorization error ({})", status.value());
-                throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
-            }
-            log.warn("Gemini API client error ({}): {}", status.value(), ex.getResponseBodyAsString());
-            throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
-        } catch (HttpServerErrorException ex) {
-            log.warn("Gemini API server error ({}): {}", ex.getStatusCode().value(), ex.getResponseBodyAsString());
-            throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
-        } catch (ResourceAccessException ex) {
-            if (isTimeoutCause(ex)) {
-                log.warn("Gemini API request timed out: {}", ex.getMessage());
-                throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
-            }
-            log.warn("Gemini API network access error: {}", ex.getMessage());
-            throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
+        }
+
+        throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+    }
+
+    private long computeBackoffWithJitterMs(int attempt) {
+        long exponential = BASE_BACKOFF_MS * (1L << attempt);
+        long jitter = ThreadLocalRandom.current().nextLong(0, MAX_JITTER_MS + 1L);
+        return exponential + jitter;
+    }
+
+    private static Long parseRetryAfterMs(HttpHeaders headers) {
+        if (headers == null) {
+            return null;
+        }
+        String raw = headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            long seconds = Long.parseLong(raw.trim());
+            return seconds > 0 ? seconds * 1000L : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static void defaultSleep(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new AiProviderException("AI_PROVIDER_ERROR", "AI request interrupted while waiting to retry", ex);
         }
     }
 
@@ -234,8 +320,11 @@ public class GeminiRestClient implements GeminiClient {
                 return true;
             }
             String msg = current.getMessage();
-            if (msg != null && msg.toLowerCase().contains("timed out")) {
-                return true;
+            if (msg != null) {
+                String lower = msg.toLowerCase(Locale.ROOT);
+                if (lower.contains("timed out") || lower.contains("request cancelled")) {
+                    return true;
+                }
             }
             current = current.getCause();
         }

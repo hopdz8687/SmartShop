@@ -166,7 +166,7 @@ public class AiAssistantService {
 
         if (!generateAdvice) {
             String searchReply = fallbackUsed
-                ? FALLBACK_WITH_PRODUCTS_REPLY
+                ? buildFallbackReply(fallbackReason)
                 : "Tìm thấy " + lookup.products().size() + " sản phẩm phù hợp trong catalog SmartShop.";
             return AiAssistantResponse.builder()
                 .reply(searchReply)
@@ -180,7 +180,7 @@ public class AiAssistantService {
 
         if (fallbackUsed) {
             return AiAssistantResponse.builder()
-                .reply(FALLBACK_WITH_PRODUCTS_REPLY)
+                .reply(buildFallbackReply(fallbackReason))
                 .products(lookup.products())
                 .appliedFilters(appliedFilters)
                 .fallbackUsed(true)
@@ -212,7 +212,7 @@ public class AiAssistantService {
                 .build();
         } catch (AiProviderException ex) {
             return AiAssistantResponse.builder()
-                .reply(FALLBACK_WITH_PRODUCTS_REPLY)
+                .reply(buildFallbackReply(ex.getErrorCode()))
                 .products(lookup.products())
                 .appliedFilters(appliedFilters)
                 .fallbackUsed(true)
@@ -468,6 +468,16 @@ public class AiAssistantService {
             return clean;
         }
         return clean.substring(0, MAX_DESCRIPTION_SNIPPET) + "...";
+    }
+
+    private String buildFallbackReply(String reason) {
+        if ("AI_OVERLOADED".equals(reason)) {
+            return "Hệ thống AI đang quá tải tạm thời. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+        }
+        if ("AI_TIMEOUT".equals(reason)) {
+            return "Trợ lý AI phản hồi chậm hơn dự kiến. Hệ thống đã chuyển sang tìm kiếm trực tiếp và hiển thị các sản phẩm phù hợp từ catalog SmartShop.";
+        }
+        return FALLBACK_WITH_PRODUCTS_REPLY;
     }
 
     private String trimToNull(String value) {
