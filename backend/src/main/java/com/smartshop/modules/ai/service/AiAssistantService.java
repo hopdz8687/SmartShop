@@ -310,6 +310,7 @@ public class AiAssistantService {
         int limit
     ) {
         Map<Long, ProductSummaryResponse> candidatesById = new LinkedHashMap<>();
+        List<List<Long>> comparisonIdBuckets = new ArrayList<>();
 
         if (comparisonRequested) {
             for (String phrase : extractComparisonProductPhrases(rawInput)) {
@@ -322,10 +323,26 @@ public class AiAssistantService {
                     criteria.sort(),
                     PageRequest.of(0, CANDIDATE_FETCH_SIZE)
                 );
+                if (phrasePage.isEmpty() && criteria.categoryId() != null) {
+                    phrasePage = productService.searchPublicProducts(
+                        phrase,
+                        null,
+                        null,
+                        criteria.minPrice(),
+                        criteria.maxPrice(),
+                        criteria.sort(),
+                        PageRequest.of(0, CANDIDATE_FETCH_SIZE)
+                    );
+                }
+                List<Long> bucketIds = new ArrayList<>();
                 for (ProductSummaryResponse item : phrasePage.getContent()) {
                     if (item != null) {
                         candidatesById.putIfAbsent(item.getId(), item);
+                        bucketIds.add(item.getId());
                     }
+                }
+                if (!bucketIds.isEmpty()) {
+                    comparisonIdBuckets.add(bucketIds);
                 }
             }
         }
@@ -409,20 +426,27 @@ public class AiAssistantService {
             productEntitiesById.put(p.getId(), p);
         }
 
-        List<ProductSummaryResponse> inStockProducts = new ArrayList<>();
-        List<AiCatalogProductContext> contexts = new ArrayList<>();
-
+        Map<Long, Integer> stockByProductId = new HashMap<>();
         for (Long productId : candidateIds) {
-            if (inStockProducts.size() >= limit) {
-                break;
-            }
             List<ProductVariant> variants = activeVariantsByProduct.getOrDefault(productId, List.of());
             int totalStock = variants.stream()
                 .mapToInt(v -> v.getStockQuantity() != null ? Math.max(0, v.getStockQuantity()) : 0)
                 .sum();
-            if (totalStock <= 0) {
-                continue;
+            if (totalStock > 0) {
+                stockByProductId.put(productId, totalStock);
             }
+        }
+
+        List<Long> selectedIds = comparisonIdBuckets.size() >= 2
+            ? selectBalancedComparisonIds(comparisonIdBuckets, stockByProductId, limit)
+            : selectSequentialInStockIds(candidateIds, stockByProductId, limit);
+
+        List<ProductSummaryResponse> inStockProducts = new ArrayList<>();
+        List<AiCatalogProductContext> contexts = new ArrayList<>();
+
+        for (Long productId : selectedIds) {
+            List<ProductVariant> variants = activeVariantsByProduct.getOrDefault(productId, List.of());
+            int totalStock = stockByProductId.getOrDefault(productId, 0);
 
             ProductSummaryResponse summary = candidatesById.get(productId);
             inStockProducts.add(summary);
@@ -451,6 +475,53 @@ public class AiAssistantService {
         }
 
         return new CatalogLookupResult(inStockProducts, contexts);
+    }
+
+    private List<Long> selectBalancedComparisonIds(
+        List<List<Long>> buckets,
+        Map<Long, Integer> stockByProductId,
+        int limit
+    ) {
+        Set<Long> selected = new LinkedHashSet<>();
+        int maxBucketSize = 0;
+        for (List<Long> bucket : buckets) {
+            maxBucketSize = Math.max(maxBucketSize, bucket.size());
+        }
+
+        // Round-robin across comparison sides: guarantees at least 1 in-stock item from each side first,
+        // then fills remaining slots up to limit with additional relevant products.
+        for (int index = 0; index < maxBucketSize && selected.size() < limit; index++) {
+            for (List<Long> bucket : buckets) {
+                if (selected.size() >= limit) {
+                    break;
+                }
+                if (index < bucket.size()) {
+                    Long candidateId = bucket.get(index);
+                    if (stockByProductId.containsKey(candidateId)) {
+                        selected.add(candidateId);
+                    }
+                }
+            }
+        }
+
+        return new ArrayList<>(selected);
+    }
+
+    private List<Long> selectSequentialInStockIds(
+        List<Long> candidateIds,
+        Map<Long, Integer> stockByProductId,
+        int limit
+    ) {
+        List<Long> selected = new ArrayList<>();
+        for (Long id : candidateIds) {
+            if (selected.size() >= limit) {
+                break;
+            }
+            if (stockByProductId.containsKey(id)) {
+                selected.add(id);
+            }
+        }
+        return selected;
     }
 
     private List<ProductSummaryResponse> verifyRecommendedProducts(

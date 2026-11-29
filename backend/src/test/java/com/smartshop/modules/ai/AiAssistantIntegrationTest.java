@@ -2,6 +2,7 @@ package com.smartshop.modules.ai;
 
 import com.smartshop.modules.ai.client.GeminiClient;
 import com.smartshop.modules.ai.dto.AiAdviceResult;
+import com.smartshop.modules.ai.dto.AiCatalogProductContext;
 import com.smartshop.modules.ai.dto.AiSearchCriteria;
 import com.smartshop.modules.ai.exception.AiProviderException;
 import com.smartshop.modules.catalog.entity.Category;
@@ -43,6 +44,8 @@ import java.util.List;
 import java.util.UUID;
 
 import org.hamcrest.Matchers;
+import org.mockito.ArgumentCaptor;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -380,6 +383,62 @@ class AiAssistantIntegrationTest {
             .andExpect(jsonPath("$.data.reply").value(Matchers.containsString("chưa thể thực hiện so sánh chi tiết bằng AI")))
             .andExpect(jsonPath("$.data.products[*].id", hasItem(s24Ultra.getId().intValue())))
             .andExpect(jsonPath("$.data.products[*].id", hasItem(iqooZ9.getId().intValue())));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void chat_comparisonPreservesSecondSideInGeminiContextEvenWhenFirstSideExceedsLimit() throws Exception {
+        Store phoneStore = storeRepository.findAll().stream().findFirst().orElseThrow();
+        // Create 10 in-stock products matching side 1 ("iQOO Z9 Turbo") > maxContextProducts (8)
+        for (int i = 1; i <= 10; i++) {
+            createProductWithVariant(
+                phoneStore, activeCategory,
+                "iQOO Z9 Turbo Edition " + i, "iQOO",
+                ProductStatus.ACTIVE, "Bản " + i, new BigDecimal("8500000"), 4, "iqoo-bulk-" + i
+            );
+        }
+        // Create 1 in-stock product matching side 2 ("Samsung S24 Ultra")
+        Product s24Ultra = createProductWithVariant(
+            phoneStore, activeCategory,
+            "Samsung S24 Ultra 512GB", "Samsung",
+            ProductStatus.ACTIVE, "Xám", new BigDecimal("27990000"), 3, "s24u-bulk"
+        );
+
+        when(geminiClient.extractSearchCriteria(eq("So sánh iQOO Z9 Turbo và Samsung S24 Ultra"), anyList()))
+            .thenReturn(AiSearchCriteria.builder()
+                .keyword("iQOO Z9 Turbo Samsung S24 Ultra")
+                .comparisonRequested(true)
+                .outOfScope(false)
+                .build());
+
+        when(geminiClient.generateShoppingAdvice(anyString(), anyList(), eq(true)))
+            .thenReturn(AiAdviceResult.builder()
+                .reply("So sánh iQOO Z9 Turbo và Samsung S24 Ultra dựa trên catalog SmartShop.")
+                .recommendedProductIds(List.of())
+                .build());
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"So sánh iQOO Z9 Turbo và Samsung S24 Ultra\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.products", hasSize(8)))
+            .andExpect(jsonPath("$.data.products[*].id", hasItem(s24Ultra.getId().intValue())));
+
+        ArgumentCaptor<List<AiCatalogProductContext>> contextCaptor = ArgumentCaptor.forClass(List.class);
+        verify(geminiClient).generateShoppingAdvice(
+            eq("So sánh iQOO Z9 Turbo và Samsung S24 Ultra"),
+            contextCaptor.capture(),
+            eq(true)
+        );
+
+        List<AiCatalogProductContext> capturedContexts = contextCaptor.getValue();
+        assertThat(capturedContexts).hasSize(8);
+        assertThat(capturedContexts)
+            .extracting(AiCatalogProductContext::getId)
+            .contains(s24Ultra.getId());
+        assertThat(capturedContexts)
+            .anyMatch(c -> c.getName().contains("iQOO Z9 Turbo"));
     }
 
     @Test
