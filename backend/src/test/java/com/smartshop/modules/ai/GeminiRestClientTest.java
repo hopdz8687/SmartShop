@@ -135,6 +135,34 @@ class GeminiRestClientTest {
     }
 
     @Test
+    void generateGeneralConversationReply_sendsPlainTextRequestAndPreservesMarkdown() {
+        String geminiEnvelope = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [{
+                    "text": "OOP gồm 4 tính chất chính:\\n```java\\nclass Dog {}\\n```"
+                  }]
+                }
+              }]
+            }
+            """;
+
+        mockServer.expect(requestTo(GEMINI_URL))
+            .andExpect(method(HttpMethod.POST))
+            .andExpect(header("x-goog-api-key", "test-secret-key-not-logged"))
+            .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
+            .andExpect(jsonPath("$.generationConfig.responseMimeType").doesNotExist())
+            .andRespond(withSuccess(geminiEnvelope, MediaType.APPLICATION_JSON));
+
+        String reply = client.generateGeneralConversationReply("Mình đang học Java, giải thích OOP giúp mình.");
+
+        assertThat(reply).contains("OOP gồm 4 tính chất chính:");
+        assertThat(reply).contains("```java");
+        mockServer.verify();
+    }
+
+    @Test
     void extractSearchCriteria_retries503WithBackoffAndSucceeds() {
         String successEnvelope = """
             {

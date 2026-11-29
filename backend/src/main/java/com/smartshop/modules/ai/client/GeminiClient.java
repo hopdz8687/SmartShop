@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface GeminiClient {
 
+    String generateGeneralConversationReply(String userMessage);
+
     AiSearchCriteria extractSearchCriteria(String userMessage, List<String> availableCategories);
 
     AiAdviceResult generateShoppingAdvice(

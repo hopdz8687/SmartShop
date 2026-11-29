@@ -686,3 +686,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 93/93 PASS** (0 failures, 0 errors, 0 skipped; gồm `GeminiRestClientTest` 13/13 và `AiAssistantIntegrationTest` 8/8).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy thử nghiệm trực tiếp với Google Gemini server thật sau khi bật `thinkingLevel: "LOW"` và cơ chế retry (test dùng `MockRestServiceServer` và `@MockitoBean`).
+
+### Task 10.4.1 – AI Persona & General Conversation (Hợp AI)
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Bổ sung `generateGeneralConversationReply` vào [GeminiClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiClient.java) và [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java) với System Prompt riêng của **Hợp AI** (`HOP_AI_PERSONA_SYSTEM_PROMPT`), trả lời text/markdown tự nhiên (không ép `responseMimeType: "application/json"`), tái sử dụng toàn bộ cấu hình model, `GEMINI_API_KEY`, timeout, `thinkingLevel: "LOW"`, retry/backoff và phân loại lỗi hiện có.
+  - Tạo [ConversationIntentClassifier.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/ConversationIntentClassifier.java) phân luồng nhẹ (không tốn thêm lượt gọi Gemini) giữa `GENERAL` (mặc định cho chào hỏi, lập trình, đời sống, tình cảm, kiến thức...) và `SHOPPING` (tìm kiếm/tư vấn/so sánh sản phẩm).
+  - Cập nhật [AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java): luồng General Conversation không truy vấn catalog, không trả Product Card (`products: []`, `appliedFilters: null`), và khi Gemini lỗi (`503` `AI_OVERLOADED`, `AI_TIMEOUT`, `AI_QUOTA_EXCEEDED`, `AI_PROVIDER_ERROR`) chỉ trả thông báo thân thiện, trung thực rằng Hợp AI đang tạm thời không khả dụng (không fallback tìm kiếm sản phẩm và không bịa câu trả lời giả). Giữ nguyên endpoint `/api/v1/ai/search` và API contract hiện tại.
+- **File tạo mới / chỉnh sửa**:
+  - [ConversationIntentClassifier.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/ConversationIntentClassifier.java) (mới)
+  - [GeminiClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiClient.java), [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java), [AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java)
+  - [ConversationIntentClassifierTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/ai/ConversationIntentClassifierTest.java) (mới), [GeminiRestClientTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/ai/GeminiRestClientTest.java), [AiAssistantIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/ai/AiAssistantIntegrationTest.java)
+  - [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md)
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 98/98 PASS** (0 failures, 0 errors, 0 skipped).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa kiểm thử end-to-end với Google Gemini API thật cho các câu hỏi hội thoại đa chủ đề; đồng thời lưu ý Frontend hiện tại (`AiMessageBubble.jsx` trước Task 10.4.4) hiển thị gợi ý "Không có sản phẩm phù hợp..." khi `products: []` và `outOfScope: false`.

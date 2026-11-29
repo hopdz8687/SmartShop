@@ -44,6 +44,19 @@ public class GeminiRestClient implements GeminiClient {
     private static final long MAX_RETRY_AFTER_WAIT_MS = 3000L;
     private static final String THINKING_LEVEL_LOW = "LOW";
 
+    private static final String HOP_AI_PERSONA_SYSTEM_PROMPT = """
+        Bạn là Hợp AI, trợ lý AI thân thiện và thông minh của hệ sinh thái SmartShop.
+        Bạn có thể trò chuyện tự nhiên như một người bạn về nhiều chủ đề: chào hỏi, đời thường, học tập, lập trình, công nghệ, kiến thức, cuộc sống, giải trí, tình cảm và các câu hỏi thường ngày.
+
+        Quy tắc tính cách và ứng xử bắt buộc:
+        1. Thân thiện, gần gũi, biết lắng nghe, hài hước vừa phải và không lạm dụng emoji.
+        2. Xưng hô linh hoạt theo cách nói của người dùng (ví dụ: người dùng xưng "mình/bạn" hoặc "em/anh" thì đáp lại tương ứng; mặc định lịch sự, tự nhiên).
+        3. Trả lời tự nhiên, đúng trọng tâm, tránh văn phong máy móc hoặc rập khuôn. Biết hỏi lại ngắn gọn khi chưa đủ thông tin.
+        4. Trung thực về bản chất AI: không tự nhận có cảm xúc thật, cơ thể hay trải nghiệm cá nhân như con người.
+        5. Không tự ý quảng cáo, ép buộc hoặc gợi ý sản phẩm SmartShop khi người dùng đang trò chuyện chủ đề khác.
+        6. Không bịa đặt thông tin đơn hàng cá nhân, giá bán, tồn kho và không nhận thực hiện giao dịch hay thay đổi dữ liệu.
+        """;
+
     private static final String CRITERIA_SYSTEM_PROMPT = """
         Bạn là bộ phân tích truy vấn tìm kiếm sản phẩm cho sàn thương mại điện tử SmartShop.
         Nhiệm vụ: phân tích câu hỏi của khách hàng và trích xuất bộ lọc tìm kiếm JSON có cấu trúc.
@@ -58,7 +71,7 @@ public class GeminiRestClient implements GeminiClient {
              "outOfScope": boolean,
              "comparisonRequested": boolean
            }
-        2. Đặt "outOfScope": true nếu người dùng yêu cầu: đặt hàng/hủy đơn/thanh toán, sửa giá/tồn kho, xem lịch sử đơn hàng/dữ liệu cá nhân, hoặc chủ đề hoàn toàn không liên quan đến tìm kiếm/tư vấn/so sánh sản phẩm trên SmartShop.
+        2. Đặt "outOfScope": true CHỈ khi người dùng yêu cầu thực hiện thao tác bị cấm như: đặt hàng/hủy đơn/thanh toán, sửa giá/tồn kho, hoặc xem lịch sử đơn hàng/dữ liệu cá nhân.
         3. Không bịa đặt thông tin không có trong câu hỏi. Nếu người dùng hỏi giá rẻ/tốt nhất/tiết kiệm -> sort = "price_asc". Nếu hỏi cao cấp/đắt nhất -> sort = "price_desc". Mặc định sort = "newest".
         4. Đặt "comparisonRequested": true nếu người dùng muốn so sánh các sản phẩm.
         """;
@@ -116,12 +129,18 @@ public class GeminiRestClient implements GeminiClient {
     }
 
     @Override
+    public String generateGeneralConversationReply(String userMessage) {
+        String reply = generateTextContent(HOP_AI_PERSONA_SYSTEM_PROMPT, userMessage, THINKING_LEVEL_LOW, false);
+        return reply.trim();
+    }
+
+    @Override
     public AiSearchCriteria extractSearchCriteria(String userMessage, List<String> availableCategories) {
         String categoriesJson = toJsonSafe(availableCategories);
         String userPrompt = "Danh mục hiện có trên SmartShop: " + categoriesJson + "\n"
             + "Câu hỏi khách hàng: " + userMessage;
 
-        String rawJson = generateJsonContent(CRITERIA_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW);
+        String rawJson = generateTextContent(CRITERIA_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true);
         try {
             return objectMapper.readValue(rawJson, AiSearchCriteria.class);
         } catch (JacksonException ex) {
@@ -145,7 +164,7 @@ public class GeminiRestClient implements GeminiClient {
             + "Câu hỏi khách hàng: " + userMessage + "\n"
             + "Danh sách sản phẩm thực tế trong catalog SmartShop:\n" + productsJson;
 
-        String rawJson = generateJsonContent(ADVICE_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW);
+        String rawJson = generateTextContent(ADVICE_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true);
         try {
             return objectMapper.readValue(rawJson, AiAdviceResult.class);
         } catch (JacksonException ex) {
@@ -154,17 +173,27 @@ public class GeminiRestClient implements GeminiClient {
         }
     }
 
-    private String generateJsonContent(String systemInstruction, String userPrompt, String thinkingLevel) {
+    private String generateTextContent(
+        String systemInstruction,
+        String userPrompt,
+        String thinkingLevel,
+        boolean jsonResponse
+    ) {
         String apiKey = properties.getApiKey();
         if (apiKey == null || apiKey.isBlank()) {
             throw new AiProviderException("AI_API_KEY_MISSING", "Gemini API key is not configured");
         }
 
-        Map<String, Object> generationConfig = Map.of(
-            "temperature", 0.2,
-            "responseMimeType", "application/json",
-            "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)
-        );
+        Map<String, Object> generationConfig = jsonResponse
+            ? Map.of(
+                "temperature", 0.2,
+                "responseMimeType", "application/json",
+                "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)
+            )
+            : Map.of(
+                "temperature", 0.7,
+                "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)
+            );
 
         Map<String, Object> body = Map.of(
             "systemInstruction", Map.of(
@@ -194,7 +223,7 @@ public class GeminiRestClient implements GeminiClient {
                     .retrieve()
                     .body(String.class);
 
-                return extractCandidateText(responseBody);
+                return extractCandidateText(responseBody, jsonResponse);
             } catch (HttpClientErrorException ex) {
                 HttpStatusCode status = ex.getStatusCode();
                 if (status.value() == 429) {
@@ -283,7 +312,7 @@ public class GeminiRestClient implements GeminiClient {
         }
     }
 
-    private String extractCandidateText(String responseBody) {
+    private String extractCandidateText(String responseBody, boolean jsonResponse) {
         if (responseBody == null || responseBody.isBlank()) {
             throw new AiProviderException("AI_INVALID_RESPONSE", "Empty response from AI provider");
         }
@@ -293,7 +322,8 @@ public class GeminiRestClient implements GeminiClient {
             if (textNode.isMissingNode() || textNode.asText().isBlank()) {
                 throw new AiProviderException("AI_INVALID_RESPONSE", "Missing candidate text in AI response");
             }
-            return stripCodeFences(textNode.asText());
+            String text = textNode.asText();
+            return jsonResponse ? stripCodeFences(text) : text.trim();
         } catch (JacksonException ex) {
             throw new AiProviderException("AI_INVALID_RESPONSE", "Invalid JSON envelope from AI provider", ex);
         }

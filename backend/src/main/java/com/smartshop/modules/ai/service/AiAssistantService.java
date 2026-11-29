@@ -68,6 +68,7 @@ public class AiAssistantService {
 
     private final GeminiClient geminiClient;
     private final GeminiProperties geminiProperties;
+    private final ConversationIntentClassifier intentClassifier;
     private final ProductService productService;
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
@@ -76,6 +77,7 @@ public class AiAssistantService {
     public AiAssistantService(
         GeminiClient geminiClient,
         GeminiProperties geminiProperties,
+        ConversationIntentClassifier intentClassifier,
         ProductService productService,
         ProductRepository productRepository,
         ProductVariantRepository variantRepository,
@@ -83,6 +85,7 @@ public class AiAssistantService {
     ) {
         this.geminiClient = geminiClient;
         this.geminiProperties = geminiProperties;
+        this.intentClassifier = intentClassifier;
         this.productService = productService;
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
@@ -91,16 +94,7 @@ public class AiAssistantService {
 
     @Transactional(readOnly = true)
     public AiAssistantResponse chat(String message) {
-        return handleAssistantQuery(message, true);
-    }
-
-    @Transactional(readOnly = true)
-    public AiAssistantResponse search(String query) {
-        return handleAssistantQuery(query, false);
-    }
-
-    private AiAssistantResponse handleAssistantQuery(String rawInput, boolean generateAdvice) {
-        String cleanInput = rawInput != null ? rawInput.trim() : "";
+        String cleanInput = message != null ? message.trim() : "";
 
         if (isExplicitlyOutOfScope(cleanInput)) {
             return AiAssistantResponse.builder()
@@ -110,6 +104,60 @@ public class AiAssistantService {
                 .outOfScope(true)
                 .build();
         }
+
+        if (intentClassifier.classify(cleanInput) == ConversationIntentClassifier.Intent.GENERAL) {
+            return handleGeneralConversation(cleanInput);
+        }
+
+        return handleShoppingQuery(cleanInput, true);
+    }
+
+    @Transactional(readOnly = true)
+    public AiAssistantResponse search(String query) {
+        String cleanInput = query != null ? query.trim() : "";
+
+        if (isExplicitlyOutOfScope(cleanInput)) {
+            return AiAssistantResponse.builder()
+                .reply(OUT_OF_SCOPE_REPLY)
+                .products(List.of())
+                .fallbackUsed(false)
+                .outOfScope(true)
+                .build();
+        }
+
+        return handleShoppingQuery(cleanInput, false);
+    }
+
+    private AiAssistantResponse handleGeneralConversation(String cleanInput) {
+        try {
+            String reply = geminiClient.generateGeneralConversationReply(cleanInput);
+            if (reply == null || reply.isBlank()) {
+                return AiAssistantResponse.builder()
+                    .reply(buildGeneralUnavailableReply("AI_INVALID_RESPONSE"))
+                    .products(List.of())
+                    .fallbackUsed(true)
+                    .fallbackReason("AI_INVALID_RESPONSE")
+                    .outOfScope(false)
+                    .build();
+            }
+            return AiAssistantResponse.builder()
+                .reply(reply.trim())
+                .products(List.of())
+                .fallbackUsed(false)
+                .outOfScope(false)
+                .build();
+        } catch (AiProviderException ex) {
+            return AiAssistantResponse.builder()
+                .reply(buildGeneralUnavailableReply(ex.getErrorCode()))
+                .products(List.of())
+                .fallbackUsed(true)
+                .fallbackReason(ex.getErrorCode())
+                .outOfScope(false)
+                .build();
+        }
+    }
+
+    private AiAssistantResponse handleShoppingQuery(String cleanInput, boolean generateAdvice) {
 
         List<Category> activeCategories = categoryRepository.findByStatusOrderByNameAsc(CategoryStatus.ACTIVE);
         List<String> categoryNames = activeCategories.stream().map(Category::getName).toList();
@@ -468,6 +516,19 @@ public class AiAssistantService {
             return clean;
         }
         return clean.substring(0, MAX_DESCRIPTION_SNIPPET) + "...";
+    }
+
+    private String buildGeneralUnavailableReply(String reason) {
+        if ("AI_OVERLOADED".equals(reason)) {
+            return "Hiện tại Hợp AI đang có nhiều người trò chuyện cùng lúc nên tạm thời chưa phản hồi được. Bạn thử nhắn lại sau ít giây nhé.";
+        }
+        if ("AI_TIMEOUT".equals(reason)) {
+            return "Hợp AI phản hồi chậm hơn dự kiến một chút nên chưa thể trả lời lúc này. Bạn thử gửi lại giúp mình nhé.";
+        }
+        if ("AI_QUOTA_EXCEEDED".equals(reason)) {
+            return "Hợp AI tạm thời chạm giới hạn lượt trả lời trong ít phút. Bạn vui lòng thử lại sau nhé.";
+        }
+        return "Hợp AI hiện tạm thời không khả dụng. Bạn vui lòng thử lại sau ít phút nhé.";
     }
 
     private String buildFallbackReply(String reason) {

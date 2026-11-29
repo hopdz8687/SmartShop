@@ -266,6 +266,67 @@ class AiAssistantIntegrationTest {
     }
 
     @Test
+    void chat_generalConversationTopics_doNotQueryCatalogOrReturnProducts() throws Exception {
+        when(geminiClient.generateGeneralConversationReply("Xin chào Hợp AI, hôm nay bạn thế nào?"))
+            .thenReturn("Chào bạn! Mình là Hợp AI của SmartShop, luôn sẵn sàng trò chuyện cùng bạn.");
+        when(geminiClient.generateGeneralConversationReply("Mình đang học Java, giải thích OOP giúp mình."))
+            .thenReturn("OOP (Lập trình hướng đối tượng) xoay quanh Đóng gói, Kế thừa, Đa hình và Trừu tượng.");
+        when(geminiClient.generateGeneralConversationReply("Bạn nghĩ sao về tình yêu?"))
+            .thenReturn("Mình là AI nên không có cảm xúc thật, nhưng mình thấy tình yêu là sự thấu hiểu và đồng hành.");
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Xin chào Hợp AI, hôm nay bạn thế nào?\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reply").value("Chào bạn! Mình là Hợp AI của SmartShop, luôn sẵn sàng trò chuyện cùng bạn."))
+            .andExpect(jsonPath("$.data.products", hasSize(0)))
+            .andExpect(jsonPath("$.data.appliedFilters").doesNotExist())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(false))
+            .andExpect(jsonPath("$.data.outOfScope").value(false));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Mình đang học Java, giải thích OOP giúp mình.\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reply").value("OOP (Lập trình hướng đối tượng) xoay quanh Đóng gói, Kế thừa, Đa hình và Trừu tượng."))
+            .andExpect(jsonPath("$.data.products", hasSize(0)))
+            .andExpect(jsonPath("$.data.appliedFilters").doesNotExist());
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Bạn nghĩ sao về tình yêu?\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reply").value("Mình là AI nên không có cảm xúc thật, nhưng mình thấy tình yêu là sự thấu hiểu và đồng hành."))
+            .andExpect(jsonPath("$.data.products", hasSize(0)))
+            .andExpect(jsonPath("$.data.appliedFilters").doesNotExist());
+
+        verify(geminiClient, never()).extractSearchCriteria(anyString(), anyList());
+        verify(geminiClient, never()).generateShoppingAdvice(anyString(), anyList(), anyBoolean());
+    }
+
+    @Test
+    void chat_generalConversation503_returnsHonestUnavailableMessageWithoutCatalogFallback() throws Exception {
+        when(geminiClient.generateGeneralConversationReply("Xin chào Hợp AI, hôm nay bạn thế nào?"))
+            .thenThrow(new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded"));
+
+        mockMvc.perform(post("/api/v1/ai/chat")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"message\":\"Xin chào Hợp AI, hôm nay bạn thế nào?\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.fallbackUsed").value(true))
+            .andExpect(jsonPath("$.data.fallbackReason").value("AI_OVERLOADED"))
+            .andExpect(jsonPath("$.data.products", hasSize(0)))
+            .andExpect(jsonPath("$.data.appliedFilters").doesNotExist())
+            .andExpect(jsonPath("$.data.reply").value("Hiện tại Hợp AI đang có nhiều người trò chuyện cùng lúc nên tạm thời chưa phản hồi được. Bạn thử nhắn lại sau ít giây nhé."));
+
+        verify(geminiClient, never()).extractSearchCriteria(anyString(), anyList());
+    }
+
+    @Test
     void chat_whenNoMatchingProductsFound_returnsEmptyListWithoutInventing() throws Exception {
         String nonExistentKeyword = "KhongTonTaiXYZ_" + UUID.randomUUID().toString().substring(0, 6);
         when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
@@ -278,7 +339,7 @@ class AiAssistantIntegrationTest {
         mockMvc.perform(post("/api/v1/ai/chat")
                 .header("Authorization", "Bearer " + customerToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"message\":\"Tìm " + nonExistentKeyword + "\"}"))
+                .content("{\"message\":\"Tìm sản phẩm " + nonExistentKeyword + "\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.products", hasSize(0)))
             .andExpect(jsonPath("$.data.outOfScope").value(false));
@@ -299,14 +360,14 @@ class AiAssistantIntegrationTest {
 
         verify(geminiClient, never()).extractSearchCriteria(anyString(), anyList());
 
-        // Semantic out-of-scope detected by Gemini Step 1
+        // Semantic out-of-scope detected by Gemini Step 1 on a shopping query
         when(geminiClient.extractSearchCriteria(anyString(), anyList())).thenReturn(
             AiSearchCriteria.builder().outOfScope(true).build()
         );
         mockMvc.perform(post("/api/v1/ai/chat")
                 .header("Authorization", "Bearer " + customerToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"message\":\"Thời tiết hôm nay ở Hà Nội thế nào?\"}"))
+                .content("{\"message\":\"Tìm mua giúp mình sản phẩm và tự trừ tiền ví\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.outOfScope").value(true))
             .andExpect(jsonPath("$.data.products", hasSize(0)));
