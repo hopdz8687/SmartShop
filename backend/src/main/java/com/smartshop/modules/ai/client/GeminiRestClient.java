@@ -182,17 +182,17 @@ public class GeminiRestClient implements GeminiClient {
                 log.warn("Gemini API authentication/authorization error ({})", status.value());
                 throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
             }
-            log.warn("Gemini API client error ({})", status.value());
+            log.warn("Gemini API client error ({}): {}", status.value(), ex.getResponseBodyAsString());
             throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
         } catch (HttpServerErrorException ex) {
-            log.warn("Gemini API server error ({})", ex.getStatusCode().value());
+            log.warn("Gemini API server error ({}): {}", ex.getStatusCode().value(), ex.getResponseBodyAsString());
             throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
         } catch (ResourceAccessException ex) {
             if (isTimeoutCause(ex)) {
-                log.warn("Gemini API request timed out");
+                log.warn("Gemini API request timed out: {}", ex.getMessage());
                 throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
             }
-            log.warn("Gemini API network access error");
+            log.warn("Gemini API network access error: {}", ex.getMessage());
             throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
         }
     }

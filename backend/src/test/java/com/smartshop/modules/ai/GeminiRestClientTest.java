@@ -37,7 +37,7 @@ class GeminiRestClientTest {
     void setUp() {
         properties = new GeminiProperties();
         properties.setApiKey("test-secret-key-not-logged");
-        properties.setModel("gemini-2.5-flash");
+        properties.setModel("gemini-3.8-flash");
         properties.setBaseUrl("https://generativelanguage.googleapis.com/v1beta");
         properties.setTimeoutMs(5000);
         properties.setMaxContextProducts(8);
@@ -72,7 +72,7 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andExpect(header("x-goog-api-key", "test-secret-key-not-logged"))
             .andRespond(withSuccess(geminiEnvelope, MediaType.APPLICATION_JSON));
@@ -102,7 +102,7 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andRespond(withSuccess(geminiEnvelope, MediaType.APPLICATION_JSON));
 
@@ -123,7 +123,7 @@ class GeminiRestClientTest {
 
     @Test
     void extractSearchCriteria_maps429ToQuotaExceeded() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
@@ -135,7 +135,7 @@ class GeminiRestClientTest {
 
     @Test
     void extractSearchCriteria_maps500ToProviderError() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
 
@@ -147,7 +147,7 @@ class GeminiRestClientTest {
 
     @Test
     void extractSearchCriteria_mapsTimeoutExceptionToAiTimeout() {
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andRespond(request -> {
                 throw new ResourceAccessException("Timeout", new HttpTimeoutException("request timed out"));
@@ -173,7 +173,7 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
             .andExpect(method(HttpMethod.POST))
             .andRespond(withSuccess(invalidEnvelope, MediaType.APPLICATION_JSON));
 

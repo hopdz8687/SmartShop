@@ -12,9 +12,9 @@ import org.springframework.stereotype.Component;
 public class GeminiProperties {
 
     private String apiKey = "";
-    private String model = "gemini-2.5-flash";
+    private String model = "gemini-3.8-flash";
     private String baseUrl = "https://generativelanguage.googleapis.com/v1beta";
-    private int timeoutMs = 10000;
+    private int timeoutMs = 30000;
     private int maxContextProducts = 8;
 
     @Override

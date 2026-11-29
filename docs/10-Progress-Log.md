@@ -607,7 +607,7 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 **Ngày hoàn thành:** 29/11/2026
 
 - **Thay đổi thực tế**:
-  - Triển khai module `com.smartshop.modules.ai` tích hợp Google Gemini REST API (`gemini-2.5-flash`) qua Spring `RestClient` + Java 21 `HttpClient` (không thêm dependency ngoài, không hardcode/log API key, đọc `GEMINI_API_KEY` từ biến môi trường và truyền qua header `x-goog-api-key`).
+  - Triển khai module `com.smartshop.modules.ai` tích hợp Google Gemini REST API (`gemini-3.8-flash`) qua Spring `RestClient` + Java 21 `HttpClient` (không thêm dependency ngoài, không hardcode/log API key, đọc `GEMINI_API_KEY` từ biến môi trường và truyền qua header `x-goog-api-key`).
   - Triển khai luồng 2 bước: Gemini trích xuất tiêu chí có cấu trúc (`AiSearchCriteria`) → Backend chuẩn hóa và tái sử dụng `ProductService.searchPublicProducts` + `ProductVariantRepository` lấy tối đa 8 sản phẩm `ACTIVE` còn hàng (`totalStock > 0`) → Gemini tư vấn/so sánh (`AiAdviceResult`) chỉ dựa trên dữ liệu catalog do Backend cung cấp → Backend đối chiếu lại `recommendedProductIds` với DB và chỉ trả `ProductSummaryResponse` xác thực từ DB.
   - Bổ sung kiểm tra đầu vào (`@NotBlank`, tối đa 500 ký tự), chặn yêu cầu ngoài phạm vi/mutation/dữ liệu cá nhân (`outOfScope = true`, `products = []`), xử lý timeout/quota (`429`)/lỗi provider bằng fallback sang tìm kiếm catalog trực tiếp (`fallbackUsed = true`, `fallbackReason`).
   - Khóa phân quyền `/api/v1/ai/**` chỉ cho `CUSTOMER` trong `SecurityConfig.java`.

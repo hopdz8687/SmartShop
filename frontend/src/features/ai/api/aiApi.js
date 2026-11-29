@@ -1,6 +1,6 @@
 import { apiClient } from '@/services/apiClient'
 
-const AI_REQUEST_TIMEOUT_MS = 25000
+const AI_REQUEST_TIMEOUT_MS = 45000
 
 export const aiApi = {
   async chat(message) {

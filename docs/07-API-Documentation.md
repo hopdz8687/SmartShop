@@ -124,7 +124,7 @@ WebSocket/STOMP, gửi file/ảnh đính kèm và trạng thái đã đọc ch�
 
 Cả hai endpoint chỉ cho phép `CUSTOMER` (chưa đăng nhập trả `401`, `SELLER`/`ADMIN` trả `403`). Luồng xử lý:
 1. Kiểm tra đầu vào & chặn các yêu cầu ngoài phạm vi (đặt/hủy đơn, sửa giá/tồn kho, xem lịch sử cá nhân → `outOfScope = true`, `products = []`).
-2. Gemini (`gemini-2.5-flash` qua `GEMINI_API_KEY`) trích xuất filter có cấu trúc; Backend chuẩn hóa filter và truy vấn `ProductService` lấy tối đa 8 sản phẩm `ACTIVE` còn hàng (`totalStock > 0`).
+2. Gemini (`gemini-3.8-flash` qua `GEMINI_API_KEY`) trích xuất filter có cấu trúc; Backend chuẩn hóa filter và truy vấn `ProductService` lấy tối đa 8 sản phẩm `ACTIVE` còn hàng (`totalStock > 0`).
 3. Với `/ai/chat`, Gemini tư vấn/so sánh dựa trên đúng dữ liệu catalog do Backend cung cấp và Backend đối chiếu lại `recommendedProductIds` với DB (loại bỏ mọi ID không hợp lệ/tự bịa).
 4. Khi Gemini timeout, vượt quota (`429`) hoặc lỗi provider, Backend tự động fallback về tìm kiếm catalog trực tiếp (`fallbackUsed = true`, `fallbackReason`).
 5. Response trả về `AiAssistantResponse` (`reply`, `products` là `ProductSummaryResponse` xác thực từ DB, `appliedFilters`, `fallbackUsed`, `fallbackReason`, `outOfScope`).
