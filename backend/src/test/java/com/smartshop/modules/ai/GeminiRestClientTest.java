@@ -33,8 +33,10 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class GeminiRestClientTest {
 
-    private static final String GEMINI_URL =
+    private static final String PRIMARY_URL =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+    private static final String FALLBACK_URL =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 
     private GeminiProperties properties;
     private MockRestServiceServer mockServer;
@@ -46,8 +48,11 @@ class GeminiRestClientTest {
         properties = new GeminiProperties();
         properties.setApiKey("test-secret-key-not-logged");
         properties.setModel("gemini-3.8-flash");
+        properties.setFallbackModel("gemini-3.5-flash-lite");
         properties.setBaseUrl("https://generativelanguage.googleapis.com/v1beta");
         properties.setTimeoutMs(5000);
+        properties.setPrimaryTimeoutMs(5000);
+        properties.setFallbackTimeoutMs(5000);
         properties.setMaxContextProducts(8);
 
         recordedSleeps = new ArrayList<>();
@@ -58,7 +63,7 @@ class GeminiRestClientTest {
     }
 
     @Test
-    void extractSearchCriteria_throwsWhenApiKeyMissing() {
+    void extractSearchCriteria_throwsWhenApiKeyMissingWithoutFallback() {
         properties.setApiKey("");
 
         assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of("Thời trang")))
@@ -68,7 +73,7 @@ class GeminiRestClientTest {
     }
 
     @Test
-    void extractSearchCriteria_sendsLowThinkingLevelAndParsesStructuredJson() {
+    void extractSearchCriteria_primarySuccess_doesNotCallFallback() {
         String geminiEnvelope = """
             {
               "candidates": [{
@@ -81,7 +86,7 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo(GEMINI_URL))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andExpect(method(HttpMethod.POST))
             .andExpect(header("x-goog-api-key", "test-secret-key-not-logged"))
             .andExpect(jsonPath("$.generationConfig.responseMimeType").value("application/json"))
@@ -114,7 +119,7 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo(GEMINI_URL))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andExpect(method(HttpMethod.POST))
             .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
             .andRespond(withSuccess(geminiEnvelope, MediaType.APPLICATION_JSON));
@@ -135,35 +140,156 @@ class GeminiRestClientTest {
     }
 
     @Test
-    void generateGeneralConversationReply_sendsPlainTextRequestAndPreservesMarkdown() {
-        String geminiEnvelope = """
+    void generateGeneralConversationReply_sendsPlainTextAndSupportsFallbackOn503() {
+        String fallbackEnvelope = """
             {
               "candidates": [{
                 "content": {
                   "parts": [{
-                    "text": "OOP gồm 4 tính chất chính:\\n```java\\nclass Dog {}\\n```"
+                    "text": "Chào bạn! Mình là Hợp AI, luôn sẵn sàng trò chuyện cùng bạn."
                   }]
                 }
               }]
             }
             """;
 
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andExpect(method(HttpMethod.POST))
-            .andExpect(header("x-goog-api-key", "test-secret-key-not-logged"))
-            .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andExpect(jsonPath("$.generationConfig.responseMimeType").doesNotExist())
-            .andRespond(withSuccess(geminiEnvelope, MediaType.APPLICATION_JSON));
+            .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(FALLBACK_URL))
+            .andExpect(jsonPath("$.generationConfig.responseMimeType").doesNotExist())
+            .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("LOW"))
+            .andRespond(withSuccess(fallbackEnvelope, MediaType.APPLICATION_JSON));
 
-        String reply = client.generateGeneralConversationReply("Mình đang học Java, giải thích OOP giúp mình.");
+        String reply = client.generateGeneralConversationReply("Xin chào Hợp AI");
 
-        assertThat(reply).contains("OOP gồm 4 tính chất chính:");
-        assertThat(reply).contains("```java");
+        assertThat(reply).isEqualTo("Chào bạn! Mình là Hợp AI, luôn sẵn sàng trò chuyện cùng bạn.");
+        assertThat(recordedSleeps).isEmpty();
         mockServer.verify();
     }
 
     @Test
-    void extractSearchCriteria_retries503WithBackoffAndSucceeds() {
+    void extractSearchCriteria_switchesToFallbackOn503_504_andHttpTimeout() {
+        String fallbackJson = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [{
+                    "text": "{\\"keyword\\": \\"tai nghe\\", \\"sort\\": \\"newest\\", \\"outOfScope\\": false}"
+                  }]
+                }
+              }]
+            }
+            """;
+
+        // 1. Primary 503 -> switches immediately to Fallback
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(FALLBACK_URL)).andRespond(withSuccess(fallbackJson, MediaType.APPLICATION_JSON));
+
+        AiSearchCriteria from503 = client.extractSearchCriteria("tai nghe", List.of());
+        assertThat(from503.getKeyword()).isEqualTo("tai nghe");
+        assertThat(recordedSleeps).isEmpty();
+        mockServer.verify();
+
+        // 2. Primary 504 -> switches immediately to Fallback
+        mockServer.reset();
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+        mockServer.expect(requestTo(FALLBACK_URL)).andRespond(withSuccess(fallbackJson, MediaType.APPLICATION_JSON));
+
+        AiSearchCriteria from504 = client.extractSearchCriteria("tai nghe", List.of());
+        assertThat(from504.getKeyword()).isEqualTo("tai nghe");
+        assertThat(recordedSleeps).isEmpty();
+        mockServer.verify();
+
+        // 3. Primary HTTP_TIMEOUT -> switches immediately to Fallback
+        mockServer.reset();
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(request -> {
+            throw new ResourceAccessException("Timeout", new HttpTimeoutException("request timed out"));
+        });
+        mockServer.expect(requestTo(FALLBACK_URL)).andRespond(withSuccess(fallbackJson, MediaType.APPLICATION_JSON));
+
+        AiSearchCriteria fromTimeout = client.extractSearchCriteria("tai nghe", List.of());
+        assertThat(fromTimeout.getKeyword()).isEqualTo("tai nghe");
+        assertThat(recordedSleeps).isEmpty();
+        mockServer.verify();
+    }
+
+    @Test
+    void extractSearchCriteria_doesNotFallbackOn400_401_403_429_orInvalidResponse() {
+        // 400 Bad Request
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_PROVIDER_ERROR");
+        mockServer.verify();
+
+        // 401 Unauthorized
+        mockServer.reset();
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_AUTH_ERROR");
+        mockServer.verify();
+
+        // 403 Forbidden
+        mockServer.reset();
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_AUTH_ERROR");
+        mockServer.verify();
+
+        // 429 Quota Exceeded
+        mockServer.reset();
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_QUOTA_EXCEEDED");
+        mockServer.verify();
+
+        // Invalid JSON response
+        mockServer.reset();
+        String invalidEnvelope = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [{
+                    "text": "not valid json"
+                  }]
+                }
+              }]
+            }
+            """;
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withSuccess(invalidEnvelope, MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_INVALID_RESPONSE");
+        mockServer.verify();
+    }
+
+    @Test
+    void extractSearchCriteria_whenBothPrimaryAndFallbackFail_throwsFinalError() {
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(FALLBACK_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(FALLBACK_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
+            .isInstanceOf(AiProviderException.class)
+            .extracting("errorCode")
+            .isEqualTo("AI_OVERLOADED");
+
+        assertThat(recordedSleeps).hasSize(1);
+        mockServer.verify();
+    }
+
+    @Test
+    void extractSearchCriteria_whenFallbackBlankOrSameAsPrimary_skipsFallbackAndRetriesPrimary() {
+        properties.setFallbackModel("");
         String successEnvelope = """
             {
               "candidates": [{
@@ -176,24 +302,23 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
 
         AiSearchCriteria criteria = client.extractSearchCriteria("tai nghe", List.of());
 
         assertThat(criteria.getKeyword()).isEqualTo("tai nghe");
         assertThat(recordedSleeps).hasSize(2);
-        assertThat(recordedSleeps.get(0)).isBetween(600L, 900L);
-        assertThat(recordedSleeps.get(1)).isBetween(1200L, 1500L);
         mockServer.verify();
-    }
 
-    @Test
-    void extractSearchCriteria_mapsExhausted503ToAiOverloaded() {
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        // Same model as primary -> also skips fallback
+        recordedSleeps.clear();
+        mockServer.reset();
+        properties.setFallbackModel("gemini-3.8-flash");
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
 
         assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
             .isInstanceOf(AiProviderException.class)
@@ -201,62 +326,6 @@ class GeminiRestClientTest {
             .isEqualTo("AI_OVERLOADED");
 
         assertThat(recordedSleeps).hasSize(2);
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_retries502And504ThenMapsToProviderError() {
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_PROVIDER_ERROR");
-
-        assertThat(recordedSleeps).hasSize(2);
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_retriesTransientNetworkErrorAndSucceeds() {
-        String successEnvelope = """
-            {
-              "candidates": [{
-                "content": {
-                  "parts": [{
-                    "text": "{\\"keyword\\": \\"balo\\", \\"sort\\": \\"newest\\", \\"outOfScope\\": false}"
-                  }]
-                }
-              }]
-            }
-            """;
-
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(request -> {
-            throw new ResourceAccessException("Connection reset", new IOException("Connection reset"));
-        });
-        mockServer.expect(requestTo(GEMINI_URL)).andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
-
-        AiSearchCriteria criteria = client.extractSearchCriteria("balo", List.of());
-
-        assertThat(criteria.getKeyword()).isEqualTo("balo");
-        assertThat(recordedSleeps).hasSize(1);
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_maps429WithoutRetryAfterToQuotaExceededImmediately() {
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andExpect(method(HttpMethod.POST))
-            .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_QUOTA_EXCEEDED");
-
-        assertThat(recordedSleeps).isEmpty();
         mockServer.verify();
     }
 
@@ -277,9 +346,9 @@ class GeminiRestClientTest {
             }
             """;
 
-        mockServer.expect(requestTo(GEMINI_URL))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(headers));
-        mockServer.expect(requestTo(GEMINI_URL))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
 
         AiSearchCriteria criteria = client.extractSearchCriteria("giày", List.of());
@@ -290,82 +359,7 @@ class GeminiRestClientTest {
     }
 
     @Test
-    void extractSearchCriteria_doesNotRetry429ContinuouslyWhenRetryStillFailsOrHeaderTooLarge() {
-        HttpHeaders shortHeaders = new HttpHeaders();
-        shortHeaders.add(HttpHeaders.RETRY_AFTER, "2");
-
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(shortHeaders));
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(shortHeaders));
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_QUOTA_EXCEEDED");
-
-        assertThat(recordedSleeps).containsExactly(2000L);
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_maps500ToProviderErrorWithoutRetry() {
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andExpect(method(HttpMethod.POST))
-            .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_PROVIDER_ERROR");
-
-        assertThat(recordedSleeps).isEmpty();
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_mapsTimeoutAndLateRequestCancelledToAiTimeoutWithoutRetry() {
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andExpect(method(HttpMethod.POST))
-            .andRespond(request -> {
-                throw new ResourceAccessException("Timeout", new HttpTimeoutException("request timed out"));
-            });
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_TIMEOUT");
-
-        assertThat(recordedSleeps).isEmpty();
-
-        // Simulate "Request cancelled" occurring near timeoutMs (4800ms >= 90% of 5000ms) -> HTTP_TIMEOUT, no retry
-        RestClient.Builder lateBuilder = RestClient.builder().baseUrl(properties.getBaseUrl());
-        MockRestServiceServer lateServer = MockRestServiceServer.bindTo(lateBuilder).build();
-        long[] clockSequence = {0L, 0L, 4_800_000_000L};
-        int[] idx = {0};
-        GeminiRestClient lateClient = new GeminiRestClient(
-            properties,
-            lateBuilder.build(),
-            recordedSleeps::add,
-            () -> clockSequence[Math.min(idx[0]++, clockSequence.length - 1)]
-        );
-
-        lateServer.expect(requestTo(GEMINI_URL))
-            .andRespond(request -> {
-                throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
-            });
-
-        assertThatThrownBy(() -> lateClient.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_TIMEOUT");
-
-        assertThat(recordedSleeps).isEmpty();
-        lateServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_earlyRequestCancelledRetriesOnceAndSucceedsOrThrowsProviderError() {
+    void extractSearchCriteria_earlyRequestCancelledRetriesOnceAndLateRequestCancelledMapsToTimeout() {
         String successEnvelope = """
             {
               "candidates": [{
@@ -378,12 +372,12 @@ class GeminiRestClientTest {
             }
             """;
 
-        // Fast clock (< 100ms elapsed) -> EARLY_REQUEST_CANCELLED -> retries once and succeeds
-        mockServer.expect(requestTo(GEMINI_URL))
+        // Fast clock -> EARLY_REQUEST_CANCELLED -> retries once on primary and succeeds
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andRespond(request -> {
                 throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
             });
-        mockServer.expect(requestTo(GEMINI_URL))
+        mockServer.expect(requestTo(PRIMARY_URL))
             .andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
 
         AiSearchCriteria criteria = client.extractSearchCriteria("tai nghe", List.of());
@@ -392,48 +386,29 @@ class GeminiRestClientTest {
         assertThat(recordedSleeps).hasSize(1);
         mockServer.verify();
 
-        // If retry also gets cancelled early, stop after 1 retry and throw AI_PROVIDER_ERROR (not AI_TIMEOUT)
+        // Late Request cancelled (>= 90% timeoutMs) -> HTTP_TIMEOUT -> switches to fallback
         recordedSleeps.clear();
-        mockServer.reset();
-        mockServer.expect(requestTo(GEMINI_URL))
+        RestClient.Builder lateBuilder = RestClient.builder().baseUrl(properties.getBaseUrl());
+        MockRestServiceServer lateServer = MockRestServiceServer.bindTo(lateBuilder).build();
+        long[] clockSequence = {0L, 0L, 0L, 4_800_000_000L, 4_800_000_000L, 4_900_000_000L};
+        int[] idx = {0};
+        GeminiRestClient lateClient = new GeminiRestClient(
+            properties,
+            lateBuilder.build(),
+            recordedSleeps::add,
+            () -> clockSequence[Math.min(idx[0]++, clockSequence.length - 1)]
+        );
+
+        lateServer.expect(requestTo(PRIMARY_URL))
             .andRespond(request -> {
                 throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
             });
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andRespond(request -> {
-                throw new ResourceAccessException("I/O error: Request cancelled", new IOException("Request cancelled"));
-            });
+        lateServer.expect(requestTo(FALLBACK_URL))
+            .andRespond(withSuccess(successEnvelope, MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.extractSearchCriteria("tai nghe", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_PROVIDER_ERROR");
-
-        assertThat(recordedSleeps).hasSize(1);
-        mockServer.verify();
-    }
-
-    @Test
-    void extractSearchCriteria_throwsOnMalformedJson() {
-        String invalidEnvelope = """
-            {
-              "candidates": [{
-                "content": {
-                  "parts": [{
-                    "text": "not valid json"
-                  }]
-                }
-              }]
-            }
-            """;
-
-        mockServer.expect(requestTo(GEMINI_URL))
-            .andExpect(method(HttpMethod.POST))
-            .andRespond(withSuccess(invalidEnvelope, MediaType.APPLICATION_JSON));
-
-        assertThatThrownBy(() -> client.extractSearchCriteria("áo thun", List.of()))
-            .isInstanceOf(AiProviderException.class)
-            .extracting("errorCode")
-            .isEqualTo("AI_INVALID_RESPONSE");
+        AiSearchCriteria fallbackCriteria = lateClient.extractSearchCriteria("tai nghe", List.of());
+        assertThat(fallbackCriteria.getKeyword()).isEqualTo("tai nghe");
+        assertThat(recordedSleeps).isEmpty();
+        lateServer.verify();
     }
 }

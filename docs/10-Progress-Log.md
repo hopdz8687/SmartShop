@@ -704,3 +704,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 98/98 PASS** (0 failures, 0 errors, 0 skipped).
 - **Chưa xác minh / Lưu ý**:
   - Chưa kiểm thử end-to-end với Google Gemini API thật cho các câu hỏi hội thoại đa chủ đề; đồng thời lưu ý Frontend hiện tại (`AiMessageBubble.jsx` trước Task 10.4.4) hiển thị gợi ý "Không có sản phẩm phù hợp..." khi `products: []` và `outOfScope: false`.
+
+### Gemini Model Fallback (`gemini-3.8-flash` → `gemini-3.5-flash-lite`)
+
+**Ngày hoàn thành:** 29/11/2026
+
+- **Thay đổi thực tế**:
+  - Bổ sung cấu hình `app.ai.gemini.fallback-model=${GEMINI_FALLBACK_MODEL:gemini-3.5-flash-lite}`, `primary-timeout-ms=12000`, `fallback-timeout-ms=15000` vào [application.properties](file:///c:/Projects/SmartShop/backend/src/main/resources/application.properties) và [GeminiProperties.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/config/GeminiProperties.java) (nếu rỗng hoặc trùng Primary thì bỏ qua).
+  - Cập nhật [AiProviderException.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/exception/AiProviderException.java) và [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java):
+    - Tự động chuyển sang `fallbackModel` khi Primary gặp `503` (`AI_OVERLOADED`), `504` hoặc `HTTP_TIMEOUT` (`AI_TIMEOUT`), với `0` retry lặp dài trên Primary và tối đa `1` retry ngắn trên Fallback để phù hợp ngưỡng Axios `45s`.
+    - Không fallback với `400`, `401`, `403`, `429`, `AI_API_KEY_MISSING` và `AI_INVALID_RESPONSE`.
+    - Dùng chung System Prompt, `generationConfig` (đã đối chiếu `ai.google.dev`: `gemini-3.5-flash-lite` hỗ trợ `thinkingConfig.thinkingLevel`), parser text/JSON và log `model`, `role` (`primary`/`fallback`), `triggerReason`, `attemptElapsedMs`, `totalElapsedMs` (không log API key).
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 94/94 PASS** (0 failures, 0 errors, 0 skipped).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy thử nghiệm trực tiếp với server Google Gemini thật (unit test dùng `MockRestServiceServer` và integration test dùng `@MockitoBean`).

@@ -39,7 +39,8 @@ public class GeminiRestClient implements GeminiClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiRestClient.class);
 
-    private static final int MAX_RETRIES = 2;
+    private static final int MAX_RETRIES_NO_FALLBACK = 2;
+    private static final int MAX_RETRIES_FALLBACK_MODEL = 1;
     private static final int MAX_EARLY_CANCEL_RETRIES = 1;
     private static final double TIMEOUT_ELAPSED_RATIO = 0.9d;
     private static final long BASE_BACKOFF_MS = 600L;
@@ -94,14 +95,26 @@ public class GeminiRestClient implements GeminiClient {
         """;
 
     private final GeminiProperties properties;
-    private final RestClient restClient;
+    private final RestClient primaryRestClient;
+    private final RestClient fallbackRestClient;
     private final ObjectMapper objectMapper;
     private final LongConsumer sleeper;
     private final LongSupplier nanoClock;
 
     @Autowired
     public GeminiRestClient(GeminiProperties properties) {
-        this(properties, buildDefaultRestClient(properties), GeminiRestClient::defaultSleep, System::nanoTime);
+        this.properties = properties;
+        boolean hasFallback = resolveFallbackModel(properties) != null;
+        int primaryTimeout = hasFallback
+            ? resolveBoundedTimeout(properties.getPrimaryTimeoutMs(), properties.getTimeoutMs())
+            : Math.max(1000, properties.getTimeoutMs());
+        int fallbackTimeout = resolveBoundedTimeout(properties.getFallbackTimeoutMs(), properties.getTimeoutMs());
+
+        this.primaryRestClient = buildRestClient(properties.getBaseUrl(), primaryTimeout);
+        this.fallbackRestClient = buildRestClient(properties.getBaseUrl(), fallbackTimeout);
+        this.sleeper = GeminiRestClient::defaultSleep;
+        this.nanoClock = System::nanoTime;
+        this.objectMapper = buildObjectMapper();
     }
 
     public GeminiRestClient(GeminiProperties properties, RestClient restClient) {
@@ -119,27 +132,37 @@ public class GeminiRestClient implements GeminiClient {
         LongSupplier nanoClock
     ) {
         this.properties = properties;
-        this.restClient = restClient;
+        this.primaryRestClient = restClient;
+        this.fallbackRestClient = restClient;
         this.sleeper = sleeper != null ? sleeper : GeminiRestClient::defaultSleep;
         this.nanoClock = nanoClock != null ? nanoClock : System::nanoTime;
-        this.objectMapper = JsonMapper.builder()
+        this.objectMapper = buildObjectMapper();
+    }
+
+    private static ObjectMapper buildObjectMapper() {
+        return JsonMapper.builder()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
             .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
             .build();
     }
 
-    private static RestClient buildDefaultRestClient(GeminiProperties properties) {
-        int timeoutMs = Math.max(1000, properties.getTimeoutMs());
+    private static RestClient buildRestClient(String baseUrl, int timeoutMs) {
+        int safeTimeout = Math.max(1000, timeoutMs);
         HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofMillis(timeoutMs))
+            .connectTimeout(Duration.ofMillis(safeTimeout))
             .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofMillis(timeoutMs));
+        requestFactory.setReadTimeout(Duration.ofMillis(safeTimeout));
 
         return RestClient.builder()
-            .baseUrl(properties.getBaseUrl())
+            .baseUrl(baseUrl)
             .requestFactory(requestFactory)
             .build();
+    }
+
+    private static int resolveBoundedTimeout(int preferredMs, int fallbackCeilingMs) {
+        int base = preferredMs > 0 ? preferredMs : fallbackCeilingMs;
+        return Math.max(1000, base);
     }
 
     @Override
@@ -222,20 +245,92 @@ public class GeminiRestClient implements GeminiClient {
             "generationConfig", generationConfig
         );
 
-        String model = properties.getModel();
+        String primaryModel = properties.getModel();
+        String fallbackModel = resolveFallbackModel(properties);
+        boolean hasFallback = fallbackModel != null;
         String mode = jsonResponse ? "json" : "text";
-        String path = "/models/" + model + ":generateContent";
         String trimmedKey = apiKey.trim();
+
+        int primaryTimeoutMs = hasFallback
+            ? resolveBoundedTimeout(properties.getPrimaryTimeoutMs(), properties.getTimeoutMs())
+            : Math.max(1000, properties.getTimeoutMs());
+        int primaryMaxServerRetries = hasFallback ? 0 : MAX_RETRIES_NO_FALLBACK;
+        int primaryMaxNetworkRetries = hasFallback ? 1 : MAX_RETRIES_NO_FALLBACK;
+
+        long overallStartNanos = nanoClock.getAsLong();
+        try {
+            return executeModelCall(
+                primaryModel,
+                "primary",
+                primaryRestClient,
+                trimmedKey,
+                body,
+                mode,
+                jsonResponse,
+                primaryTimeoutMs,
+                primaryMaxServerRetries,
+                primaryMaxNetworkRetries
+            );
+        } catch (AiProviderException primaryEx) {
+            if (!hasFallback || !primaryEx.isFallbackEligible()) {
+                throw primaryEx;
+            }
+            long primaryElapsedMs = elapsedMillis(overallStartNanos);
+            log.warn(
+                "Gemini API switching to fallback model [primaryModel={}, fallbackModel={}, triggerReason={}, mode={}, primaryElapsedMs={}]",
+                primaryModel, fallbackModel, primaryEx.getErrorCode(), mode, primaryElapsedMs
+            );
+
+            int fallbackTimeoutMs = resolveBoundedTimeout(properties.getFallbackTimeoutMs(), properties.getTimeoutMs());
+            try {
+                return executeModelCall(
+                    fallbackModel,
+                    "fallback",
+                    fallbackRestClient,
+                    trimmedKey,
+                    body,
+                    mode,
+                    jsonResponse,
+                    fallbackTimeoutMs,
+                    MAX_RETRIES_FALLBACK_MODEL,
+                    MAX_RETRIES_FALLBACK_MODEL
+                );
+            } catch (AiProviderException fallbackEx) {
+                long totalElapsedMs = elapsedMillis(overallStartNanos);
+                log.warn(
+                    "Gemini API call failed on both primary and fallback [primaryModel={}, fallbackModel={}, finalErrorCode={}, totalElapsedMs={}]",
+                    primaryModel, fallbackModel, fallbackEx.getErrorCode(), totalElapsedMs
+                );
+                throw fallbackEx;
+            }
+        }
+    }
+
+    private String executeModelCall(
+        String model,
+        String role,
+        RestClient client,
+        String apiKey,
+        Map<String, Object> body,
+        String mode,
+        boolean jsonResponse,
+        int effectiveTimeoutMs,
+        int maxServerRetries,
+        int maxNetworkRetries
+    ) {
+        String path = "/models/" + model + ":generateContent";
         boolean retried429 = false;
+        int serverRetries = 0;
+        int networkRetries = 0;
         int earlyCancelRetries = 0;
         long totalStartNanos = nanoClock.getAsLong();
 
-        for (int attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+        for (int attempt = 0; attempt <= MAX_RETRIES_NO_FALLBACK; attempt++) {
             long attemptStartNanos = nanoClock.getAsLong();
             try {
-                String responseBody = restClient.post()
+                String responseBody = client.post()
                     .uri(path)
-                    .header("x-goog-api-key", trimmedKey)
+                    .header("x-goog-api-key", apiKey)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
                     .body(body)
@@ -244,8 +339,10 @@ public class GeminiRestClient implements GeminiClient {
 
                 long attemptElapsedMs = elapsedMillis(attemptStartNanos);
                 long totalElapsedMs = elapsedMillis(totalStartNanos);
-                log.info("Gemini API call succeeded [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
-                    model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs);
+                log.info(
+                    "Gemini API call succeeded [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
+                    model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs
+                );
                 return extractCandidateText(responseBody, jsonResponse);
             } catch (HttpClientErrorException ex) {
                 long attemptElapsedMs = elapsedMillis(attemptStartNanos);
@@ -255,82 +352,120 @@ public class GeminiRestClient implements GeminiClient {
                     Long retryAfterMs = parseRetryAfterMs(ex.getResponseHeaders());
                     if (!retried429 && retryAfterMs != null && retryAfterMs > 0 && retryAfterMs <= MAX_RETRY_AFTER_WAIT_MS) {
                         retried429 = true;
-                        log.warn("Gemini API quota exceeded (429) [model={}, mode={}, attempt={}, attemptElapsedMs={}, retryAfterMs={}]",
-                            model, mode, attempt + 1, attemptElapsedMs, retryAfterMs);
+                        log.warn(
+                            "Gemini API quota exceeded (429) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, retryAfterMs={}]",
+                            model, role, mode, attempt + 1, attemptElapsedMs, retryAfterMs
+                        );
                         sleeper.accept(retryAfterMs);
                         continue;
                     }
-                    log.warn("Gemini API quota exceeded (429) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
-                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs);
+                    log.warn(
+                        "Gemini API quota exceeded (429) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]",
+                        model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs
+                    );
                     throw new AiProviderException("AI_QUOTA_EXCEEDED", "AI service quota exceeded");
                 }
                 if (status.value() == 401 || status.value() == 403) {
-                    log.warn("Gemini API auth error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}]",
-                        status.value(), model, mode, attempt + 1, attemptElapsedMs);
+                    log.warn(
+                        "Gemini API auth error ({}) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}]",
+                        status.value(), model, role, mode, attempt + 1, attemptElapsedMs
+                    );
                     throw new AiProviderException("AI_AUTH_ERROR", "AI service authentication failed");
                 }
-                log.warn("Gemini API client error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}]: {}",
-                    status.value(), model, mode, attempt + 1, attemptElapsedMs, ex.getResponseBodyAsString());
+                log.warn(
+                    "Gemini API client error ({}) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}]: {}",
+                    status.value(), model, role, mode, attempt + 1, attemptElapsedMs, ex.getResponseBodyAsString()
+                );
                 throw new AiProviderException("AI_PROVIDER_ERROR", "AI service returned error status " + status.value());
             } catch (HttpServerErrorException ex) {
                 long attemptElapsedMs = elapsedMillis(attemptStartNanos);
                 long totalElapsedMs = elapsedMillis(totalStartNanos);
                 int statusCode = ex.getStatusCode().value();
                 boolean retryableServerError = statusCode == 502 || statusCode == 503 || statusCode == 504;
-                if (retryableServerError && attempt < MAX_RETRIES) {
+                if (retryableServerError && serverRetries < maxServerRetries) {
+                    serverRetries++;
                     long backoffMs = computeBackoffWithJitterMs(attempt);
-                    log.warn("Gemini API transient server error ({}) [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}]",
-                        statusCode, model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs);
+                    log.warn(
+                        "Gemini API transient server error ({}) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, backoffMs={}]",
+                        statusCode, model, role, mode, attempt + 1, attemptElapsedMs, backoffMs
+                    );
                     sleeper.accept(backoffMs);
                     continue;
                 }
-                log.warn("Gemini API server error ({}) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]: {}",
-                    statusCode, model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, ex.getResponseBodyAsString());
+                log.warn(
+                    "Gemini API server error ({}) [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}]: {}",
+                    statusCode, model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, ex.getResponseBodyAsString()
+                );
                 if (statusCode == 503) {
-                    throw new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded");
+                    throw new AiProviderException("AI_OVERLOADED", "AI service is currently overloaded", true);
                 }
-                throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+                throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable", statusCode == 504);
             } catch (ResourceAccessException ex) {
                 long attemptElapsedMs = elapsedMillis(attemptStartNanos);
                 long totalElapsedMs = elapsedMillis(totalStartNanos);
                 Throwable root = findRootCause(ex);
                 String rootCauseClass = root != null ? root.getClass().getSimpleName() : ex.getClass().getSimpleName();
-                ResourceFailureKind failureKind = classifyResourceFailure(ex, attemptElapsedMs);
+                ResourceFailureKind failureKind = classifyResourceFailure(ex, attemptElapsedMs, effectiveTimeoutMs);
 
                 if (failureKind == ResourceFailureKind.HTTP_TIMEOUT) {
-                    log.warn("Gemini API HTTP_TIMEOUT [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
-                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
-                    throw new AiProviderException("AI_TIMEOUT", "AI request timed out", ex);
+                    log.warn(
+                        "Gemini API HTTP_TIMEOUT [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                        model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage()
+                    );
+                    throw new AiProviderException("AI_TIMEOUT", "AI request timed out", true, ex);
                 }
 
                 if (failureKind == ResourceFailureKind.EARLY_REQUEST_CANCELLED) {
-                    if (earlyCancelRetries < MAX_EARLY_CANCEL_RETRIES && attempt < MAX_RETRIES) {
+                    if (earlyCancelRetries < MAX_EARLY_CANCEL_RETRIES && networkRetries < maxNetworkRetries) {
                         earlyCancelRetries++;
+                        networkRetries++;
                         long backoffMs = computeBackoffWithJitterMs(attempt);
-                        log.warn("Gemini API EARLY_REQUEST_CANCELLED, retrying once [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
-                            model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage());
+                        log.warn(
+                            "Gemini API EARLY_REQUEST_CANCELLED, retrying once [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
+                            model, role, mode, attempt + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage()
+                        );
                         sleeper.accept(backoffMs);
                         continue;
                     }
-                    log.warn("Gemini API EARLY_REQUEST_CANCELLED (not retrying further) [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
-                        model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
+                    log.warn(
+                        "Gemini API EARLY_REQUEST_CANCELLED [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                        model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage()
+                    );
                     throw new AiProviderException("AI_PROVIDER_ERROR", "Gemini request was cancelled early", ex);
                 }
 
-                if (attempt < MAX_RETRIES) {
+                if (networkRetries < maxNetworkRetries) {
+                    networkRetries++;
                     long backoffMs = computeBackoffWithJitterMs(attempt);
-                    log.warn("Gemini API NETWORK_ERROR, retrying [model={}, mode={}, attempt={}/{}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
-                        model, mode, attempt + 1, MAX_RETRIES + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage());
+                    log.warn(
+                        "Gemini API NETWORK_ERROR, retrying [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, backoffMs={}, rootCause={}, detail={}]",
+                        model, role, mode, attempt + 1, attemptElapsedMs, backoffMs, rootCauseClass, ex.getMessage()
+                    );
                     sleeper.accept(backoffMs);
                     continue;
                 }
-                log.warn("Gemini API NETWORK_ERROR [model={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
-                    model, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage());
+                log.warn(
+                    "Gemini API NETWORK_ERROR [model={}, role={}, mode={}, attempt={}, attemptElapsedMs={}, totalElapsedMs={}, rootCause={}, detail={}]",
+                    model, role, mode, attempt + 1, attemptElapsedMs, totalElapsedMs, rootCauseClass, ex.getMessage()
+                );
                 throw new AiProviderException("AI_PROVIDER_ERROR", "Unable to reach AI service", ex);
             }
         }
 
         throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+    }
+
+    private static String resolveFallbackModel(GeminiProperties properties) {
+        String primary = properties.getModel();
+        String fallback = properties.getFallbackModel();
+        if (fallback == null || fallback.isBlank()) {
+            return null;
+        }
+        String trimmedFallback = fallback.trim();
+        if (primary != null && trimmedFallback.equalsIgnoreCase(primary.trim())) {
+            return null;
+        }
+        return trimmedFallback;
     }
 
     private long computeBackoffWithJitterMs(int attempt) {
@@ -402,7 +537,11 @@ public class GeminiRestClient implements GeminiClient {
         return Math.max(0L, (nanoClock.getAsLong() - startNanos) / 1_000_000L);
     }
 
-    private ResourceFailureKind classifyResourceFailure(ResourceAccessException ex, long attemptElapsedMs) {
+    private ResourceFailureKind classifyResourceFailure(
+        ResourceAccessException ex,
+        long attemptElapsedMs,
+        int effectiveTimeoutMs
+    ) {
         boolean hasExplicitTimeout = false;
         boolean hasRequestCancelled = false;
 
@@ -430,7 +569,7 @@ public class GeminiRestClient implements GeminiClient {
             return ResourceFailureKind.HTTP_TIMEOUT;
         }
         if (hasRequestCancelled) {
-            long thresholdMs = Math.max(1000L, (long) (properties.getTimeoutMs() * TIMEOUT_ELAPSED_RATIO));
+            long thresholdMs = Math.max(1000L, (long) (effectiveTimeoutMs * TIMEOUT_ELAPSED_RATIO));
             return attemptElapsedMs >= thresholdMs
                 ? ResourceFailureKind.HTTP_TIMEOUT
                 : ResourceFailureKind.EARLY_REQUEST_CANCELLED;
