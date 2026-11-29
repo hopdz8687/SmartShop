@@ -34,9 +34,9 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class GeminiRestClientTest {
 
     private static final String PRIMARY_URL =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
-    private static final String FALLBACK_URL =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    private static final String FALLBACK_URL =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
 
     private GeminiProperties properties;
     private MockRestServiceServer mockServer;
@@ -47,8 +47,8 @@ class GeminiRestClientTest {
     void setUp() {
         properties = new GeminiProperties();
         properties.setApiKey("test-secret-key-not-logged");
-        properties.setModel("gemini-3.8-flash");
-        properties.setFallbackModel("gemini-3.5-flash-lite");
+        properties.setModel("gemini-3.5-flash-lite");
+        properties.setFallbackModel("gemini-3.8-flash");
         properties.setBaseUrl("https://generativelanguage.googleapis.com/v1beta");
         properties.setTimeoutMs(5000);
         properties.setPrimaryTimeoutMs(5000);
@@ -315,7 +315,7 @@ class GeminiRestClientTest {
         // Same model as primary -> also skips fallback
         recordedSleeps.clear();
         mockServer.reset();
-        properties.setFallbackModel("gemini-3.8-flash");
+        properties.setFallbackModel("gemini-3.5-flash-lite");
         mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
         mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
         mockServer.expect(requestTo(PRIMARY_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));

@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 public class GeminiProperties {
 
     private String apiKey = "";
-    private String model = "gemini-3.8-flash";
-    private String fallbackModel = "gemini-3.5-flash-lite";
+    private String model = "gemini-3.5-flash-lite";
+    private String fallbackModel = "gemini-3.8-flash";
     private String baseUrl = "https://generativelanguage.googleapis.com/v1beta";
     private int timeoutMs = 30000;
     private int primaryTimeoutMs = 12000;
