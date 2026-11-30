@@ -57,4 +57,17 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
         @Param("collectedBy") String collectedBy,
         @Param("note") String note
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE Payment p
+        SET p.paymentStatus = 'REFUNDED',
+            p.updatedAt = :now
+        WHERE p.sellerOrder.id = :sellerOrderId
+          AND p.paymentStatus = 'PAID'
+        """)
+    int markRefundedIfPaid(
+        @Param("sellerOrderId") Long sellerOrderId,
+        @Param("now") LocalDateTime now
+    );
 }

@@ -991,3 +991,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3243 modules, `1.88s`).
 - **Chưa xác minh / Lưu ý**:
   - Browser E2E với dữ liệu Backend thực cho 17 tình huống Customer/Seller/Admin: **NOT RUN** (chưa chạy kiểm thử trình duyệt trực tiếp).
+
+### Task 15.1 & 15.2 – Return & Refund Design and Backend Implementation
+
+- **Mục tiêu**: Thiết kế (Task 15.1) và triển khai Backend Return & Refund (Task 15.2) áp dụng cho toàn bộ `SellerOrder` đã `DELIVERED` trong 15 ngày, hỗ trợ khiếu nại 48 giờ, quy trình hàng hoàn `APPROVED → RETURN_SHIPPED → RETURN_RECEIVED → REFUNDED`, hoàn kho có điều kiện và đối soát COD `PAID → REFUNDED`.
+- **Thay đổi**:
+  - `backend/src/main/resources/db/migration/V4__add_return_requests_table.sql`: Tạo bảng `return_requests` với FK, indexes, check constraint `refund_amount >= 0`.
+  - `backend/src/main/java/com/smartshop/modules/returns/entity/*`: `ReturnRequest`, `ReturnRequestStatus`, `ReturnReasonType`.
+  - `backend/src/main/java/com/smartshop/modules/returns/repository/ReturnRequestRepository.java`, `SellerOrderRepository.java` (`lockByIdForUpdate` native `FOR UPDATE`), `PaymentRepository.java` (`markRefundedIfPaid`).
+  - `backend/src/main/java/com/smartshop/modules/returns/dto/*`, `service/ReturnService.java`, `controller/{CustomerReturnController,SellerReturnController,AdminReturnController}.java`, `SecurityConfig.java`: Đầy đủ API Customer/Seller/Admin, kiểm tra thời hạn 15 ngày / 48 giờ theo `Asia/Ho_Chi_Minh`, che thông tin ngân hàng đối với Seller, chỉ Admin được duyệt hoàn phí ship cho lỗi Shop/vận chuyển, chống trùng lặp và race condition khi nhận hàng hoàn (`restock`) & hoàn tiền (`REFUNDED`).
+  - `backend/src/test/java/com/smartshop/modules/returns/ReturnIntegrationTest.java`, `docs/07-API-Documentation.md`: Bổ sung 4 integration test (lifecycle đầy đủ + mask bank + restock, 15 ngày/48 giờ/Admin override, chặn hoàn tiền khi COD chưa `PAID` + multi-store isolation + ownership, concurrency test chống cộng kho/hoàn tiền trùng).
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (chạy trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 120, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped có sẵn ở `UserRoleIntegrationTest`; `ReturnIntegrationTest`: 4/4 PASS).
+- **Bước tiếp theo**:
+  - Task 15.3: Triển khai giao diện Return & Refund cho Customer, Seller và Admin trên Frontend.

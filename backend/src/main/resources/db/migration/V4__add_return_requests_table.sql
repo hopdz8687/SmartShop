@@ -1,0 +1,53 @@
+-- ============================================================================
+-- SmartShop Database Migration V4: Return & Refund Requests
+-- Table: return_requests
+-- Compatible with MySQL 8 / MariaDB (XAMPP)
+-- ============================================================================
+
+CREATE TABLE return_requests (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  return_code VARCHAR(40) NOT NULL,
+  seller_order_id BIGINT NOT NULL,
+  customer_id BIGINT NOT NULL,
+  store_id BIGINT NOT NULL,
+  reason_type ENUM('DEFECTIVE','WRONG_ITEM','MISSING_ITEM','DAMAGED_IN_TRANSIT','OTHER') NOT NULL,
+  reason_detail VARCHAR(1000) NOT NULL,
+  evidence_urls VARCHAR(2000) NULL,
+  refund_amount DECIMAL(15,2) NOT NULL,
+  include_shipping_fee BOOLEAN NOT NULL DEFAULT FALSE,
+  refund_bank_name VARCHAR(150) NULL,
+  refund_bank_account VARCHAR(100) NULL,
+  refund_account_holder VARCHAR(150) NULL,
+  refund_reference VARCHAR(120) NULL,
+  status ENUM('REQUESTED','APPROVED','REJECTED','DISPUTED','RETURN_SHIPPED','RETURN_RECEIVED','REFUNDED','CANCELLED') NOT NULL DEFAULT 'REQUESTED',
+  return_provider_id BIGINT NULL,
+  return_tracking_code VARCHAR(100) NULL,
+  return_shipped_at DATETIME(3) NULL,
+  restock BOOLEAN NULL,
+  seller_response_note VARCHAR(1000) NULL,
+  dispute_reason VARCHAR(1000) NULL,
+  admin_resolution_note VARCHAR(1000) NULL,
+  reviewed_by_user_id BIGINT NULL,
+  reviewed_at DATETIME(3) NULL,
+  rejected_at DATETIME(3) NULL,
+  disputed_at DATETIME(3) NULL,
+  received_by_user_id BIGINT NULL,
+  received_at DATETIME(3) NULL,
+  refunded_by_user_id BIGINT NULL,
+  refunded_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uk_return_requests_code (return_code),
+  KEY idx_return_requests_seller_order_status (seller_order_id, status),
+  KEY idx_return_requests_customer_created (customer_id, created_at),
+  KEY idx_return_requests_store_status_created (store_id, status, created_at),
+  KEY idx_return_requests_status_created (status, created_at),
+  CONSTRAINT fk_return_requests_seller_order FOREIGN KEY (seller_order_id) REFERENCES seller_orders(id),
+  CONSTRAINT fk_return_requests_customer FOREIGN KEY (customer_id) REFERENCES users(id),
+  CONSTRAINT fk_return_requests_store FOREIGN KEY (store_id) REFERENCES stores(id),
+  CONSTRAINT fk_return_requests_return_provider FOREIGN KEY (return_provider_id) REFERENCES shipping_providers(id),
+  CONSTRAINT fk_return_requests_reviewed_by FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id),
+  CONSTRAINT fk_return_requests_received_by FOREIGN KEY (received_by_user_id) REFERENCES users(id),
+  CONSTRAINT fk_return_requests_refunded_by FOREIGN KEY (refunded_by_user_id) REFERENCES users(id),
+  CONSTRAINT chk_return_requests_refund_amount CHECK (refund_amount >= 0)
+) ENGINE=InnoDB;

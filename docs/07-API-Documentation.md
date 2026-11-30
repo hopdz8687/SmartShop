@@ -100,6 +100,22 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 | PUT | `/admin/shipments/{id}/delivered` | Admin/operator xác nhận giao thành công trong MVP |
 | GET | `/admin/payments/pending` | Admin xem danh sách COD `PENDING` của đơn `DELIVERED` (phân trang, tìm theo `keyword`, mới nhất trước) |
 | PUT | `/admin/payments/{id}/mark-paid` | Admin xác nhận đã thu tiền COD (`PENDING → PAID`) |
+| POST | `/seller-orders/{sellerOrderId}/returns` | Customer tạo yêu cầu đổi trả/hoàn tiền cho đơn `DELIVERED` (trong 15 ngày) |
+| GET | `/returns/my` | Customer xem danh sách yêu cầu đổi trả của mình |
+| GET | `/returns/{id}` | Customer xem chi tiết yêu cầu đổi trả của mình |
+| PUT | `/returns/{id}/cancel` | Customer hủy yêu cầu khi `REQUESTED` hoặc `APPROVED` |
+| PUT | `/returns/{id}/dispute` | Customer khiếu nại lên Admin trong 48 giờ từ lúc `REJECTED` |
+| GET | `/seller/returns` | Seller xem danh sách yêu cầu đổi trả của Store mình |
+| GET | `/seller/returns/{id}` | Seller xem chi tiết yêu cầu đổi trả của Store mình (ẩn/che thông tin ngân hàng) |
+| PUT | `/seller/returns/{id}/approve` | Seller chấp nhận yêu cầu đổi trả (`REQUESTED → APPROVED`) |
+| PUT | `/seller/returns/{id}/reject` | Seller từ chối yêu cầu đổi trả (`REQUESTED → REJECTED`, bắt buộc lý do) |
+| PUT | `/seller/returns/{id}/ship-return` | Seller cập nhật vận đơn chiều về (`APPROVED → RETURN_SHIPPED`) |
+| PUT | `/seller/returns/{id}/receive` | Seller xác nhận nhận hàng hoàn (`RETURN_SHIPPED → RETURN_RECEIVED`, `restock` true/false) |
+| GET | `/admin/returns` | Admin xem tất cả yêu cầu đổi trả (lọc `status`, `keyword`) |
+| GET | `/admin/returns/{id}` | Admin xem chi tiết yêu cầu đổi trả |
+| PUT | `/admin/returns/{id}/resolve-dispute` | Admin xử lý tranh chấp (`DISPUTED → APPROVED/REJECTED`, có thể duyệt hoàn phí ship) |
+| PUT | `/admin/returns/{id}/receive` | Admin xác nhận nhận hàng hoàn thay Seller trong trường hợp tranh chấp |
+| PUT | `/admin/returns/{id}/refund` | Admin xác nhận đã hoàn tiền (`RETURN_RECEIVED → REFUNDED`, yêu cầu Payment `PAID`) |
 
 `PUT /admin/payments/{id}/mark-paid` (chỉ `ADMIN`): nhận body tùy chọn `{ "note": "..." }` (tối đa 1000 ký tự; không nhận `paidAt`, `collectedBy`, `status` từ Client). Yêu cầu Payment ở trạng thái `PENDING` và `SellerOrder` tương ứng đã ở trạng thái `DELIVERED`. Hệ thống cập nhật có điều kiện sang `PAID`, tự gán `paidAt`, `collectedBy` (`fullName` của Admin hiện tại) và `note`, trả về `PaymentResponse` (`id`, `sellerOrderId`, `paymentMethod`, `amount`, `paymentStatus`, `paidAt`, `collectedBy`, `note`, `createdAt`, `updatedAt`).
 

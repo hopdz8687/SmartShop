@@ -29,6 +29,9 @@ public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long> 
     @EntityGraph(attributePaths = {"store", "order"})
     Optional<SellerOrder> findWithOrderAndStoreById(Long id);
 
+    @Query(value = "SELECT id FROM seller_orders WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockByIdForUpdate(@Param("id") Long id);
+
     List<SellerOrder> findByOrderId(Long orderId);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

@@ -21,7 +21,7 @@ const adminUsageLimitSchema = z.preprocess(
 
 export function createAdminVoucherSchema(currentUsedCount = 0) {
   return sellerVoucherSchema
-    .extend({
+    .safeExtend({
       scopeType: z.enum(['PLATFORM', 'SHIPPING'], {
         required_error: 'Vui lòng chọn loại voucher',
       }),
