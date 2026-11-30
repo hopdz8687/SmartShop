@@ -812,3 +812,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3223 modules, `1.85s`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế cho luồng Checkout Preview, đổi địa chỉ và Order Detail khi kết nối Backend đang chạy.
+
+### Task 13.2 – Voucher Foundation & Management API
+
+- **Mục tiêu**: Triển khai nền tảng dữ liệu Voucher (Flyway V2), domain/repository/DTO/service và API quản lý cho Admin, Seller cùng API tra cứu công khai cho Customer.
+- **Thay đổi**:
+  - `backend/src/main/resources/db/migration/V2__add_voucher_tables.sql`: Tạo bảng `vouchers` và `voucher_usages` với đầy đủ FK, unique constraint, CHECK constraint và indexes.
+  - `backend/src/main/java/com/smartshop/modules/voucher/entity/*`: Tạo `Voucher`, `VoucherUsage`, `VoucherScopeType` (`STORE`, `PLATFORM`, `SHIPPING`), `VoucherDiscountType` (`FIXED_AMOUNT`, `PERCENTAGE`), `VoucherStatus`, `VoucherUsageStatus`.
+  - `backend/src/main/java/com/smartshop/modules/voucher/repository/*`: Tạo `VoucherRepository` (kèm query lọc không N+1 và atomic `incrementUsedCountIfAvailable`/`decrementUsedCountIfPositive`) và `VoucherUsageRepository`.
+  - `backend/src/main/java/com/smartshop/modules/voucher/dto/*`: Tạo `VoucherCreateRequest`, `VoucherUpdateRequest`, `VoucherStatusUpdateRequest`, `VoucherManageResponse`, `PublicVoucherResponse`.
+  - `backend/src/main/java/com/smartshop/modules/voucher/service/VoucherService.java`: Triển khai CRUD Admin (`PLATFORM`/`SHIPPING`), CRUD Seller (`STORE` theo Store của Seller), tra cứu công khai Customer, cùng các hàm `validateVoucherEligibility()` và `calculateDiscount()` dùng `BigDecimal` làm tròn `HALF_UP` 2 chữ số cho Task 13.3.
+  - `backend/src/main/java/com/smartshop/modules/voucher/controller/*` & `SecurityConfig.java`: Tạo `AdminVoucherController`, `SellerVoucherController`, `CustomerVoucherController` và mở `permitAll()` cho `GET /api/v1/vouchers`, `GET /api/v1/vouchers/{code}`.
+  - `backend/src/test/java/com/smartshop/modules/voucher/*`: Thêm `VoucherServiceUnitTest` (2 tests) và `VoucherManagementIntegrationTest` (4 tests).
+  - `docs/06-Database-Design.md`, `docs/07-API-Documentation.md`: Cập nhật tài liệu migration V2 và API Voucher.
+- **Lệnh & kết quả kiểm thử**:
+  - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 107, Failures: 0, Errors: 0, Skipped: 0`).
+- **Bước tiếp theo**:
+  - Task 13.3: Tích hợp Voucher vào `CheckoutService` (`previewCheckout`, `checkout`, phân bổ `PLATFORM`/`SHIPPING` voucher và hoàn lượt khi hủy đơn).

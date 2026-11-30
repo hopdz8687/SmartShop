@@ -132,3 +132,18 @@ Một số quy tắc liên bảng khó thể hiện bằng FK đơn giản:
 - Không tạo Payment cấp Order cha hoặc nhiều payment retry trong MVP.
 - Không thêm `PARTIALLY_CANCELLED`.
 - Không tự đổi tên bảng/cột/enum để thuận tiện cho Java.
+
+## 6.12. Migration V2 – Hệ thống Voucher (Task 13.2)
+
+File migration: `backend/src/main/resources/db/migration/V2__add_voucher_tables.sql` (không chỉnh sửa `V1__init_schema.sql`).
+
+### Bảng `vouchers`
+- Lưu định nghĩa voucher với 3 phạm vi `scope_type`: `STORE`, `PLATFORM`, `SHIPPING`.
+- `store_id` bắt buộc khi `scope_type = 'STORE'`, `NULL` khi `scope_type IN ('PLATFORM','SHIPPING')` (ràng buộc `chk_vouchers_scope_store`).
+- `code` (`VARCHAR(40)`, `UNIQUE uk_vouchers_code`, chuẩn hóa uppercase), `discount_type` (`FIXED_AMOUNT`, `PERCENTAGE`), `discount_value`, `max_discount_amount`, `min_order_amount`, `usage_limit`, `used_count`, `usage_limit_per_user`, `start_at`, `end_at`, `status` (`ACTIVE`, `INACTIVE`), `created_by_user_id`.
+- Indexes: `idx_vouchers_scope_status_time`, `idx_vouchers_store_status_time`, `idx_vouchers_status_end`.
+
+### Bảng `voucher_usages`
+- Lưu lịch sử sử dụng voucher gắn với `orders(id)` và `seller_orders(id)` (nullable — `NULL` với `PLATFORM`/`SHIPPING`, có giá trị với `STORE`).
+- Lưu snapshot `voucher_code`, `discount_amount`, `status` (`APPLIED`, `RELEASED`).
+- Indexes: `idx_voucher_usages_voucher_user_status`, `idx_voucher_usages_order`, `idx_voucher_usages_seller_order`.

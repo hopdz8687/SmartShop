@@ -147,3 +147,21 @@ Response lỗi nên có mã lỗi nghiệp vụ ổn định, message an toàn v
 - Cách tính/hiển thị phí vận chuyển và discount.
 - Actor được quyền xác nhận COD PAID.
 - Quy tắc Product moderation/approval nếu Admin kiểm duyệt trước khi sản phẩm hiển thị.
+
+## 7.12. Voucher Management & Public Lookup API (Task 13.2)
+
+- **Admin API (`/api/v1/admin/vouchers`, yêu cầu role `ADMIN`)**:
+  - `GET /api/v1/admin/vouchers`: Danh sách voucher `PLATFORM`/`SHIPPING` có phân trang và filter (`scopeType`, `status`, `keyword`). Từ chối `scopeType=STORE`.
+  - `GET /api/v1/admin/vouchers/{id}`: Chi tiết voucher (`PLATFORM`/`SHIPPING`).
+  - `POST /api/v1/admin/vouchers`: Tạo voucher `PLATFORM` hoặc `SHIPPING`.
+  - `PUT /api/v1/admin/vouchers/{id}`: Cập nhật voucher.
+  - `PATCH /api/v1/admin/vouchers/{id}/status`: Bật/tắt trạng thái (`ACTIVE`/`INACTIVE`).
+- **Seller API (`/api/v1/seller/vouchers`, yêu cầu role `SELLER`)**:
+  - `GET /api/v1/seller/vouchers`: Danh sách voucher `STORE` thuộc Store của Seller hiện tại.
+  - `GET /api/v1/seller/vouchers/{id}`: Chi tiết voucher thuộc Store của Seller.
+  - `POST /api/v1/seller/vouchers`: Tạo Shop Voucher (`scopeType=STORE`, `storeId` lấy từ Seller đã xác thực).
+  - `PUT /api/v1/seller/vouchers/{id}`: Cập nhật Shop Voucher thuộc Store của Seller.
+  - `PATCH /api/v1/seller/vouchers/{id}/status`: Bật/tắt trạng thái Shop Voucher.
+- **Customer Public API (`/api/v1/vouchers`, công khai)**:
+  - `GET /api/v1/vouchers`: Danh sách voucher đang khả dụng (`ACTIVE`, trong thời gian hiệu lực, còn lượt sử dụng; hỗ trợ filter `scopeType`, `storeId`).
+  - `GET /api/v1/vouchers/{code}`: Tra cứu voucher công khai theo mã code (ẩn thông tin quản trị như `usedCount`, `usageLimit`, `createdByUserId`).
