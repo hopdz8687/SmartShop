@@ -1,5 +1,11 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { PackageSearch, SlidersHorizontal, Sparkles, User } from 'lucide-react'
+import {
+  CornerDownRight,
+  PackageSearch,
+  SlidersHorizontal,
+  Sparkles,
+  User,
+} from 'lucide-react'
 import { AiMarkdownContent } from '@/features/ai/components/AiMarkdownContent'
 import { AiProductCard } from '@/features/ai/components/AiProductCard'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
@@ -14,7 +20,12 @@ function formatTime(value) {
   }).format(date)
 }
 
-export function AiMessageBubble({ message }) {
+export function AiMessageBubble({
+  message,
+  followUpSuggestions = [],
+  onSelectSuggestion,
+  suggestionsDisabled = false,
+}) {
   const prefersReducedMotion = useReducedMotion()
   const isUser = message.role === 'user'
   const products = Array.isArray(message.products) ? message.products : null
@@ -148,6 +159,31 @@ export function AiMessageBubble({ message }) {
             </div>
           )}
         </div>
+
+        {Array.isArray(followUpSuggestions) &&
+          followUpSuggestions.length > 0 &&
+          onSelectSuggestion && (
+            <div
+              aria-label="Gợi ý câu hỏi tiếp theo"
+              className="flex flex-wrap items-center gap-2 pt-0.5"
+            >
+              {followUpSuggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  disabled={suggestionsDisabled}
+                  onClick={() => onSelectSuggestion(suggestion)}
+                  className="inline-flex min-h-[34px] max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-border/80 bg-background px-3 py-1.5 text-left text-xs font-medium text-foreground shadow-2xs transition-colors hover:border-primary/40 hover:bg-secondary/70 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <CornerDownRight
+                    className="size-3.5 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                  <span className="break-words">{suggestion}</span>
+                </button>
+              ))}
+            </div>
+          )}
       </div>
     </motion.div>
   )

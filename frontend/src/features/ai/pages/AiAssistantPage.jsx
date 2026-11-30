@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  ArrowDown,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -9,10 +15,12 @@ import { AiThinkingIndicator } from '@/features/ai/components/AiThinkingIndicato
 import { AiWelcomeScreen } from '@/features/ai/components/AiWelcomeScreen'
 import { AI_MAX_MESSAGE_LENGTH } from '@/features/ai/data/aiSuggestions'
 import { useAiChatMutation } from '@/features/ai/hooks/useAiAssistant'
+import { buildFollowUpSuggestions } from '@/features/ai/utils/followUpSuggestions'
 import { useAuth } from '@/hooks/useAuth'
 
 const MAX_SESSION_HISTORY_ITEMS = 10
 const MAX_HISTORY_ITEM_CHARS = 1000
+const NEAR_BOTTOM_THRESHOLD_PX = 120
 
 function buildSessionHistory(messages) {
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -40,16 +48,53 @@ export function AiAssistantPage() {
   const [draft, setDraft] = useState('')
   const [validationError, setValidationError] = useState(null)
   const [requestError, setRequestError] = useState(null)
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false)
 
   const chatMutation = useAiChatMutation()
   const isLoading = chatMutation.isPending
 
+  const scrollContainerRef = useRef(null)
   const bottomAnchorRef = useRef(null)
+  const isNearBottomRef = useRef(true)
+  const forceScrollNextRef = useRef(false)
   const sessionIdRef = useRef(0)
 
+  const scrollToBottom = useCallback((behavior = 'smooth') => {
+    isNearBottomRef.current = true
+    setShowScrollToBottom(false)
+    bottomAnchorRef.current?.scrollIntoView({ behavior, block: 'end' })
+  }, [])
+
+  const handleMessagesScroll = useCallback(() => {
+    const el = scrollContainerRef.current
+    if (!el) return
+
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    const nearBottom = distanceFromBottom <= NEAR_BOTTOM_THRESHOLD_PX
+    isNearBottomRef.current = nearBottom
+
+    const canScroll = el.scrollHeight > el.clientHeight + 40
+    const nextShow = !nearBottom && canScroll
+    setShowScrollToBottom((prev) => (prev === nextShow ? prev : nextShow))
+  }, [])
+
   useEffect(() => {
-    bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages.length, isLoading, requestError])
+    if (forceScrollNextRef.current) {
+      forceScrollNextRef.current = false
+      scrollToBottom('smooth')
+      return
+    }
+
+    if (isNearBottomRef.current) {
+      scrollToBottom('smooth')
+      return
+    }
+
+    const el = scrollContainerRef.current
+    if (el && el.scrollHeight > el.clientHeight + 40) {
+      setShowScrollToBottom(true)
+    }
+  }, [messages.length, isLoading, requestError, scrollToBottom])
 
   const executeRequest = useCallback(
     async (trimmedText, appendUserBubble, historySnapshot) => {
@@ -60,6 +105,9 @@ export function AiAssistantPage() {
       setRequestError(null)
 
       if (appendUserBubble) {
+        forceScrollNextRef.current = true
+        isNearBottomRef.current = true
+        setShowScrollToBottom(false)
         setDraft('')
         const userMessage = {
           id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -136,6 +184,9 @@ export function AiAssistantPage() {
 
   const handleRetry = () => {
     if (!requestError || isLoading) return
+    forceScrollNextRef.current = true
+    isNearBottomRef.current = true
+    setShowScrollToBottom(false)
     executeRequest(requestError.prompt, false, requestError.history || [])
   }
 
@@ -149,18 +200,36 @@ export function AiAssistantPage() {
   const handleResetConversation = () => {
     sessionIdRef.current += 1
     chatMutation.reset()
+    isNearBottomRef.current = true
+    forceScrollNextRef.current = false
+    setShowScrollToBottom(false)
     setValidationError(null)
     setRequestError(null)
     setDraft('')
     setMessages([])
   }
 
+  const latestFollowUpSuggestions = useMemo(() => {
+    if (isLoading || requestError || messages.length === 0) {
+      return []
+    }
+    const lastMessage = messages[messages.length - 1]
+    if (!lastMessage || lastMessage.role !== 'assistant') {
+      return []
+    }
+    const prevMessage =
+      messages.length >= 2 && messages[messages.length - 2]?.role === 'user'
+        ? messages[messages.length - 2]
+        : null
+    return buildFollowUpSuggestions(lastMessage, prevMessage, messages)
+  }, [isLoading, requestError, messages])
+
   const hasConversation =
     messages.length > 0 || isLoading || Boolean(requestError)
 
   return (
     <AppShell>
-      <div className="flex h-[calc(100vh-9.5rem)] min-h-[540px] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
+      <div className="flex h-[calc(100dvh-8.5rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm sm:h-[calc(100vh-9.5rem)] sm:min-h-[540px]">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-card px-4 py-3.5 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
@@ -203,45 +272,75 @@ export function AiAssistantPage() {
           )}
         </header>
 
-        <div
-          aria-live="polite"
-          className="flex-1 overflow-y-auto bg-background/45 px-3 py-4 sm:px-6 sm:py-6"
-        >
-          {!hasConversation ? (
-            <AiWelcomeScreen
-              userName={user?.fullName}
-              onSelectPrompt={submitPrompt}
-              disabled={isLoading}
-            />
-          ) : (
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
-              {messages.map((msg) => (
-                <AiMessageBubble key={msg.id} message={msg} />
-              ))}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleMessagesScroll}
+            aria-live="polite"
+            className="flex-1 overflow-y-auto bg-background/45 px-3 py-4 sm:px-6 sm:py-6"
+          >
+            {!hasConversation ? (
+              <AiWelcomeScreen
+                userName={user?.fullName}
+                onSelectPrompt={submitPrompt}
+                disabled={isLoading}
+              />
+            ) : (
+              <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+                {messages.map((msg, index) => (
+                  <AiMessageBubble
+                    key={msg.id}
+                    message={msg}
+                    followUpSuggestions={
+                      index === messages.length - 1
+                        ? latestFollowUpSuggestions
+                        : undefined
+                    }
+                    onSelectSuggestion={submitPrompt}
+                    suggestionsDisabled={isLoading}
+                  />
+                ))}
 
-              {isLoading && <AiThinkingIndicator />}
+                {isLoading && <AiThinkingIndicator />}
 
-              {requestError && !isLoading && (
-                <Alert variant="destructive" className="shadow-xs">
-                  <AlertCircle className="size-4" aria-hidden="true" />
-                  <AlertTitle>Không thể nhận phản hồi từ Hợp AI</AlertTitle>
-                  <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3">
-                    <span>{requestError.message}</span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={handleRetry}
-                      className="cursor-pointer gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10"
-                    >
-                      <RefreshCw className="size-3.5" aria-hidden="true" />
-                      Thử lại
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              )}
+                {requestError && !isLoading && (
+                  <Alert variant="destructive" className="shadow-xs">
+                    <AlertCircle className="size-4" aria-hidden="true" />
+                    <AlertTitle>Không thể nhận phản hồi từ Hợp AI</AlertTitle>
+                    <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3">
+                      <span>{requestError.message}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleRetry}
+                        className="cursor-pointer gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10"
+                      >
+                        <RefreshCw className="size-3.5" aria-hidden="true" />
+                        Thử lại
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                )}
 
-              <div ref={bottomAnchorRef} />
+                <div ref={bottomAnchorRef} />
+              </div>
+            )}
+          </div>
+
+          {hasConversation && showScrollToBottom && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => scrollToBottom('smooth')}
+                aria-label="Cuộn xuống tin nhắn mới nhất"
+                className="pointer-events-auto cursor-pointer gap-1.5 rounded-full border border-border/80 bg-card/95 px-3.5 text-xs font-medium text-foreground shadow-md backdrop-blur-xs hover:bg-secondary"
+              >
+                <ArrowDown className="size-3.5 text-primary" aria-hidden="true" />
+                <span>Cuộn xuống mới nhất</span>
+              </Button>
             </div>
           )}
         </div>

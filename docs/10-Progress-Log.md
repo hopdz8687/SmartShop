@@ -781,3 +781,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (1.77s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trực quan trên trình duyệt thực tế (desktop, mobile, dark mode) với các mẫu Markdown thực tế (bảng so sánh, code Java, danh sách dài, tiếng Việt, URL dài).
+
+### Task 10.4.4b – Follow-up Suggestions & Conversation UX
+
+- **Mục tiêu**: Nâng cấp trải nghiệm hội thoại Hợp AI trên Frontend với gợi ý câu hỏi tiếp theo theo ngữ cảnh và cơ chế auto-scroll thông minh kèm nút "Cuộn xuống mới nhất".
+- **Thay đổi**:
+  - `frontend/src/features/ai/utils/followUpSuggestions.js`: Tạo helper thuần Frontend sinh 2–3 gợi ý câu hỏi tiếp theo phù hợp với ngữ cảnh (mua sắm có ≥ 2 sản phẩm, 1 sản phẩm, 0 sản phẩm; hoặc hội thoại lập trình/công nghệ, so sánh/tư vấn, chào hỏi, giải thích kiến thức), lọc trùng với các câu hỏi gần nhất và không hiển thị khi lỗi, `fallbackUsed`, hoặc `outOfScope`.
+  - `frontend/src/features/ai/components/AiMessageBubble.jsx`: Bổ sung vùng hiển thị pill gợi ý câu hỏi tiếp theo bên dưới tin nhắn AI mới nhất; khi nhấn sẽ gửi trực tiếp qua luồng chat hiện tại.
+  - `frontend/src/features/ai/pages/AiAssistantPage.jsx`: Tích hợp `buildFollowUpSuggestions` cho phản hồi AI mới nhất (ẩn khi đang loading hoặc có lỗi); nâng cấp auto-scroll chỉ tự cuộn khi người dùng gửi tin, nhấn Retry hoặc đang ở gần cuối danh sách tin nhắn (`<= 120px`), giữ nguyên vị trí đọc khi người dùng cuộn lên xem tin cũ, bổ sung nút nổi "Cuộn xuống mới nhất" và dùng `100dvh` trên mobile để tối ưu không gian hiển thị.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 80 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3223 modules, `1.81s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E với Backend đang chạy cho hội thoại dài, cuộn lên đọc tin cũ khi nhận phản hồi mới, nhấn gợi ý liên tiếp, retry, reset và responsive trên thiết bị mobile thực tế.
