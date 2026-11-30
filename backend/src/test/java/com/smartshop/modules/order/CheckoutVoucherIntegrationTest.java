@@ -65,6 +65,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -652,6 +653,185 @@ class CheckoutVoucherIntegrationTest {
             assertThat(persistedOrder.getDiscountAmount()).isEqualByComparingTo("58000.00");
             assertThat(persistedOrder.getTotalAmount()).isEqualByComparingTo("392000.00");
             assertThat(persistedSo1.getDiscountAmount()).isGreaterThan(BigDecimal.ZERO);
+        }
+
+        @Test
+        void shouldReturnAppliedVoucherSnapshotsInOrderDetailAndOrderListExcludingReleased() throws Exception {
+            User admin = createUser("ADMIN");
+            User customer = createUser("CUSTOMER");
+            String token = tokenFor(customer, "CUSTOMER");
+            Store s1 = createStore(createUser("SELLER"), "Detail S1");
+            Store s2 = createStore(createUser("SELLER"), "Detail S2");
+            Category cat = createCategory("Detail Cat");
+
+            ProductVariant v1 = createVariant(s1, cat, "V1", new BigDecimal("200000"), 20);
+            ProductVariant v2 = createVariant(s2, cat, "V2", new BigDecimal("300000"), 20);
+
+            LocalDateTime now = LocalDateTime.now();
+            Voucher storeVoucher = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("DET_S1_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Detail Store 20k")
+                .scopeType(VoucherScopeType.STORE)
+                .store(s1)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("20000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .usageLimit(10)
+                .usageLimitPerUser(5)
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            Voucher platVoucher = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("DET_PL_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Detail Plat 30k")
+                .scopeType(VoucherScopeType.PLATFORM)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("30000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .usageLimit(10)
+                .usageLimitPerUser(5)
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            // Order 1: STORE voucher only
+            CartItem o1Item = addToCart(customer, v1, 1);
+            MvcResult o1Res = mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d],
+                          "recipientName": "U1", "recipientPhone": "0909111111",
+                          "shippingProvince": "HCM", "shippingWard": "W1", "shippingAddress": "A1",
+                          "storeVouchers": [{"storeId": %d, "voucherCode": "%s"}]
+                        }
+                        """.formatted(o1Item.getId(), s1.getId(), storeVoucher.getCode())))
+                .andExpect(status().isCreated())
+                .andReturn();
+            Long o1Id = objectMapper.readTree(o1Res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+            mockMvc.perform(get("/api/v1/orders/" + o1Id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].voucherCode").value(storeVoucher.getCode()))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].voucherName").value("Detail Store 20k"))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].scopeType").value("STORE"))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].storeId").value(s1.getId()))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].discountAmount").value(20000));
+
+            // Order 2: PLATFORM voucher only
+            CartItem o2Item = addToCart(customer, v2, 1);
+            MvcResult o2Res = mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d],
+                          "recipientName": "U1", "recipientPhone": "0909111111",
+                          "shippingProvince": "HCM", "shippingWard": "W1", "shippingAddress": "A2",
+                          "platformVoucherCode": "%s"
+                        }
+                        """.formatted(o2Item.getId(), platVoucher.getCode())))
+                .andExpect(status().isCreated())
+                .andReturn();
+            Long o2Id = objectMapper.readTree(o2Res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+            mockMvc.perform(get("/api/v1/orders/" + o2Id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].voucherCode").value(platVoucher.getCode()))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].scopeType").value("PLATFORM"))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].storeId").doesNotExist())
+                .andExpect(jsonPath("$.data.appliedVouchers[0].discountAmount").value(30000));
+
+            // Order 3: Stacking STORE + PLATFORM, then modify voucher discountValue to verify snapshot immutability
+            CartItem o3Item1 = addToCart(customer, v1, 1);
+            CartItem o3Item2 = addToCart(customer, v2, 1);
+            MvcResult o3Res = mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d, %d],
+                          "recipientName": "U1", "recipientPhone": "0909111111",
+                          "shippingProvince": "HCM", "shippingWard": "W1", "shippingAddress": "A3",
+                          "platformVoucherCode": "%s",
+                          "storeVouchers": [{"storeId": %d, "voucherCode": "%s"}]
+                        }
+                        """.formatted(o3Item1.getId(), o3Item2.getId(), platVoucher.getCode(), s1.getId(), storeVoucher.getCode())))
+                .andExpect(status().isCreated())
+                .andReturn();
+            JsonNode o3Data = objectMapper.readTree(o3Res.getResponse().getContentAsString()).path("data");
+            Long o3Id = o3Data.path("id").asLong();
+            Long o3So1Id = o3Data.path("sellerOrders").get(0).path("id").asLong();
+
+            storeVoucher.setDiscountValue(new BigDecimal("99000"));
+            voucherRepository.saveAndFlush(storeVoucher);
+
+            mockMvc.perform(get("/api/v1/orders/" + o3Id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(2))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].discountAmount").value(20000))
+                .andExpect(jsonPath("$.data.appliedVouchers[1].discountAmount").value(30000));
+
+            // Cancel o3So1Id -> STORE voucher becomes RELEASED and must no longer appear in appliedVouchers
+            mockMvc.perform(put("/api/v1/seller-orders/" + o3So1Id + "/cancel")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"reason": "Cancel store 1"}
+                        """))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(get("/api/v1/orders/" + o3Id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.appliedVouchers[0].voucherCode").value(platVoucher.getCode()));
+
+            // Order 4: No voucher -> appliedVouchers is empty []
+            CartItem o4Item = addToCart(customer, v1, 1);
+            MvcResult o4Res = mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d],
+                          "recipientName": "U1", "recipientPhone": "0909111111",
+                          "shippingProvince": "HCM", "shippingWard": "W1", "shippingAddress": "A4"
+                        }
+                        """.formatted(o4Item.getId())))
+                .andExpect(status().isCreated())
+                .andReturn();
+            Long o4Id = objectMapper.readTree(o4Res.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+            mockMvc.perform(get("/api/v1/orders/" + o4Id)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(0));
+
+            // Order List (/api/v1/orders/my) returns all 4 orders sorted DESC (o4, o3, o2, o1) with accurate appliedVouchers
+            mockMvc.perform(get("/api/v1/orders/my?page=0&size=10")
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(4))
+                .andExpect(jsonPath("$.data.content[0].id").value(o4Id))
+                .andExpect(jsonPath("$.data.content[0].appliedVouchers.length()").value(0))
+                .andExpect(jsonPath("$.data.content[1].id").value(o3Id))
+                .andExpect(jsonPath("$.data.content[1].appliedVouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.content[2].id").value(o2Id))
+                .andExpect(jsonPath("$.data.content[2].appliedVouchers.length()").value(1))
+                .andExpect(jsonPath("$.data.content[3].id").value(o1Id))
+                .andExpect(jsonPath("$.data.content[3].appliedVouchers.length()").value(1));
         }
     }
 

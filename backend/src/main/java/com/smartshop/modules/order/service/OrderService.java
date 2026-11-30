@@ -3,6 +3,7 @@ package com.smartshop.modules.order.service;
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.order.dto.AppliedVoucherResponse;
 import com.smartshop.modules.order.dto.CancelOrderRequest;
 import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.order.dto.OrderResponse;
@@ -84,13 +85,14 @@ public class OrderService {
             return ordersPage.map(o -> OrderResponse.of(o, List.of()));
         }
 
-        Map<Long, List<SellerOrderResponse>> sellerOrdersByOrderId = loadSellerOrdersByOrderIds(
-            orders.stream().map(Order::getId).toList()
-        );
+        List<Long> orderIds = orders.stream().map(Order::getId).toList();
+        Map<Long, List<SellerOrderResponse>> sellerOrdersByOrderId = loadSellerOrdersByOrderIds(orderIds);
+        Map<Long, List<AppliedVoucherResponse>> appliedVouchersByOrderId = loadAppliedVouchersByOrderIds(orderIds);
 
         return ordersPage.map(order -> OrderResponse.of(
             order,
-            sellerOrdersByOrderId.getOrDefault(order.getId(), List.of())
+            sellerOrdersByOrderId.getOrDefault(order.getId(), List.of()),
+            appliedVouchersByOrderId.getOrDefault(order.getId(), List.of())
         ));
     }
 
@@ -108,7 +110,36 @@ public class OrderService {
         }
 
         Map<Long, List<SellerOrderResponse>> sellerOrdersByOrderId = loadSellerOrdersByOrderIds(List.of(orderId));
-        return OrderResponse.of(order, sellerOrdersByOrderId.getOrDefault(orderId, List.of()));
+        Map<Long, List<AppliedVoucherResponse>> appliedVouchersByOrderId = loadAppliedVouchersByOrderIds(List.of(orderId));
+        return OrderResponse.of(
+            order,
+            sellerOrdersByOrderId.getOrDefault(orderId, List.of()),
+            appliedVouchersByOrderId.getOrDefault(orderId, List.of())
+        );
+    }
+
+    private Map<Long, List<AppliedVoucherResponse>> loadAppliedVouchersByOrderIds(List<Long> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<AppliedVoucherResponse>> result = new HashMap<>();
+        for (VoucherUsage usage : voucherUsageRepository.findWithDetailsByOrderIdInAndStatus(
+            orderIds,
+            VoucherUsageStatus.APPLIED
+        )) {
+            Long storeId = usage.getSellerOrder() != null && usage.getSellerOrder().getStore() != null
+                ? usage.getSellerOrder().getStore().getId()
+                : null;
+            AppliedVoucherResponse dto = AppliedVoucherResponse.builder()
+                .voucherCode(usage.getVoucherCode())
+                .voucherName(usage.getVoucher() != null ? usage.getVoucher().getName() : null)
+                .scopeType(usage.getVoucher() != null ? usage.getVoucher().getScopeType() : null)
+                .storeId(storeId)
+                .discountAmount(usage.getDiscountAmount())
+                .build();
+            result.computeIfAbsent(usage.getOrder().getId(), k -> new ArrayList<>()).add(dto);
+        }
+        return result;
     }
 
     private Map<Long, List<SellerOrderResponse>> loadSellerOrdersByOrderIds(List<Long> orderIds) {

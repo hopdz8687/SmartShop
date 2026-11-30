@@ -28,6 +28,20 @@ public interface VoucherUsageRepository extends JpaRepository<VoucherUsage, Long
 
     List<VoucherUsage> findByOrderIdAndSellerOrderIdIsNullAndStatus(Long orderId, VoucherUsageStatus status);
 
+    @Query("""
+        SELECT vu FROM VoucherUsage vu
+        JOIN FETCH vu.voucher v
+        LEFT JOIN FETCH vu.sellerOrder so
+        LEFT JOIN FETCH so.store s
+        WHERE vu.order.id IN :orderIds
+          AND vu.status = :status
+        ORDER BY vu.id ASC
+    """)
+    List<VoucherUsage> findWithDetailsByOrderIdInAndStatus(
+        @Param("orderIds") List<Long> orderIds,
+        @Param("status") VoucherUsageStatus status
+    );
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
         UPDATE VoucherUsage vu

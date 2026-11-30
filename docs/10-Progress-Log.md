@@ -845,3 +845,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 113, Failures: 0, Errors: 0, Skipped: 0`).
 - **Bước tiếp theo**:
   - Task 13.4: Triển khai Frontend Voucher UI trên `CheckoutPage`, `OrderDetailPage` và trang quản lý Voucher.
+
+### Task 13.3 (Fix) – Order Detail & Order List Voucher Snapshot
+
+- **Mục tiêu**: Trả `appliedVouchers` nhất quán trong `GET /api/v1/orders/my` và `GET /api/v1/orders/{id}` từ snapshot `voucher_usages` (`APPLIED`), không N+1 query.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/voucher/repository/VoucherUsageRepository.java`: Thêm `findWithDetailsByOrderIdInAndStatus(...)` với `JOIN FETCH` `voucher` và `LEFT JOIN FETCH` `sellerOrder.store` để tải batch theo danh sách `orderIds`.
+  - `backend/src/main/java/com/smartshop/modules/order/service/OrderService.java`: Bổ sung `loadAppliedVouchersByOrderIds()` và truyền `appliedVouchers` vào `OrderResponse.of(...)` trong `getMyOrders()` và `getMyOrderDetail()` (chỉ lấy `APPLIED`, dùng snapshot `voucherCode`/`discountAmount`, không trả `RELEASED`).
+  - `backend/src/test/java/com/smartshop/modules/order/CheckoutVoucherIntegrationTest.java`: Bổ sung test `shouldReturnAppliedVoucherSnapshotsInOrderDetailAndOrderListExcludingReleased()` kiểm tra `STORE`, `PLATFORM`, stacking + snapshot bất biến khi đổi cấu hình voucher, `RELEASED` bị loại khỏi `appliedVouchers`, đơn không dùng voucher trả `[]`, và `GET /api/v1/orders/my` nhiều đơn.
+  - `docs/07-API-Documentation.md`: Cập nhật mô tả `OrderResponse.appliedVouchers` cho Order List & Order Detail.
+- **Lệnh & kết quả kiểm thử**:
+  - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 114, Failures: 0, Errors: 0, Skipped: 0`).

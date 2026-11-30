@@ -172,5 +172,5 @@ Response lỗi nên có mã lỗi nghiệp vụ ổn định, message an toàn v
   - `platformVoucherCode?: string`
   - `storeVouchers?: [{ storeId: number, voucherCode: string }]`
 - `CheckoutPreviewResponse` trả thêm `appliedPlatformVoucher` và trên từng `stores[]` trả thêm `storeDiscountAmount`, `platformDiscountAmount`, `appliedStoreVoucher` (cùng `discountAmount = storeDiscountAmount + platformDiscountAmount`).
-- `OrderResponse` trả thêm `appliedVouchers` (danh sách `AppliedVoucherResponse` gồm `voucherCode`, `voucherName`, `scopeType`, `storeId`, `discountAmount`).
+- `OrderResponse` trả thêm `appliedVouchers` (danh sách `AppliedVoucherResponse` gồm `voucherCode`, `voucherName`, `scopeType`, `storeId`, `discountAmount`) — được trả nhất quán cả ở Checkout, `GET /api/v1/orders/my` và `GET /api/v1/orders/{id}` từ snapshot `voucher_usages` trạng thái `APPLIED` (không tính lại từ cấu hình Voucher và không trả các bản ghi `RELEASED`).
 - `SHIPPING` Voucher hiện trả `400 UNSUPPORTED_VOUCHER_SCOPE` khi truyền vào Checkout/Preview.
