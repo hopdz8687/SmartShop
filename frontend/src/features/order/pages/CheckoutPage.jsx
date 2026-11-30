@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
+  ChevronRight,
   Loader2,
   MapPin,
   Package,
@@ -18,7 +19,9 @@ import {
   ShoppingBag,
   Star,
   Store,
+  Ticket,
   Truck,
+  X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/button'
@@ -41,6 +44,8 @@ import { CART_QUERY_KEY, useCartQuery } from '@/features/cart/hooks/useCart'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { checkoutSchema } from '@/features/order/schemas/checkoutSchema'
+import { VoucherPickerDialog } from '@/features/voucher/components/VoucherPickerDialog'
+import { mapVoucherErrorMessage } from '@/features/voucher/utils/voucherFormatters'
 import { useAuth } from '@/hooks/useAuth'
 
 const CHECKOUT_SELECTION_KEY = 'smartshop_checkout_cart_item_ids'
@@ -74,6 +79,9 @@ export function CheckoutPage() {
   const [selectedAddressId, setSelectedAddressId] = useState(null)
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false)
   const [addAddressError, setAddAddressError] = useState(null)
+  const [platformVoucherCode, setPlatformVoucherCode] = useState(null)
+  const [storeVoucherMap, setStoreVoucherMap] = useState({})
+  const [voucherDialog, setVoucherDialog] = useState(null)
   const hasInitializedAddressRef = useRef(false)
 
   const selectedIds = useMemo(() => {
@@ -113,6 +121,24 @@ export function CheckoutPage() {
     () => selectedItems.map((item) => item.id),
     [selectedItems],
   )
+
+  const rawCartSubtotal = useMemo(
+    () => selectedItems.reduce((sum, item) => sum + Number(item.subtotal || 0), 0),
+    [selectedItems],
+  )
+
+  const storeVouchersPayload = useMemo(() => {
+    const activeStoreIds = new Set(storeGroups.map((g) => g.storeId))
+    return Object.entries(storeVoucherMap)
+      .filter(([storeId, code]) => activeStoreIds.has(Number(storeId)) && Boolean(code))
+      .map(([storeId, voucherCode]) => ({
+        storeId: Number(storeId),
+        voucherCode,
+      }))
+      .sort((a, b) => a.storeId - b.storeId)
+  }, [storeGroups, storeVoucherMap])
+
+  const hasAnySelectedVoucher = Boolean(platformVoucherCode) || storeVouchersPayload.length > 0
 
   const {
     control,
@@ -176,6 +202,8 @@ export function CheckoutPage() {
       debouncedAddress.district,
       debouncedAddress.ward,
       debouncedAddress.address,
+      platformVoucherCode || null,
+      storeVouchersPayload,
     ],
     queryFn: async () => {
       const res = await orderApi.previewCheckout({
@@ -184,6 +212,8 @@ export function CheckoutPage() {
         shippingDistrict: debouncedAddress.district || undefined,
         shippingWard: debouncedAddress.ward || undefined,
         shippingAddress: debouncedAddress.address || undefined,
+        platformVoucherCode: platformVoucherCode || undefined,
+        storeVouchers: storeVouchersPayload.length > 0 ? storeVouchersPayload : undefined,
       })
       return res.data
     },
@@ -199,6 +229,19 @@ export function CheckoutPage() {
     }
     return map
   }, [preview])
+
+  const totalStoreDiscountFromPreview = useMemo(
+    () =>
+      (preview?.stores || []).reduce(
+        (sum, store) => sum + Number(store.storeDiscountAmount || 0),
+        0,
+      ),
+    [preview],
+  )
+
+  const platformDiscountFromPreview = Number(
+    preview?.appliedPlatformVoucher?.discountAmount || 0,
+  )
 
   const savedAddresses = useMemo(() => addressesQuery.data || [], [addressesQuery.data])
   const preferredAddress = useMemo(
@@ -256,6 +299,8 @@ export function CheckoutPage() {
         shippingWard: values.shippingWard.trim(),
         shippingAddress: values.shippingAddress.trim(),
         customerNote: values.customerNote?.trim() || undefined,
+        platformVoucherCode: platformVoucherCode || undefined,
+        storeVouchers: storeVouchersPayload.length > 0 ? storeVouchersPayload : undefined,
       }),
     onMutate: () => setApiError(null),
     onSuccess: (res) => {
@@ -263,9 +308,15 @@ export function CheckoutPage() {
       setPlacedOrder(res.data)
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
+      queryClient.invalidateQueries({ queryKey: ['vouchers', 'public'] })
     },
     onError: (err) => {
-      setApiError(err?.message || 'Đặt hàng thất bại. Vui lòng kiểm tra lại tồn kho.')
+      setApiError(
+        mapVoucherErrorMessage(
+          err,
+          err?.message || 'Đặt hàng thất bại. Vui lòng kiểm tra lại tồn kho.',
+        ),
+      )
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY })
       focusErrorSummary()
     },
@@ -440,12 +491,27 @@ export function CheckoutPage() {
               </div>
               {Number(placedOrder.discountAmount || 0) > 0 && (
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Giảm giá</span>
+                  <span>Tổng giảm giá voucher</span>
                   <span className="font-medium text-emerald-700 tabular-nums">
                     -{formatCurrency(placedOrder.discountAmount)}
                   </span>
                 </div>
               )}
+              {Array.isArray(placedOrder.appliedVouchers) &&
+                placedOrder.appliedVouchers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {placedOrder.appliedVouchers.map((voucher) => (
+                      <span
+                        key={`${voucher.scopeType}-${voucher.storeId || 'ALL'}-${voucher.voucherCode}`}
+                        className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800"
+                      >
+                        <Ticket className="size-3" aria-hidden="true" />
+                        <span className="font-mono font-semibold">{voucher.voucherCode}</span>
+                        <span>(-{formatCurrency(voucher.discountAmount)})</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               <div className="flex items-baseline justify-between border-t border-border/60 pt-3">
                 <span className="font-semibold text-foreground">
                   Tổng thanh toán (COD)
@@ -833,7 +899,11 @@ export function CheckoutPage() {
                   const storePreview = previewStoreMap.get(group.storeId)
                   const storeSubtotal = storePreview?.subtotal ?? group.subtotal
                   const storeShippingFee = storePreview?.shippingFee
+                  const storeDiscountAmount = Number(storePreview?.storeDiscountAmount || 0)
+                  const storePlatformDiscount = Number(storePreview?.platformDiscountAmount || 0)
                   const storeTotal = storePreview?.totalAmount
+                  const selectedStoreVoucherCode = storeVoucherMap[group.storeId] || null
+                  const appliedStoreVoucher = storePreview?.appliedStoreVoucher
 
                   return (
                     <Card key={group.storeId} className="border-border/80 shadow-sm">
@@ -883,6 +953,65 @@ export function CheckoutPage() {
                           </div>
                         ))}
 
+                        {/* Shop Voucher Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                          <div className="flex min-w-0 items-center gap-2 text-xs">
+                            <Ticket className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                            <span className="font-medium text-foreground">Voucher của Shop:</span>
+                            {selectedStoreVoucherCode ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                                {selectedStoreVoucherCode}
+                                {appliedStoreVoucher && (
+                                  <span className="font-sans font-medium">
+                                    (-{formatCurrency(appliedStoreVoucher.discountAmount)})
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">Chưa chọn</span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {selectedStoreVoucherCode && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  setStoreVoucherMap((prev) => {
+                                    const next = { ...prev }
+                                    delete next[group.storeId]
+                                    return next
+                                  })
+                                }
+                                aria-label={`Gỡ voucher của ${group.storeName}`}
+                                className="h-8 cursor-pointer px-2 text-xs text-muted-foreground hover:text-destructive"
+                              >
+                                <X className="size-3.5" aria-hidden="true" />
+                                Gỡ
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setVoucherDialog({
+                                  scopeType: 'STORE',
+                                  storeId: group.storeId,
+                                  storeName: group.storeName,
+                                  subtotal: Number(storeSubtotal || 0),
+                                })
+                              }
+                              className="h-8 cursor-pointer gap-1 px-2.5 text-xs"
+                            >
+                              <span>{selectedStoreVoucherCode ? 'Thay đổi' : 'Chọn Voucher'}</span>
+                              <ChevronRight className="size-3.5" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+
                         <div className="space-y-1.5 py-3 text-xs text-muted-foreground">
                           <div className="flex items-center justify-between">
                             <span>Tạm tính tiền hàng</span>
@@ -890,6 +1019,22 @@ export function CheckoutPage() {
                               {formatCurrency(storeSubtotal)}
                             </span>
                           </div>
+                          {storeDiscountAmount > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span>Giảm giá Shop Voucher</span>
+                              <span className="font-medium text-emerald-700 tabular-nums">
+                                -{formatCurrency(storeDiscountAmount)}
+                              </span>
+                            </div>
+                          )}
+                          {storePlatformDiscount > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span>Phân bổ Platform Voucher</span>
+                              <span className="font-medium text-emerald-700 tabular-nums">
+                                -{formatCurrency(storePlatformDiscount)}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between">
                             <span>Phí vận chuyển (Tiêu chuẩn)</span>
                             {previewQuery.isLoading ? (
@@ -932,6 +1077,56 @@ export function CheckoutPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-5">
+                  {/* Platform Voucher Selector */}
+                  <div className="rounded-xl border border-border/80 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2 text-xs">
+                        <Ticket className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground">Platform Voucher</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {platformVoucherCode
+                              ? preview?.appliedPlatformVoucher
+                                ? `${platformVoucherCode} • Giảm ${formatCurrency(preview.appliedPlatformVoucher.discountAmount)}`
+                                : `Đã chọn: ${platformVoucherCode}`
+                              : 'Áp dụng cho toàn bộ đơn hàng'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {platformVoucherCode && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setPlatformVoucherCode(null)}
+                            aria-label="Gỡ Platform Voucher"
+                            className="h-8 cursor-pointer px-2 text-xs text-muted-foreground hover:text-destructive"
+                          >
+                            <X className="size-3.5" aria-hidden="true" />
+                            Gỡ
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setVoucherDialog({
+                              scopeType: 'PLATFORM',
+                              subtotal: Number(preview?.subtotal ?? rawCartSubtotal),
+                            })
+                          }
+                          className="h-8 cursor-pointer gap-1 bg-background px-2.5 text-xs"
+                        >
+                          <span>{platformVoucherCode ? 'Thay đổi' : 'Chọn mã'}</span>
+                          <ChevronRight className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
                   {previewQuery.isError && (
                     <div
                       role="alert"
@@ -940,11 +1135,13 @@ export function CheckoutPage() {
                       <div className="flex items-start gap-2 font-medium">
                         <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                         <span>
-                          {previewQuery.error?.message ||
-                            'Không thể tính tạm tính đơn hàng. Vui lòng thử lại.'}
+                          {mapVoucherErrorMessage(
+                            previewQuery.error,
+                            'Không thể tính tạm tính đơn hàng. Vui lòng thử lại.',
+                          )}
                         </span>
                       </div>
-                      <div>
+                      <div className="flex flex-wrap gap-2">
                         <Button
                           type="button"
                           size="sm"
@@ -955,6 +1152,21 @@ export function CheckoutPage() {
                           <RefreshCw className="size-3" aria-hidden="true" />
                           Tải lại tạm tính
                         </Button>
+                        {hasAnySelectedVoucher && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setPlatformVoucherCode(null)
+                              setStoreVoucherMap({})
+                            }}
+                            className="h-7 cursor-pointer gap-1 bg-white text-xs text-red-700 hover:bg-red-100"
+                          >
+                            <X className="size-3" aria-hidden="true" />
+                            Gỡ tất cả voucher
+                          </Button>
+                        )}
                       </div>
                     </div>
                   )}
@@ -973,12 +1185,52 @@ export function CheckoutPage() {
                       </span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Tạm tính</span>
+                      <span>Tổng tiền hàng</span>
                       {previewQuery.isLoading ? (
                         <Skeleton className="h-4 w-24" />
                       ) : preview ? (
                         <span className="font-semibold text-foreground tabular-nums">
                           {formatCurrency(preview.subtotal)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Giảm giá Shop Voucher</span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-16" />
+                      ) : preview ? (
+                        <span
+                          className={`font-medium tabular-nums ${
+                            totalStoreDiscountFromPreview > 0
+                              ? 'text-emerald-700'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {totalStoreDiscountFromPreview > 0
+                            ? `-${formatCurrency(totalStoreDiscountFromPreview)}`
+                            : formatCurrency(0)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Giảm giá Platform Voucher</span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-16" />
+                      ) : preview ? (
+                        <span
+                          className={`font-medium tabular-nums ${
+                            platformDiscountFromPreview > 0
+                              ? 'text-emerald-700'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {platformDiscountFromPreview > 0
+                            ? `-${formatCurrency(platformDiscountFromPreview)}`
+                            : formatCurrency(0)}
                         </span>
                       ) : (
                         <span className="font-medium text-muted-foreground">—</span>
@@ -996,13 +1248,21 @@ export function CheckoutPage() {
                         <span className="font-medium text-muted-foreground">—</span>
                       )}
                     </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Giảm giá</span>
+                    <div className="flex justify-between border-t border-dashed border-border/70 pt-2 text-muted-foreground">
+                      <span className="font-medium text-foreground">Tổng số tiền được giảm</span>
                       {previewQuery.isLoading ? (
                         <Skeleton className="h-4 w-16" />
                       ) : preview ? (
-                        <span className="font-medium text-foreground tabular-nums">
-                          {formatCurrency(preview.discountAmount)}
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            Number(preview.discountAmount || 0) > 0
+                              ? 'text-emerald-700'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {Number(preview.discountAmount || 0) > 0
+                            ? `-${formatCurrency(preview.discountAmount)}`
+                            : formatCurrency(0)}
                         </span>
                       ) : (
                         <span className="font-medium text-muted-foreground">—</span>
@@ -1033,6 +1293,7 @@ export function CheckoutPage() {
                       disabled={
                         checkoutMutation.isPending ||
                         previewQuery.isLoading ||
+                        previewQuery.isFetching ||
                         previewQuery.isError ||
                         !preview
                       }
@@ -1074,6 +1335,42 @@ export function CheckoutPage() {
           setAddAddressError(null)
         }}
         onSubmit={handleCreateAddressAtCheckout}
+      />
+
+      <VoucherPickerDialog
+        key={`${voucherDialog?.scopeType || 'NONE'}-${voucherDialog?.storeId ?? 'ALL'}-${Boolean(voucherDialog)}`}
+        open={Boolean(voucherDialog)}
+        scopeType={voucherDialog?.scopeType || 'PLATFORM'}
+        storeId={voucherDialog?.storeId ?? null}
+        storeName={voucherDialog?.storeName || ''}
+        eligibleBaseAmount={voucherDialog?.subtotal ?? 0}
+        selectedCode={
+          voucherDialog?.scopeType === 'STORE'
+            ? storeVoucherMap[voucherDialog.storeId] || null
+            : platformVoucherCode
+        }
+        onSelectCode={(code) => {
+          if (voucherDialog?.scopeType === 'STORE' && voucherDialog.storeId != null) {
+            setStoreVoucherMap((prev) => ({
+              ...prev,
+              [voucherDialog.storeId]: code,
+            }))
+          } else {
+            setPlatformVoucherCode(code)
+          }
+        }}
+        onClearCode={() => {
+          if (voucherDialog?.scopeType === 'STORE' && voucherDialog.storeId != null) {
+            setStoreVoucherMap((prev) => {
+              const next = { ...prev }
+              delete next[voucherDialog.storeId]
+              return next
+            })
+          } else {
+            setPlatformVoucherCode(null)
+          }
+        }}
+        onClose={() => setVoucherDialog(null)}
       />
     </AppShell>
   )

@@ -856,3 +856,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `docs/07-API-Documentation.md`: Cập nhật mô tả `OrderResponse.appliedVouchers` cho Order List & Order Detail.
 - **Lệnh & kết quả kiểm thử**:
   - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 114, Failures: 0, Errors: 0, Skipped: 0`).
+
+### Task 13.4.1 – Giao diện Voucher cho Khách hàng (Frontend)
+
+- **Mục tiêu**: Xây dựng trải nghiệm chọn, nhập mã, áp dụng, thay đổi, gỡ Platform Voucher và Shop Voucher tại Checkout, tích hợp Checkout Preview có Voucher và hiển thị snapshot Voucher đã sử dụng tại Order Detail.
+- **Thay đổi**:
+  - `frontend/src/features/voucher/api/voucherApi.js`, `hooks/useVouchers.js`, `utils/voucherFormatters.js`: Tạo API client cho `GET /api/v1/vouchers` và `GET /api/v1/vouchers/{code}`, hook TanStack Query và helper định dạng/ánh xạ mã lỗi Backend.
+  - `frontend/src/features/voucher/components/VoucherCard.jsx`, `VoucherPickerDialog.jsx`: Tạo Voucher Card kiểu vé (ticket-style) hiển thị mức giảm, đơn tối thiểu, hạn dùng, trạng thái đủ/chưa đủ điều kiện và Dialog chọn/nhập mã thủ công hỗ trợ Escape, loading skeleton, error retry và empty state.
+  - `frontend/src/features/order/pages/CheckoutPage.jsx`: Tích hợp chọn/nhập/gỡ Platform Voucher và Shop Voucher độc lập theo từng cửa hàng, đưa voucher vào Query Key của `checkout-preview`, hiển thị chi tiết giảm giá Shop Voucher + phân bổ Platform Voucher ở cấp từng Shop và tổng đơn hoàn toàn từ dữ liệu Backend, khóa đặt hàng khi preview đang tải/refetch hoặc lỗi, và hiển thị voucher đã áp dụng trên màn xác nhận thành công.
+  - `frontend/src/features/order/pages/OrderDetailPage.jsx`: Hiển thị khối `Voucher đã áp dụng` từ snapshot `order.appliedVouchers` (phân biệt Shop Voucher theo tên cửa hàng và Platform Voucher, giữ nguyên snapshot lịch sử và không hiển thị voucher đã `RELEASED`).
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 85 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3228 modules, `1.97s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho các kịch bản chọn/nhập/gỡ voucher, preview lỗi, checkout thành công và xem lại Order Detail trên desktop/tablet/mobile.
