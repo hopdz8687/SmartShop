@@ -47,6 +47,20 @@ public class VnPayController {
         return ResponseEntity.ok(ApiResponse.ok("VNPay payment URL created", response));
     }
 
+    @PostMapping("/retry")
+    public ResponseEntity<ApiResponse<VnPayCreatePaymentResponse>> retryPayment(
+        @Valid @RequestBody VnPayCreatePaymentRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser,
+        HttpServletRequest servletRequest
+    ) {
+        VnPayCreatePaymentResponse response = vnPayService.retryPayment(
+            currentUser.getUserId(),
+            request,
+            servletRequest.getRemoteAddr()
+        );
+        return ResponseEntity.ok(ApiResponse.ok("VNPay payment retry URL created", response));
+    }
+
     @GetMapping("/ipn")
     public ResponseEntity<VnPayIpnResponse> handleIpn(@RequestParam Map<String, String> params) {
         try {

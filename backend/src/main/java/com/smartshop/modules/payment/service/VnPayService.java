@@ -90,6 +90,54 @@ public class VnPayService {
         VnPayCreatePaymentRequest request,
         String clientIp
     ) {
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        Long orderId = request.getOrderId();
+        Order order = validateAndLockOrderForInitiation(customerId, orderId, now);
+
+        if (transactionRepository.existsByOrderIdAndStatus(orderId, PaymentTransactionStatus.PENDING)) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "PAYMENT_TRANSACTION_PENDING",
+                "An active VNPay payment transaction is already pending for this order"
+            );
+        }
+
+        List<EligibleAllocation> allocations = buildEligibleAllocations(orderId);
+        return createAndSignTransaction(orderId, order.getOrderCode(), customerId, allocations, clientIp, now);
+    }
+
+    @Transactional
+    public VnPayCreatePaymentResponse retryPayment(
+        Long customerId,
+        VnPayCreatePaymentRequest request,
+        String clientIp
+    ) {
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        Long orderId = request.getOrderId();
+        Order order = validateAndLockOrderForInitiation(customerId, orderId, now);
+        String orderCode = order.getOrderCode();
+
+        // Lock and safely close any existing PENDING transactions before recalculating allocations
+        List<PaymentTransaction> pendingTxs = transactionRepository.findLockedPendingByOrderId(orderId);
+        for (PaymentTransaction oldTx : pendingTxs) {
+            PaymentTransactionStatus targetStatus = oldTx.getExpiresAt().isAfter(now)
+                ? PaymentTransactionStatus.CANCELLED
+                : PaymentTransactionStatus.EXPIRED;
+            int closed = transactionRepository.closePendingTransaction(oldTx.getId(), targetStatus, now);
+            if (closed != 1) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "PAYMENT_TRANSACTION_STATE_CHANGED",
+                    "Existing payment transaction state changed concurrently; please refresh and retry"
+                );
+            }
+        }
+
+        List<EligibleAllocation> allocations = buildEligibleAllocations(orderId);
+        return createAndSignTransaction(orderId, orderCode, customerId, allocations, clientIp, now);
+    }
+
+    private Order validateAndLockOrderForInitiation(Long customerId, Long orderId, LocalDateTime now) {
         if (!vnPayProperties.isConfigured()) {
             throw new BusinessException(
                 HttpStatus.SERVICE_UNAVAILABLE,
@@ -98,8 +146,7 @@ public class VnPayService {
             );
         }
 
-        Long orderId = request.getOrderId();
-        // Lock Order first (standard lock order: Order -> PaymentTransaction)
+        // Lock Order first (standard lock order: Order -> PaymentTransaction -> SellerOrder/Payment)
         orderRepository.lockByIdForUpdate(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Order not found"));
 
@@ -122,7 +169,6 @@ public class VnPayService {
             );
         }
 
-        LocalDateTime now = LocalDateTime.now(APP_ZONE);
         LocalDateTime orderDeadline = order.getCreatedAt().plusMinutes(vnPayProperties.getOrderExpireMinutes());
         if (now.isAfter(orderDeadline)) {
             throw new BusinessException(
@@ -143,18 +189,14 @@ public class VnPayService {
             throw new BusinessException(
                 HttpStatus.CONFLICT,
                 "PAYMENT_ALREADY_CONFIRMED",
-                "Order payment has already been confirmed"
+                "Order payment has already been confirmed or requires reconciliation"
             );
         }
 
-        if (transactionRepository.existsByOrderIdAndStatus(orderId, PaymentTransactionStatus.PENDING)) {
-            throw new BusinessException(
-                HttpStatus.CONFLICT,
-                "PAYMENT_TRANSACTION_PENDING",
-                "An active VNPay payment transaction is already pending for this order"
-            );
-        }
+        return order;
+    }
 
+    private List<EligibleAllocation> buildEligibleAllocations(Long orderId) {
         List<SellerOrder> sellerOrders = sellerOrderRepository.findByOrderId(orderId);
         if (sellerOrders.isEmpty()) {
             throw new BusinessException(
@@ -222,15 +264,32 @@ public class VnPayService {
             );
         }
 
-        totalPayable = totalPayable.setScale(2, RoundingMode.HALF_UP);
+        return allocations;
+    }
+
+    private VnPayCreatePaymentResponse createAndSignTransaction(
+        Long orderId,
+        String orderCode,
+        Long customerId,
+        List<EligibleAllocation> allocations,
+        String clientIp,
+        LocalDateTime now
+    ) {
+        String validClientIp = validateClientIp(clientIp);
+
+        BigDecimal totalPayable = allocations.stream()
+            .map(EligibleAllocation::amount)
+            .reduce(BigDecimal.ZERO, BigDecimal::add)
+            .setScale(2, RoundingMode.HALF_UP);
         long vnpAmount = vnPaySigner.toVnpAmount(totalPayable);
 
         LocalDateTime expiresAt = now.plusMinutes(vnPayProperties.getTransactionExpireMinutes());
         String txnRef = generateUniqueTxnRef(orderId, now);
+        Order orderRef = orderRepository.getReferenceById(orderId);
         User customerRef = userRepository.getReferenceById(customerId);
 
         PaymentTransaction tx = transactionRepository.saveAndFlush(PaymentTransaction.builder()
-            .order(order)
+            .order(orderRef)
             .user(customerRef)
             .txnRef(txnRef)
             .provider(PaymentProvider.VNPAY)
@@ -241,10 +300,12 @@ public class VnPayService {
             .build());
 
         for (EligibleAllocation alloc : allocations) {
+            SellerOrder soRef = sellerOrderRepository.getReferenceById(alloc.sellerOrder().getId());
+            Payment paymentRef = paymentRepository.getReferenceById(alloc.payment().getId());
             transactionItemRepository.saveAndFlush(PaymentTransactionItem.builder()
                 .transaction(tx)
-                .sellerOrder(alloc.sellerOrder())
-                .payment(alloc.payment())
+                .sellerOrder(soRef)
+                .payment(paymentRef)
                 .allocatedAmount(alloc.amount())
                 .build());
         }
@@ -256,11 +317,11 @@ public class VnPayService {
         vnpParams.put("vnp_Amount", String.valueOf(vnpAmount));
         vnpParams.put("vnp_CurrCode", vnPayProperties.getCurrCode());
         vnpParams.put("vnp_TxnRef", txnRef);
-        vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + order.getOrderCode());
+        vnpParams.put("vnp_OrderInfo", "Thanh toan don hang " + orderCode);
         vnpParams.put("vnp_OrderType", vnPayProperties.getOrderType());
         vnpParams.put("vnp_Locale", vnPayProperties.getLocale());
         vnpParams.put("vnp_ReturnUrl", vnPayProperties.getReturnUrl());
-        vnpParams.put("vnp_IpAddr", validateClientIp(clientIp));
+        vnpParams.put("vnp_IpAddr", validClientIp);
         vnpParams.put("vnp_CreateDate", VNP_DATE_FORMAT.format(now));
         vnpParams.put("vnp_ExpireDate", VNP_DATE_FORMAT.format(expiresAt));
 

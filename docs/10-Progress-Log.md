@@ -1062,3 +1062,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 133, Failures: 0, Errors: 0, Skipped: 1** (`VnPayIpnAndReturnIntegrationTest`: 7/7 PASS; `VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa triển khai Retry payment, Admin Reconciliation API/UI, Scheduled Job hết hạn, Frontend thanh toán và VNPay Sandbox thật qua ngrok/tunnel. Không thêm Flyway migration mới (tận dụng schema V5).
+
+### Task 16.2.2b – VNPay Payment Retry (Backend)
+
+- **Mục tiêu**: Triển khai `POST /api/v1/payments/vnpay/retry` cho phép Customer thanh toán lại đơn hàng VNPay với `txnRef` mới, đóng giao dịch `PENDING` cũ an toàn và tính lại allocation theo các `SellerOrder` còn hiệu lực.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/payment/repository/PaymentTransactionRepository.java`: Bổ sung `findLockedPendingByOrderId` (`SELECT ... FOR UPDATE` native) và `closePendingTransaction` (conditional update `WHERE id = :id AND status = 'PENDING'`).
+  - `backend/src/main/java/com/smartshop/modules/payment/service/VnPayService.java`: Tách helper dùng chung `validateAndLockOrderForInitiation`, `buildEligibleAllocations`, `createAndSignTransaction` cho `/create` và `/retry`; triển khai `retryPayment()` tuân thủ thứ tự khóa `Order → PaymentTransaction`, đóng `PENDING` cũ sang `CANCELLED`/`EXPIRED`, tạo `PaymentTransaction` + `PaymentTransactionItem` mới, không sửa snapshot cũ.
+  - `backend/src/main/java/com/smartshop/modules/payment/controller/VnPayController.java` & `SecurityConfig.java`: Mở endpoint `POST /api/v1/payments/vnpay/retry` (`ROLE_CUSTOMER`).
+  - `backend/src/test/java/com/smartshop/modules/payment/VnPayRetryIntegrationTest.java`: 5 integration tests bao phủ toàn bộ 15 tình huống Retry (sau `FAILED`/`EXPIRED`/`CANCELLED`/`RECONCILED` không `SETTLED_MANUALLY`, đóng `PENDING` còn hạn/hết hạn, loại `SellerOrder` `CANCELLED` khỏi allocation mới, từ chối khi `Order` hủy/quá hạn/`SUCCEEDED`/`RECONCILIATION_REQUIRED`/`SETTLED_MANUALLY`/`Payment` không hợp lệ, 2 Retry đồng thời chỉ còn 1 `PENDING`, và IPN trễ của giao dịch bị đóng đi vào `RECONCILIATION_REQUIRED`).
+  - `docs/07-API-Documentation.md`: Cập nhật contract `POST /api/v1/payments/vnpay/retry`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 139, Failures: 0, Errors: 0, Skipped: 1** (`VnPayRetryIntegrationTest`: 5/5 PASS; `VnPayIpnAndReturnIntegrationTest`: 8/8 PASS; `VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa triển khai Scheduled Job hết hạn, Admin Reconciliation API/UI, Frontend VNPay, Refund API và kết nối VNPay Sandbox thực. Không thêm Flyway migration mới.

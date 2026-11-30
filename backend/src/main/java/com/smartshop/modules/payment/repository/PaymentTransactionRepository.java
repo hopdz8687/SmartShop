@@ -27,6 +27,26 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     @Query(value = "SELECT * FROM payment_transactions WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<PaymentTransaction> findLockedById(@Param("id") Long id);
 
+    @Query(
+        value = "SELECT * FROM payment_transactions WHERE order_id = :orderId AND status = 'PENDING' FOR UPDATE",
+        nativeQuery = true
+    )
+    List<PaymentTransaction> findLockedPendingByOrderId(@Param("orderId") Long orderId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE PaymentTransaction pt
+        SET pt.status = :targetStatus,
+            pt.updatedAt = :now
+        WHERE pt.id = :id
+          AND pt.status = 'PENDING'
+        """)
+    int closePendingTransaction(
+        @Param("id") Long id,
+        @Param("targetStatus") PaymentTransactionStatus targetStatus,
+        @Param("now") LocalDateTime now
+    );
+
     boolean existsByOrderIdAndStatus(Long orderId, PaymentTransactionStatus status);
 
     boolean existsByOrderIdAndStatusIn(Long orderId, Collection<PaymentTransactionStatus> statuses);

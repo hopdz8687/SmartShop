@@ -77,6 +77,7 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 | DELETE | `/cart/items/{id}` | Xóa một Cart Item |
 | POST | `/orders` | Checkout các `cartItemIds` đã chọn (`paymentMethod`: `COD` mặc định hoặc `VNPAY`) |
 | POST | `/payments/vnpay/create` | Customer khởi tạo giao dịch VNPay (`PaymentTransaction` + `paymentUrl` ký `HMAC-SHA512`) cho `Order` `VNPAY` |
+| POST | `/payments/vnpay/retry` | Customer thanh toán lại VNPay (`txnRef` mới, đóng `PENDING` cũ nếu có, tính lại allocation theo `SellerOrder` chưa hủy) |
 | GET | `/payments/vnpay/ipn` | Public webhook VNPay server-to-server: xác minh `vnp_SecureHash`, `vnp_TmnCode`, `vnp_CurrCode`, `vnp_TxnRef`, `vnp_Amount` và allocation; trả `{ "RspCode", "Message" }` |
 | GET | `/payments/vnpay/return-verify` | Customer xác minh chữ ký Return URL và **chỉ đọc** trạng thái giao dịch từ DB (không cập nhật `PAID`) |
 | GET | `/orders/my` | Lịch sử Order của Customer (mỗi `SellerOrder` kèm `shipment` tóm tắt nếu có) |
@@ -103,6 +104,10 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 - `GET /api/v1/payments/vnpay/return-verify` (`ROLE_CUSTOMER`):
   - Xác minh `vnp_SecureHash`, `vnp_TmnCode`, `vnp_CurrCode` (nếu có), `vnp_TxnRef`, `vnp_Amount` và quyền sở hữu (`transaction.user_id == currentUserId`).
   - **Chỉ đọc** (`@Transactional(readOnly = true)`): trả trạng thái hiện tại trong DB (`transactionStatus`, `orderStatus`, `paymentConfirmed`, `pendingConfirmation`, `gatewayResponseCode`, `paidAt`, `expiresAt`), tuyệt đối không dựa vào `vnp_ResponseCode` từ trình duyệt để chuyển `Payment` sang `PAID`.
+- `POST /api/v1/payments/vnpay/retry` (`ROLE_CUSTOMER`, body `{ "orderId": ... }`, trả `VnPayCreatePaymentResponse`):
+  - Khóa `Order` (`SELECT ... FOR UPDATE`), kiểm tra quyền sở hữu, `Order != CANCELLED`, chưa quá `order_payment_deadline`, và không có giao dịch `SUCCEEDED`, `RECONCILIATION_REQUIRED` hoặc `RECONCILED/SETTLED_MANUALLY`.
+  - Nếu tồn tại giao dịch `PENDING` cũ: khóa và đóng có điều kiện sang `CANCELLED` (nếu `expiresAt > now`) hoặc `EXPIRED` (nếu `expiresAt <= now`).
+  - Tính lại allocation từ các `SellerOrder` chưa `CANCELLED` có `Payment` `VNPAY` + `PENDING`, tạo `PaymentTransaction` + `PaymentTransactionItem` mới với `txnRef` mới mà không sửa snapshot cũ.
 
 ## 7.7. Shipment và COD
 
