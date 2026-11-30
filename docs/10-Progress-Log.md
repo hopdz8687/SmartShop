@@ -1130,3 +1130,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.83s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa kiểm tra trực tiếp trên Chrome do Chrome remote debugging (`DevToolsActivePort`) chưa được bật tại thời điểm chạy; chưa cài thêm thư viện ngoài.
+
+### Task FE 2 – Customer VNPay Payment UI (Frontend)
+
+- **Mục tiêu**: Triển khai giao diện thanh toán VNPay cho Customer: chọn `COD`/`VNPAY` khi Checkout, khởi tạo giao dịch & chuyển hướng sang cổng VNPay, trang Return Verify chỉ đọc kết quả từ Backend (`/payment/vnpay-return`), thanh toán lại (Retry) và cập nhật trang Đơn mua / Chi tiết đơn hàng.
+- **Thay đổi**:
+  - `frontend/src/features/payment/api/vnpayApi.js`, `hooks/useVnPay.js`, `utils/vnpayFormatters.js`: Tích hợp `POST /payments/vnpay/create`, `POST /payments/vnpay/retry`, `GET /payments/vnpay/return-verify` (hỗ trợ short polling khi `pendingConfirmation` tối đa 5 lần) và mapping mã lỗi VNPay.
+  - `frontend/src/features/payment/pages/VnPayReturnPage.jsx` & `routes/AppRouter.jsx`: Trang `/payment/vnpay-return` (`ROLE_CUSTOMER`) gửi toàn bộ query `vnp_*` lên Backend xác minh, hiển thị trạng thái `SUCCEEDED`, `PENDING`, `FAILED`/`EXPIRED`/`CANCELLED` (kèm nút Retry), `RECONCILIATION_REQUIRED`, `RECONCILED`; tuyệt đối không tự đánh dấu `PAID` từ query URL trình duyệt.
+  - `frontend/src/features/order/pages/CheckoutPage.jsx`: Bổ sung chọn phương thức thanh toán `COD` / `VNPAY`, giữ nguyên luồng COD, gọi `createPayment` và chuyển hướng `paymentUrl` khi chọn `VNPAY` (nếu tạo URL lỗi vẫn hiển thị `placedOrder` kèm nút khởi tạo lại để không mất đơn).
+  - `frontend/src/features/order/components/OrderStatusBadge.jsx`, `OrdersPage.jsx`, `OrderDetailPage.jsx`: Hiển thị đúng `COD • ...` / `VNPAY • ...` theo `paymentMethod`, bổ sung card thao tác `Thanh toán VNPay` (`/create`) và `Thanh toán lại (Retry)` (`/retry`) trên `OrderDetailPage` khi đơn có `Payment` `VNPAY` + `PENDING`.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác (0 warnings trong code mới/sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.85s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt trực tiếp (Chrome remote debugging chưa bật) và chưa test chuyển hướng thanh toán thật với VNPay Sandbox qua Internet. Không sửa Backend hay API contract.

@@ -30,6 +30,7 @@ import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import {
   OrderStatusBadge,
+  PaymentStatusBadge,
   ShipmentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
 import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
@@ -89,7 +90,7 @@ export function OrdersPage() {
                 Đơn mua của tôi
               </h1>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Theo dõi lịch sử đặt hàng, tiến trình vận chuyển theo từng cửa hàng và thanh toán COD.
+                Theo dõi lịch sử đặt hàng, tiến trình vận chuyển theo từng cửa hàng và thanh toán COD / VNPay.
               </p>
             </div>
           </div>
@@ -231,6 +232,12 @@ export function OrdersPage() {
                                   ({so.sellerOrderCode})
                                 </span>
                                 <OrderStatusBadge status={so.status} />
+                                {so.payment && (
+                                  <PaymentStatusBadge
+                                    status={so.payment.paymentStatus}
+                                    method={so.payment.paymentMethod}
+                                  />
+                                )}
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2 text-xs">

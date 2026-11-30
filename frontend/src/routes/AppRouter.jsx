@@ -32,6 +32,7 @@ import { AdminReturnsPage } from '@/features/returns/pages/AdminReturnsPage'
 import { AdminReturnDetailPage } from '@/features/returns/pages/AdminReturnDetailPage'
 import { AdminReconciliationPage } from '@/features/payment/pages/AdminReconciliationPage'
 import { AdminReconciliationDetailPage } from '@/features/payment/pages/AdminReconciliationDetailPage'
+import { VnPayReturnPage } from '@/features/payment/pages/VnPayReturnPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
@@ -61,6 +62,7 @@ export function AppRouter() {
           <Route path="/ai-assistant" element={<AiAssistantPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/:id" element={<OrderDetailPage />} />
+          <Route path="/payment/vnpay-return" element={<VnPayReturnPage />} />
           <Route path="/returns" element={<CustomerReturnsPage />} />
           <Route path="/returns/:id" element={<CustomerReturnDetailPage />} />
           <Route path="/addresses" element={<AddressesPage />} />

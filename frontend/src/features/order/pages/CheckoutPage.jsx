@@ -10,6 +10,7 @@ import {
   Banknote,
   CheckCircle2,
   ChevronRight,
+  CreditCard,
   Loader2,
   MapPin,
   Package,
@@ -43,6 +44,10 @@ import {
 import { CART_QUERY_KEY, useCartQuery } from '@/features/cart/hooks/useCart'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
+import {
+  useCreateVnPayPaymentMutation,
+} from '@/features/payment/hooks/useVnPay'
+import { mapVnPayErrorMessage } from '@/features/payment/utils/vnpayFormatters'
 import { checkoutSchema } from '@/features/order/schemas/checkoutSchema'
 import { VoucherPickerDialog } from '@/features/voucher/components/VoucherPickerDialog'
 import { mapVoucherErrorMessage } from '@/features/voucher/utils/voucherFormatters'
@@ -82,7 +87,10 @@ export function CheckoutPage() {
   const [platformVoucherCode, setPlatformVoucherCode] = useState(null)
   const [storeVoucherMap, setStoreVoucherMap] = useState({})
   const [voucherDialog, setVoucherDialog] = useState(null)
+  const [paymentMethod, setPaymentMethod] = useState('COD')
+  const [vnpayInitError, setVnpayInitError] = useState(null)
   const hasInitializedAddressRef = useRef(false)
+  const createVnPayMutation = useCreateVnPayPaymentMutation()
 
   const selectedIds = useMemo(() => {
     const fromState = location.state?.selectedCartItemIds
@@ -314,14 +322,38 @@ export function CheckoutPage() {
         customerNote: values.customerNote?.trim() || undefined,
         platformVoucherCode: platformVoucherCode || undefined,
         storeVouchers: storeVouchersPayload.length > 0 ? storeVouchersPayload : undefined,
+        paymentMethod,
       }),
-    onMutate: () => setApiError(null),
+    onMutate: () => {
+      setApiError(null)
+      setVnpayInitError(null)
+    },
     onSuccess: (res) => {
       sessionStorage.removeItem(CHECKOUT_SELECTION_KEY)
-      setPlacedOrder(res.data)
+      const createdOrder = res.data
       queryClient.invalidateQueries({ queryKey: CART_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
       queryClient.invalidateQueries({ queryKey: ['vouchers', 'public'] })
+
+      if (paymentMethod === 'VNPAY' && createdOrder?.id) {
+        createVnPayMutation.mutate(createdOrder.id, {
+          onSuccess: (vnpayRes) => {
+            if (vnpayRes?.paymentUrl) {
+              window.location.assign(vnpayRes.paymentUrl)
+              return
+            }
+            setVnpayInitError('Không nhận được liên kết thanh toán VNPay từ máy chủ.')
+            setPlacedOrder(createdOrder)
+          },
+          onError: (err) => {
+            setVnpayInitError(mapVnPayErrorMessage(err))
+            setPlacedOrder(createdOrder)
+          },
+        })
+        return
+      }
+
+      setPlacedOrder(createdOrder)
     },
     onError: (err) => {
       setApiError(
@@ -369,6 +401,31 @@ export function CheckoutPage() {
                 </p>
               </div>
               <div className="mt-2 flex flex-wrap justify-center gap-3">
+                {vnpayInitError && (
+                  <Button
+                    type="button"
+                    disabled={createVnPayMutation.isPending}
+                    onClick={() => {
+                      setVnpayInitError(null)
+                      createVnPayMutation.mutate(placedOrder.id, {
+                        onSuccess: (vnpayRes) => {
+                          if (vnpayRes?.paymentUrl) {
+                            window.location.assign(vnpayRes.paymentUrl)
+                          }
+                        },
+                        onError: (err) => setVnpayInitError(mapVnPayErrorMessage(err)),
+                      })
+                    }}
+                    className="cursor-pointer"
+                  >
+                    {createVnPayMutation.isPending ? (
+                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CreditCard className="mr-2 size-4" aria-hidden="true" />
+                    )}
+                    Thanh toán VNPay ngay
+                  </Button>
+                )}
                 <Button asChild>
                   <Link to={`/orders/${placedOrder.id}`}>
                     Xem chi tiết đơn hàng
@@ -384,6 +441,14 @@ export function CheckoutPage() {
                   </Link>
                 </Button>
               </div>
+              {vnpayInitError && (
+                <div className="mt-3 w-full max-w-xl rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs text-amber-900">
+                  <p className="font-semibold">
+                    Đơn hàng đã được tạo nhưng chưa chuyển hướng sang VNPay:
+                  </p>
+                  <p className="mt-0.5">{vnpayInitError}</p>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -1286,9 +1351,71 @@ export function CheckoutPage() {
                     </div>
                   </div>
 
+                  {/* Payment Method Selection */}
+                  <div className="space-y-2 border-t border-border/60 pt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Phương thức thanh toán
+                    </p>
+                    <div className="space-y-2" role="radiogroup" aria-label="Phương thức thanh toán">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={paymentMethod === 'COD'}
+                        onClick={() => setPaymentMethod('COD')}
+                        className={`flex w-full cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          paymentMethod === 'COD'
+                            ? 'border-primary bg-secondary/50 ring-1 ring-primary'
+                            : 'border-border bg-background hover:bg-muted/50'
+                        }`}
+                      >
+                        <Banknote
+                          className={`mt-0.5 size-4 shrink-0 ${
+                            paymentMethod === 'COD' ? 'text-primary' : 'text-muted-foreground'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            Thanh toán khi nhận hàng (COD)
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Trả tiền mặt trực tiếp khi đơn vị vận chuyển giao hàng.
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={paymentMethod === 'VNPAY'}
+                        onClick={() => setPaymentMethod('VNPAY')}
+                        className={`flex w-full cursor-pointer items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          paymentMethod === 'VNPAY'
+                            ? 'border-primary bg-secondary/50 ring-1 ring-primary'
+                            : 'border-border bg-background hover:bg-muted/50'
+                        }`}
+                      >
+                        <CreditCard
+                          className={`mt-0.5 size-4 shrink-0 ${
+                            paymentMethod === 'VNPAY' ? 'text-primary' : 'text-muted-foreground'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            Thanh toán trực tuyến VNPay
+                          </p>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Chuyển hướng sang cổng VNPay (QR / ATM / Thẻ). Thanh toán trong 30 phút.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="flex items-baseline justify-between border-t border-border/60 pt-4">
                     <span className="text-sm font-semibold text-foreground">
-                      Tổng thanh toán (COD)
+                      Tổng thanh toán ({paymentMethod === 'VNPAY' ? 'VNPay' : 'COD'})
                     </span>
                     {previewQuery.isLoading ? (
                       <Skeleton className="h-7 w-28" />
@@ -1306,19 +1433,32 @@ export function CheckoutPage() {
                   <motion.div whileTap={{ scale: 0.98 }}>
                     <Button
                       type="submit"
-                      disabled={checkoutMutation.isPending || !isPreviewReady}
+                      disabled={
+                        checkoutMutation.isPending ||
+                        createVnPayMutation.isPending ||
+                        !isPreviewReady
+                      }
                       className="h-11 w-full cursor-pointer text-sm font-semibold shadow-xs"
                     >
-                      {checkoutMutation.isPending || isAddressSyncing || previewQuery.isFetching ? (
+                      {checkoutMutation.isPending ||
+                      createVnPayMutation.isPending ||
+                      isAddressSyncing ||
+                      previewQuery.isFetching ? (
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : paymentMethod === 'VNPAY' ? (
+                        <CreditCard className="size-4" aria-hidden="true" />
                       ) : (
                         <CheckCircle2 className="size-4" aria-hidden="true" />
                       )}
                       {checkoutMutation.isPending
-                        ? 'Đang xử lý đặt hàng...'
-                        : isAddressSyncing || previewQuery.isFetching
-                          ? 'Đang cập nhật tạm tính...'
-                          : 'Đặt hàng ngay (COD)'}
+                        ? 'Đang tạo đơn hàng...'
+                        : createVnPayMutation.isPending
+                          ? 'Đang chuyển hướng sang VNPay...'
+                          : isAddressSyncing || previewQuery.isFetching
+                            ? 'Đang cập nhật tạm tính...'
+                            : paymentMethod === 'VNPAY'
+                              ? 'Đặt hàng & Thanh toán VNPay'
+                              : 'Đặt hàng ngay (COD)'}
                     </Button>
                   </motion.div>
 

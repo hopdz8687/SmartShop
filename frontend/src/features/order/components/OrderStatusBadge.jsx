@@ -67,17 +67,18 @@ export function OrderStatusBadge({ status }) {
   )
 }
 
-export function PaymentStatusBadge({ status }) {
+export function PaymentStatusBadge({ status, method = 'COD' }) {
   const meta = PAYMENT_STATUS_MAP[status] || {
     label: status || 'Không rõ',
     className: 'border-border bg-secondary text-secondary-foreground',
   }
+  const methodLabel = method || 'COD'
 
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.className}`}
     >
-      COD • {meta.label}
+      {methodLabel} • {meta.label}
     </span>
   )
 }

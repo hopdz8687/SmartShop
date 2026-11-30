@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
+  CreditCard,
+  Loader2,
   Package,
   RotateCcw,
   Store,
@@ -36,6 +38,11 @@ import {
 import { RecipientInfoCard } from '@/features/order/components/RecipientInfoCard'
 import { CreateReturnDialog } from '@/features/returns/components/CreateReturnDialog'
 import { useCreateReturnMutation } from '@/features/returns/hooks/useReturns'
+import {
+  useCreateVnPayPaymentMutation,
+  useRetryVnPayPaymentMutation,
+} from '@/features/payment/hooks/useVnPay'
+import { mapVnPayErrorMessage } from '@/features/payment/utils/vnpayFormatters'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrderDetailPage() {
@@ -45,7 +52,10 @@ export function OrderDetailPage() {
   const [cancelError, setCancelError] = useState(null)
   const [returnTarget, setReturnTarget] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const [vnpayError, setVnpayError] = useState(null)
   const createReturnMutation = useCreateReturnMutation()
+  const createVnPayMutation = useCreateVnPayPaymentMutation()
+  const retryVnPayMutation = useRetryVnPayPaymentMutation()
 
   const orderQuery = useQuery({
     queryKey: ['orders', 'detail', id],
@@ -162,6 +172,94 @@ export function OrderDetailPage() {
               </CardHeader>
             </Card>
 
+            {order.orderStatus !== 'CANCELLED' &&
+              (order.sellerOrders || []).some(
+                (so) =>
+                  so.status !== 'CANCELLED' &&
+                  so.payment?.paymentMethod === 'VNPAY' &&
+                  so.payment?.paymentStatus === 'PENDING',
+              ) && (
+                <Card className="border-blue-200 bg-blue-50/40 shadow-sm">
+                  <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                        <CreditCard className="size-4 text-primary" aria-hidden="true" />
+                        Đơn hàng chờ thanh toán qua VNPay
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Nếu bạn chưa hoàn tất giao dịch hoặc giao dịch trước đã hết hạn/thất bại,
+                        bạn có thể khởi tạo hoặc thanh toán lại trong thời hạn đơn hàng (30 phút).
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={createVnPayMutation.isPending || retryVnPayMutation.isPending}
+                        onClick={() => {
+                          setVnpayError(null)
+                          createVnPayMutation.mutate(order.id, {
+                            onSuccess: (res) => {
+                              if (res?.paymentUrl) {
+                                window.location.assign(res.paymentUrl)
+                              } else {
+                                setVnpayError('Không nhận được liên kết thanh toán VNPay.')
+                              }
+                            },
+                            onError: (err) => setVnpayError(mapVnPayErrorMessage(err)),
+                          })
+                        }}
+                        className="cursor-pointer"
+                      >
+                        {createVnPayMutation.isPending ? (
+                          <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <CreditCard className="mr-1.5 size-4" aria-hidden="true" />
+                        )}
+                        Thanh toán VNPay
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={createVnPayMutation.isPending || retryVnPayMutation.isPending}
+                        onClick={() => {
+                          setVnpayError(null)
+                          retryVnPayMutation.mutate(order.id, {
+                            onSuccess: (res) => {
+                              if (res?.paymentUrl) {
+                                window.location.assign(res.paymentUrl)
+                              } else {
+                                setVnpayError('Không nhận được liên kết thanh toán VNPay mới.')
+                              }
+                            },
+                            onError: (err) => setVnpayError(mapVnPayErrorMessage(err)),
+                          })
+                        }}
+                        className="cursor-pointer bg-background"
+                      >
+                        {retryVnPayMutation.isPending ? (
+                          <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RotateCcw className="mr-1.5 size-4" aria-hidden="true" />
+                        )}
+                        Thanh toán lại (Retry)
+                      </Button>
+                    </div>
+                  </CardContent>
+                  {vnpayError && (
+                    <div className="border-t border-blue-200/70 px-5 py-3">
+                      <Alert variant="destructive">
+                        <AlertCircle className="size-4" aria-hidden="true" />
+                        <AlertTitle>Không thể thực hiện thanh toán VNPay</AlertTitle>
+                        <AlertDescription>{vnpayError}</AlertDescription>
+                      </Alert>
+                    </div>
+                  )}
+                </Card>
+              )}
+
             {/* Recipient & Address Snapshot */}
             <RecipientInfoCard
               title="Thông tin người nhận & Địa chỉ giao hàng"
@@ -198,7 +296,10 @@ export function OrderDetailPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <OrderStatusBadge status={so.status} />
                       {so.payment && (
-                        <PaymentStatusBadge status={so.payment.paymentStatus} />
+                        <PaymentStatusBadge
+                          status={so.payment.paymentStatus}
+                          method={so.payment.paymentMethod}
+                        />
                       )}
                       {so.status === 'PENDING' && (
                         <Button
