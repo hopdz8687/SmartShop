@@ -3,6 +3,8 @@ package com.smartshop.modules.payment.repository;
 import com.smartshop.modules.payment.entity.PaymentTransaction;
 import com.smartshop.modules.payment.entity.PaymentTransactionStatus;
 import com.smartshop.modules.payment.entity.ReconciliationOutcome;
+import com.smartshop.modules.user.entity.User;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -70,6 +72,71 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     List<Long> findDistinctOrderIdsWithExpiredPendingTransactions(
         @Param("now") LocalDateTime now,
         Pageable pageable
+    );
+
+    @Query("SELECT pt.order.id FROM PaymentTransaction pt WHERE pt.id = :id")
+    Optional<Long> findOrderIdById(@Param("id") Long id);
+
+    @Query("""
+        SELECT pt FROM PaymentTransaction pt
+        JOIN FETCH pt.order o
+        JOIN FETCH pt.user u
+        LEFT JOIN FETCH pt.reconciledByUser rbu
+        WHERE pt.id = :id
+        """)
+    Optional<PaymentTransaction> findDetailedById(@Param("id") Long id);
+
+    @Query(
+        value = """
+            SELECT pt FROM PaymentTransaction pt
+            JOIN FETCH pt.order o
+            JOIN FETCH pt.user u
+            WHERE (:status IS NULL OR pt.status = :status)
+              AND (:orderId IS NULL OR o.id = :orderId)
+              AND (:keyword IS NULL
+                   OR LOWER(pt.txnRef) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(o.orderCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
+            """,
+        countQuery = """
+            SELECT COUNT(pt) FROM PaymentTransaction pt
+            JOIN pt.order o
+            WHERE (:status IS NULL OR pt.status = :status)
+              AND (:orderId IS NULL OR o.id = :orderId)
+              AND (:keyword IS NULL
+                   OR LOWER(pt.txnRef) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR LOWER(o.orderCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
+            """
+    )
+    Page<PaymentTransaction> findForAdminReconciliation(
+        @Param("status") PaymentTransactionStatus status,
+        @Param("orderId") Long orderId,
+        @Param("keyword") String keyword,
+        Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE PaymentTransaction pt
+        SET pt.status = 'RECONCILED',
+            pt.reconciliationOutcome = :outcome,
+            pt.reconciledRefundAmount = :refundAmount,
+            pt.reconciliationReference = :reference,
+            pt.reconciliationNote = :note,
+            pt.reconciledAt = :reconciledAt,
+            pt.reconciledByUser = :reconciledByUser,
+            pt.updatedAt = :now
+        WHERE pt.id = :id
+          AND pt.status = 'RECONCILIATION_REQUIRED'
+        """)
+    int reconcileIfReconciliationRequired(
+        @Param("id") Long id,
+        @Param("outcome") ReconciliationOutcome outcome,
+        @Param("refundAmount") java.math.BigDecimal refundAmount,
+        @Param("reference") String reference,
+        @Param("note") String note,
+        @Param("reconciledAt") LocalDateTime reconciledAt,
+        @Param("reconciledByUser") User reconciledByUser,
+        @Param("now") LocalDateTime now
     );
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)

@@ -119,6 +119,9 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 | PUT | `/admin/shipments/{id}/delivered` | Admin/operator xác nhận giao thành công trong MVP |
 | GET | `/admin/payments/pending` | Admin xem danh sách COD `PENDING` của đơn `DELIVERED` (phân trang, tìm theo `keyword`, mới nhất trước) |
 | PUT | `/admin/payments/{id}/mark-paid` | Admin xác nhận đã thu tiền COD (`PENDING → PAID`) |
+| GET | `/admin/payments/reconciliation` | Admin xem danh sách giao dịch VNPay cần đối soát (`status` mặc định `RECONCILIATION_REQUIRED`, lọc theo `status`, `orderId`, `keyword`, phân trang) |
+| GET | `/admin/payments/transactions/{id}` | Admin xem chi tiết `PaymentTransaction`, bằng chứng VNPay và danh sách `allocations` (`SellerOrder` + `Payment`) |
+| PUT | `/admin/payments/transactions/{id}/reconcile` | Admin đối soát giao dịch `RECONCILIATION_REQUIRED → RECONCILED` (`SETTLED_MANUALLY`, `REFUNDED_TO_CUSTOMER`, `DUPLICATE_OR_INVALID`) |
 | POST | `/seller-orders/{sellerOrderId}/returns` | Customer tạo yêu cầu đổi trả/hoàn tiền cho đơn `DELIVERED` (trong 15 ngày) |
 | GET | `/returns/my` | Customer xem danh sách yêu cầu đổi trả của mình |
 | GET | `/returns/{id}` | Customer xem chi tiết yêu cầu đổi trả của mình |

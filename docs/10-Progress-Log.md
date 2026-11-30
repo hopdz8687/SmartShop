@@ -1102,3 +1102,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 146, Failures: 0, Errors: 0, Skipped: 1** (`VnPayOrderExpirationJobIntegrationTest`: 5/5 PASS; toàn bộ test VNPay, Order, Voucher, Return đều PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa triển khai Admin Reconciliation API/UI, Frontend VNPay, Refund API hoặc kết nối VNPay Sandbox thực. Không thêm Flyway migration mới.
+
+### Task 16.2.3 – Admin Reconciliation MVP (Backend)
+
+- **Mục tiêu**: Triển khai 3 Backend API cho `ROLE_ADMIN` xem danh sách, xem chi tiết và đối soát các giao dịch VNPay `RECONCILIATION_REQUIRED` theo 3 outcome `SETTLED_MANUALLY`, `REFUNDED_TO_CUSTOMER`, `DUPLICATE_OR_INVALID`.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/payment/dto/{AdminReconcileTransactionRequest,AdminReconciliationSummaryResponse,AdminReconciliationAllocationResponse,AdminReconciliationDetailResponse}.java`: DTO request/response đối soát Admin (không trả Entity trực tiếp).
+  - `backend/src/main/java/com/smartshop/modules/payment/repository/{PaymentTransactionRepository,PaymentTransactionItemRepository}.java`: Bổ sung `findOrderIdById`, `findDetailedById`, `findForAdminReconciliation` (phân trang, lọc `status`/`orderId`/`keyword`), `reconcileIfReconciliationRequired` (conditional update `WHERE status = 'RECONCILIATION_REQUIRED'`), và `findDetailedByTransactionId` (JOIN FETCH `SellerOrder`, `Store`, `Payment`).
+  - `backend/src/main/java/com/smartshop/modules/payment/service/AdminPaymentReconciliationService.java` & `controller/AdminPaymentReconciliationController.java`: Triển khai `GET /api/v1/admin/payments/reconciliation`, `GET /api/v1/admin/payments/transactions/{id}`, `PUT /api/v1/admin/payments/transactions/{id}/reconcile`; khóa theo thứ tự `Order → PaymentTransaction → SellerOrder/Payment`, lấy Admin ID từ `SecurityContext`, xác minh toàn bộ allocation khi `SETTLED_MANUALLY` (`SellerOrder == PENDING`, `Payment == VNPAY + PENDING`, khớp số tiền) và giữ nguyên bằng chứng VNPay + `SellerOrder = PENDING`.
+  - `backend/src/test/java/com/smartshop/modules/payment/AdminPaymentReconciliationIntegrationTest.java`: 6 integration tests cho phân quyền (`ADMIN` vs `CUSTOMER`/`SELLER`/anonymous), danh sách/lọc/chi tiết, `SETTLED_MANUALLY`, từ chối & rollback khi `SellerOrder CANCELLED` / `Payment` không `PENDING` / lệch allocation, `REFUNDED_TO_CUSTOMER` & `DUPLICATE_OR_INVALID` không đánh dấu `PAID`, chặn đối soát lại, và 2 Admin xử lý đồng thời.
+  - `docs/07-API-Documentation.md`: Cập nhật 3 endpoint Admin Reconciliation.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 152, Failures: 0, Errors: 0, Skipped: 1** (`AdminPaymentReconciliationIntegrationTest`: 6/6 PASS; toàn bộ các test VNPay/Order/Return/Voucher khác đều PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa triển khai Frontend Admin Reconciliation, Refund API hoặc kết nối VNPay Sandbox thực. Không thêm Flyway migration mới (dùng schema V5).
