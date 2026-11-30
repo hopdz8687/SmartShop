@@ -360,7 +360,7 @@ export function AdminVouchersPage() {
                     </td>
                     <td className="px-4 py-3.5 text-slate-700">
                       <span className="font-semibold text-slate-900">{voucher.usedCount ?? 0}</span> /{' '}
-                      {voucher.usageLimit ?? 0}
+                      {voucher.usageLimit == null ? 'Không giới hạn' : voucher.usageLimit}
                     </td>
                     <td className="px-4 py-3.5 text-xs text-slate-600">
                       <div>Từ: {formatVoucherDate(voucher.startAt)}</div>
@@ -445,7 +445,8 @@ export function AdminVouchersPage() {
                     <div>
                       <span className="text-slate-400">Đã dùng: </span>
                       <span className="font-semibold text-slate-800">
-                        {voucher.usedCount ?? 0} / {voucher.usageLimit ?? 0}
+                        {voucher.usedCount ?? 0} /{' '}
+                        {voucher.usageLimit == null ? 'Không giới hạn' : voucher.usageLimit}
                       </span>
                     </div>
                     <div className="col-span-2">{formatVoucherMinOrder(voucher)}</div>

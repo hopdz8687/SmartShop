@@ -160,8 +160,12 @@ export function AdminVoucherDetailDialog({
                 <div className="rounded-lg border border-slate-100 p-3">
                   <dt className="text-xs font-medium text-slate-500">Lượt sử dụng</dt>
                   <dd className="mt-1 font-medium text-slate-900">
-                    {voucher.usedCount ?? 0} / {voucher.usageLimit ?? 0} lượt (còn{' '}
-                    {voucher.remainingUsage ?? Math.max(0, (voucher.usageLimit ?? 0) - (voucher.usedCount ?? 0))})
+                    {voucher.usageLimit == null
+                      ? `${voucher.usedCount ?? 0} / Không giới hạn (còn lại: Không giới hạn)`
+                      : `${voucher.usedCount ?? 0} / ${voucher.usageLimit} lượt (còn ${
+                          voucher.remainingUsage ??
+                          Math.max(0, voucher.usageLimit - (voucher.usedCount ?? 0))
+                        })`}
                   </dd>
                 </div>
                 <div className="rounded-lg border border-slate-100 p-3">

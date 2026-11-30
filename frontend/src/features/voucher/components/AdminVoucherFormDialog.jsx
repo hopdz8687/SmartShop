@@ -51,7 +51,7 @@ function buildInitialValues(voucher) {
       discountValue: '',
       maxDiscountAmount: '',
       minOrderAmount: 0,
-      usageLimit: 100,
+      usageLimit: null,
       usageLimitPerUser: 1,
       startAt,
       endAt,
@@ -68,7 +68,7 @@ function buildInitialValues(voucher) {
     discountValue: voucher.discountValue ?? '',
     maxDiscountAmount: voucher.maxDiscountAmount ?? '',
     minOrderAmount: voucher.minOrderAmount ?? 0,
-    usageLimit: voucher.usageLimit ?? 100,
+    usageLimit: voucher.usageLimit ?? null,
     usageLimitPerUser: voucher.usageLimitPerUser ?? 1,
     startAt: toDateTimeLocalInput(voucher.startAt),
     endAt: toDateTimeLocalInput(voucher.endAt),
@@ -197,7 +197,10 @@ export function AdminVoucherFormDialog({
           ? Number(values.maxDiscountAmount)
           : null,
       minOrderAmount: Number(values.minOrderAmount || 0),
-      usageLimit: Number(values.usageLimit),
+      usageLimit:
+        values.usageLimit === '' || values.usageLimit == null || Number.isNaN(Number(values.usageLimit))
+          ? null
+          : Number(values.usageLimit),
       usageLimitPerUser: Number(values.usageLimitPerUser || 1),
       startAt: toBackendDateTime(values.startAt),
       endAt: toBackendDateTime(values.endAt),
@@ -439,17 +442,26 @@ export function AdminVoucherFormDialog({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="admin-voucher-usage-limit">Tổng lượt dùng *</Label>
+                  <Label htmlFor="admin-voucher-usage-limit">Tổng lượt dùng</Label>
                   <Input
                     id="admin-voucher-usage-limit"
                     type="number"
-                    min={isEdit ? Math.max(1, currentUsedCount) : 1}
+                    min={isEdit && currentUsedCount > 0 ? currentUsedCount : 1}
                     disabled={isSubmitting}
-                    {...register('usageLimit', { valueAsNumber: true })}
+                    placeholder="Để trống nếu không giới hạn"
+                    {...register('usageLimit', {
+                      setValueAs: (val) => {
+                        if (val === '' || val === null || val === undefined) return null
+                        const num = Number(val)
+                        return Number.isNaN(num) ? null : num
+                      },
+                    })}
                   />
                   {isEdit ? (
                     <p className="text-xs text-slate-500">Đã sử dụng: {currentUsedCount} lượt</p>
-                  ) : null}
+                  ) : (
+                    <p className="text-xs text-slate-500">Để trống để không giới hạn lượt dùng.</p>
+                  )}
                   {errors.usageLimit ? (
                     <p className="text-xs text-rose-600">{errors.usageLimit.message}</p>
                   ) : null}
