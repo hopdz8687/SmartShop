@@ -377,14 +377,13 @@ public class ReturnService {
             ));
 
         LocalDateTime now = LocalDateTime.now(APP_ZONE);
-        LocalDateTime shippedAt = request.getReturnShippedAt() != null ? request.getReturnShippedAt() : now;
 
         int updated = returnRequestRepository.markReturnShippedIfApproved(
             returnId,
             store.getId(),
             provider.getId(),
             request.getReturnTrackingCode().trim(),
-            shippedAt,
+            now,
             trimToNull(request.getNote()),
             now
         );

@@ -33,6 +33,7 @@ Decision Log là nơi ghi các quyết định kỹ thuật/nghiệp vụ đã �
 | ADR-023 | Frontend utilities | Lucide React, React Router, Axios, TanStack Query, React Hook Form + Zod |
 | ADR-024 | AI coding workflow | Một Agent chính, Agent Mode truyền thống có human review; không mặc định Autopilot/Multi-Agent |
 | ADR-025 | UI/UX guidance | UI UX Pro Max Skill; browser tool ưu tiên built-in, Playwright/MCP tùy nhu cầu |
+| ADR-026 | Return & Refund (MVP) | Trả toàn bộ `SellerOrder` trong 15 ngày từ `deliveredAt`; khiếu nại 48 giờ; `APPROVED → RETURN_SHIPPED → RETURN_RECEIVED → REFUNDED`; COD phải `PAID` trước `REFUNDED`; chỉ Admin duyệt hoàn phí ship; restock có điều kiện |
 
 ## 12.2. Trạng thái Order và Payment
 
@@ -62,6 +63,14 @@ OrderService tính trạng thái từ các Seller Order chưa hủy:
 - FAILED: thu tiền/thanh toán thất bại.
 - REFUNDED: đã thu rồi hoàn lại.
 - Đã PAID thì không được đổi thẳng sang CANCELLED.
+
+### Return & Refund (ADR-026 – LOCKED trong Task 15.2)
+- **Phạm vi**: Một `ReturnRequest` áp dụng cho **toàn bộ `SellerOrder`** (không tạo `return_items` trong MVP).
+- **Điều kiện & thời hạn**: Chỉ tạo khi `SellerOrder = DELIVERED` và trong vòng **15 ngày** kể từ `Shipment.deliveredAt` (múi giờ `Asia/Ho_Chi_Minh`). Customer có **48 giờ** kể từ `rejectedAt` để gửi khiếu nại (`DISPUTED`).
+- **Quy trình trạng thái**: `REQUESTED → APPROVED / REJECTED`; `REJECTED → DISPUTED → APPROVED / REJECTED`; `APPROVED → RETURN_SHIPPED → RETURN_RECEIVED → REFUNDED`. Customer chỉ hủy (`CANCELLED`) khi `REQUESTED` hoặc `APPROVED` (bị chặn sau `RETURN_SHIPPED`).
+- **Vận đơn chiều về (`RETURN_SHIPPED`)**: Bắt buộc `returnProviderId` (`ACTIVE`) và `returnTrackingCode`; `returnShippedAt` do Backend tự ghi nhận theo giờ hệ thống (không nhận từ Client).
+- **Hoàn tiền & COD**: Mặc định hoàn `subtotal - discount_amount`; chỉ **Admin** được duyệt hoàn thêm `shipping_fee` đối với lỗi Shop/vận chuyển; không vượt `payment.amount`; không hoàn lượt Voucher; `Payment` bắt buộc ở trạng thái `PAID` trước khi chuyển sang `REFUNDED`.
+- **Tồn kho & quyền hạn**: Chỉ cộng lại tồn kho (`ProductVariant`) khi xác nhận `RETURN_RECEIVED` với `restock = true` (hàng hỏng `restock = false` không cộng kho). Admin có quyền giải quyết tranh chấp và xác nhận nhận hàng hoàn thay Seller khi cần thiết; thông tin tài khoản ngân hàng được che với Seller.
 
 ## 12.3. Các quyết định schema v2.1
 - 24 bảng vật lý.

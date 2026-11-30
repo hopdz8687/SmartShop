@@ -295,7 +295,7 @@ class ReturnIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("APPROVED"));
 
-        // 3. Seller updates return shipment -> RETURN_SHIPPED
+        // 3. Seller updates return shipment -> RETURN_SHIPPED (Backend sets returnShippedAt, ignoring any client timestamp)
         mockMvc.perform(put("/api/v1/seller/returns/" + returnId + "/ship-return")
                 .header("Authorization", "Bearer " + sellerToken)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -303,12 +303,17 @@ class ReturnIntegrationTest {
                     {
                       "returnProviderId": %d,
                       "returnTrackingCode": "RET-TRK-001",
+                      "returnShippedAt": "2020-01-01T00:00:00",
                       "note": "Pickup arranged"
                     }
                     """.formatted(provider.getId())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("RETURN_SHIPPED"))
-            .andExpect(jsonPath("$.data.returnTrackingCode").value("RET-TRK-001"));
+            .andExpect(jsonPath("$.data.returnTrackingCode").value("RET-TRK-001"))
+            .andExpect(jsonPath("$.data.returnShippedAt").isNotEmpty());
+
+        ReturnRequest shippedRr = returnRequestRepository.findById(returnId).orElseThrow();
+        assertThat(shippedRr.getReturnShippedAt().getYear()).isGreaterThanOrEqualTo(2026);
 
         // Customer cannot cancel after RETURN_SHIPPED
         mockMvc.perform(put("/api/v1/returns/" + returnId + "/cancel")
