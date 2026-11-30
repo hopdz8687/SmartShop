@@ -10,6 +10,7 @@ import com.smartshop.modules.order.service.OrderService;
 import com.smartshop.modules.shipment.dto.AdminPendingShipmentResponse;
 import com.smartshop.modules.shipment.dto.ShipOrderRequest;
 import com.smartshop.modules.shipment.dto.ShipmentResponse;
+import com.smartshop.modules.shipment.dto.ShippingProviderResponse;
 import com.smartshop.modules.shipment.entity.Shipment;
 import com.smartshop.modules.shipment.entity.ShipmentStatus;
 import com.smartshop.modules.shipment.entity.ShippingProvider;
@@ -28,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class ShipmentService {
@@ -172,6 +174,14 @@ public class ShipmentService {
         Shipment reloaded = shipmentRepository.findWithDetailsById(shipmentId)
             .orElseThrow(() -> new ResourceNotFoundException("SHIPMENT_NOT_FOUND", "Shipment not found"));
         return ShipmentResponse.from(reloaded);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ShippingProviderResponse> getActiveShippingProviders() {
+        return providerRepository.findByStatusOrderByIdAsc(ShippingProviderStatus.ACTIVE)
+            .stream()
+            .map(ShippingProviderResponse::from)
+            .toList();
     }
 
     @Transactional(readOnly = true)

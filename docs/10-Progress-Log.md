@@ -926,3 +926,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho `/admin/vouchers`; người dùng sẽ tự kiểm thử thủ công trên trình duyệt.
   - Luồng Checkout (`CheckoutService`) trên `main` vẫn từ chối áp dụng `SHIPPING` voucher theo đúng phạm vi Task 13.4.3.
+
+### Task 14.1 & 14.2 – Shipping Audit & Backend Shipment Completion
+
+- **Mục tiêu**: Rà soát module Shipment (Task 14.1) và hoàn thiện Backend để Customer xem thông tin vận chuyển trên đơn hàng, đồng thời Seller lấy danh sách đơn vị vận chuyển `ACTIVE` (Task 14.2).
+- **Thay đổi**:
+  - `backend/src/main/resources/db/migration/V3__seed_shipping_providers.sql`: Migration an toàn với DB đã có dữ liệu (`INSERT IGNORE` theo `uk_shipping_providers_code`), seed 4 ĐVVC mặc định (`GHN`, `GHTK`, `VIETTEL_POST`, `SELF_DELIVERY`) với `status = 'ACTIVE'`.
+  - `backend/src/main/java/com/smartshop/modules/shipment/dto/ShipmentSummaryResponse.java`, `ShippingProviderResponse.java`: DTO tóm tắt vận chuyển cho Customer (`shipmentStatus`, `providerName`, `trackingCode`, `shippedAt`, `deliveredAt`) và DTO ĐVVC (`id`, `name`, `code`, `website`).
+  - `backend/src/main/java/com/smartshop/modules/order/dto/SellerOrderResponse.java`, `OrderService.java`, `ShipmentRepository.java`: Bổ sung `shipment` vào `SellerOrderResponse`, batch load qua `findBySellerOrderIdIn` kèm `@EntityGraph(attributePaths = {"provider"})` để tránh N+1.
+  - `backend/src/main/java/com/smartshop/modules/shipment/repository/ShippingProviderRepository.java`, `ShipmentService.java`, `ShippingProviderController.java`, `SecurityConfig.java`: Bổ sung `GET /api/v1/shipping-providers` chỉ trả về `ACTIVE` và giới hạn quyền `SELLER`/`ADMIN`.
+  - `backend/src/test/java/com/smartshop/modules/shipment/ShipmentIntegrationTest.java`, `docs/07-API-Documentation.md`: Bổ sung 2 integration test mới và cập nhật tài liệu API.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (chạy trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 116, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped có sẵn tại `UserRoleIntegrationTest`; `ShipmentIntegrationTest`: 6/6 PASS).
+- **Bước tiếp theo**:
+  - Task 14.3: Tích hợp hiển thị Shipment cho Customer (`OrderDetailPage`) và dropdown chọn ĐVVC cho Seller (`SellerOrderDetailPage`) trên Frontend.

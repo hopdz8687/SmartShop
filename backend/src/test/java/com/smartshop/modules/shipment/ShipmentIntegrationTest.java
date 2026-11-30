@@ -22,6 +22,10 @@ import com.smartshop.modules.user.repository.RoleRepository;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
 import com.smartshop.security.JwtService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -80,6 +84,12 @@ class ShipmentIntegrationTest {
 
     @Autowired
     private JwtService jwtService;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private MockMvc mockMvc;
 
@@ -396,6 +406,134 @@ class ShipmentIntegrationTest {
                 .header("Authorization", "Bearer " + sellerToken))
             .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/v1/admin/shipments/pending-delivery"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void customerShouldViewShipmentSummaryOnOwnMultiStoreOrderWithoutNPlusOneAndNotOthers() throws Exception {
+        User customer1 = createUser("CUSTOMER");
+        User customer2 = createUser("CUSTOMER");
+        User seller1 = createUser("SELLER");
+        User seller2 = createUser("SELLER");
+        User admin = createUser("ADMIN");
+
+        Store store1 = createStore(seller1, "Store One");
+        Store store2 = createStore(seller2, "Store Two");
+
+        ShippingProvider ghn = providerRepository.findByStatusOrderByIdAsc(ShippingProviderStatus.ACTIVE)
+            .stream()
+            .filter(p -> "GHN".equals(p.getCode()))
+            .findFirst()
+            .orElseThrow();
+
+        Order multiOrder = createParentOrder(customer1, OrderStatus.PROCESSING);
+        SellerOrder so1 = createSellerOrder(multiOrder, store1, SellerOrderStatus.PROCESSING);
+        SellerOrder so2 = createSellerOrder(multiOrder, store2, SellerOrderStatus.PROCESSING);
+
+        String cust1Token = tokenFor(customer1, "CUSTOMER");
+        String cust2Token = tokenFor(customer2, "CUSTOMER");
+        String seller1Token = tokenFor(seller1, "SELLER");
+        String adminToken = tokenFor(admin, "ADMIN");
+
+        // Before shipping: shipment must be null on both SellerOrders
+        mockMvc.perform(get("/api/v1/orders/" + multiOrder.getId())
+                .header("Authorization", "Bearer " + cust1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment").doesNotExist())
+            .andExpect(jsonPath("$.data.sellerOrders[1].shipment").doesNotExist());
+
+        // Ship only store1; store2 remains unshipped
+        String shipResp = mockMvc.perform(put("/api/v1/seller/orders/" + so1.getId() + "/ship")
+                .header("Authorization", "Bearer " + seller1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "providerId": %d,
+                      "trackingCode": "GHN-MULTI-001"
+                    }
+                    """.formatted(ghn.getId())))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        Long shipmentId = extractId(shipResp);
+
+        // Confirm delivery on store1
+        mockMvc.perform(put("/api/v1/admin/shipments/" + shipmentId + "/delivered")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+
+        // Flush & clear persistence context to measure actual SQL query count without N+1
+        entityManager.flush();
+        entityManager.clear();
+
+        SessionFactory sessionFactory = entityManagerFactory.unwrap(SessionFactory.class);
+        Statistics stats = sessionFactory.getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+
+        // Customer1 views order detail: so1 has DELIVERED shipment summary, so2 has null
+        mockMvc.perform(get("/api/v1/orders/" + multiOrder.getId())
+                .header("Authorization", "Bearer " + cust1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment.shipmentStatus").value("DELIVERED"))
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment.providerName").value(ghn.getName()))
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment.trackingCode").value("GHN-MULTI-001"))
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment.shippedAt").isNotEmpty())
+            .andExpect(jsonPath("$.data.sellerOrders[0].shipment.deliveredAt").isNotEmpty())
+            .andExpect(jsonPath("$.data.sellerOrders[1].shipment").doesNotExist());
+
+        // Batch loading (auth user/roles + order, seller_orders, items, payments, vouchers, shipments+provider) stays bounded at 8 queries (no N+1)
+        assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(8L);
+
+        // Customer1 also sees shipment summary in /api/v1/orders/my
+        mockMvc.perform(get("/api/v1/orders/my")
+                .header("Authorization", "Bearer " + cust1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].sellerOrders[0].shipment.trackingCode").value("GHN-MULTI-001"));
+
+        // Customer2 cannot view Customer1's order/shipment
+        mockMvc.perform(get("/api/v1/orders/" + multiOrder.getId())
+                .header("Authorization", "Bearer " + cust2Token))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldReturnOnlyActiveSeededShippingProvidersAndEnforceAuthorization() throws Exception {
+        User customer = createUser("CUSTOMER");
+        User seller = createUser("SELLER");
+        User admin = createUser("ADMIN");
+
+        ShippingProvider inactiveProvider = providerRepository.saveAndFlush(ShippingProvider.builder()
+            .name("Inactive Carrier")
+            .code("INACTIVE-" + UUID.randomUUID().toString().substring(0, 6))
+            .status(ShippingProviderStatus.INACTIVE)
+            .build());
+
+        String sellerToken = tokenFor(seller, "SELLER");
+        String adminToken = tokenFor(admin, "ADMIN");
+        String custToken = tokenFor(customer, "CUSTOMER");
+
+        // Seller gets active providers including V3 seeded providers, excluding INACTIVE
+        mockMvc.perform(get("/api/v1/shipping-providers")
+                .header("Authorization", "Bearer " + sellerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.code == 'GHN')]").exists())
+            .andExpect(jsonPath("$.data[?(@.code == 'GHTK')]").exists())
+            .andExpect(jsonPath("$.data[?(@.code == 'VIETTEL_POST')]").exists())
+            .andExpect(jsonPath("$.data[?(@.code == 'SELF_DELIVERY')]").exists())
+            .andExpect(jsonPath("$.data[?(@.code == '%s')]", inactiveProvider.getCode()).doesNotExist())
+            .andExpect(jsonPath("$.data[0].status").doesNotExist());
+
+        // Admin also allowed
+        mockMvc.perform(get("/api/v1/shipping-providers")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+
+        // Customer forbidden, unauthenticated unauthorized
+        mockMvc.perform(get("/api/v1/shipping-providers")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/shipping-providers"))
             .andExpect(status().isUnauthorized());
     }
 }

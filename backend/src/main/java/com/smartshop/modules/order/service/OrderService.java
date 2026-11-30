@@ -21,6 +21,9 @@ import com.smartshop.modules.order.repository.OrderItemRepository;
 import com.smartshop.modules.order.repository.OrderRepository;
 import com.smartshop.modules.order.repository.PaymentRepository;
 import com.smartshop.modules.order.repository.SellerOrderRepository;
+import com.smartshop.modules.shipment.dto.ShipmentSummaryResponse;
+import com.smartshop.modules.shipment.entity.Shipment;
+import com.smartshop.modules.shipment.repository.ShipmentRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
@@ -54,6 +57,7 @@ public class OrderService {
     private final UserRepository userRepository;
     private final VoucherRepository voucherRepository;
     private final VoucherUsageRepository voucherUsageRepository;
+    private final ShipmentRepository shipmentRepository;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -64,7 +68,8 @@ public class OrderService {
         ProductVariantRepository variantRepository,
         UserRepository userRepository,
         VoucherRepository voucherRepository,
-        VoucherUsageRepository voucherUsageRepository
+        VoucherUsageRepository voucherUsageRepository,
+        ShipmentRepository shipmentRepository
     ) {
         this.orderRepository = orderRepository;
         this.sellerOrderRepository = sellerOrderRepository;
@@ -75,6 +80,7 @@ public class OrderService {
         this.userRepository = userRepository;
         this.voucherRepository = voucherRepository;
         this.voucherUsageRepository = voucherUsageRepository;
+        this.shipmentRepository = shipmentRepository;
     }
 
     @Transactional(readOnly = true)
@@ -162,12 +168,21 @@ public class OrderService {
             paymentBySellerOrderId.put(payment.getSellerOrder().getId(), PaymentResponse.from(payment));
         }
 
+        Map<Long, ShipmentSummaryResponse> shipmentBySellerOrderId = new HashMap<>();
+        for (Shipment shipment : shipmentRepository.findBySellerOrderIdIn(sellerOrderIds)) {
+            shipmentBySellerOrderId.put(
+                shipment.getSellerOrder().getId(),
+                ShipmentSummaryResponse.from(shipment)
+            );
+        }
+
         Map<Long, List<SellerOrderResponse>> result = new HashMap<>();
         for (SellerOrder so : sellerOrders) {
             SellerOrderResponse response = SellerOrderResponse.of(
                 so,
                 itemsBySellerOrderId.getOrDefault(so.getId(), List.of()),
-                paymentBySellerOrderId.get(so.getId())
+                paymentBySellerOrderId.get(so.getId()),
+                shipmentBySellerOrderId.get(so.getId())
             );
             result.computeIfAbsent(so.getOrder().getId(), k -> new ArrayList<>()).add(response);
         }
