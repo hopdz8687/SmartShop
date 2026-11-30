@@ -1048,3 +1048,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 126, Failures: 0, Errors: 0, Skipped: 1** (`VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
 - **Chưa xác minh / Lưu ý**:
   - Giữ nguyên phạm vi Task 16.2.1.1: chưa triển khai IPN, Return Verify, Retry, Admin Reconciliation, Scheduled Job hoặc Frontend; không sửa các Flyway migration đã áp dụng.
+
+### Task 16.2.2a – VNPay IPN & Return Verify (Backend)
+
+- **Mục tiêu**: Triển khai VNPay IPN (`GET /api/v1/payments/vnpay/ipn`) và Return Verify (`GET /api/v1/payments/vnpay/return-verify`) bảo đảm xác minh chữ ký HMAC-SHA512, kiểm tra toàn bộ allocation, idempotency, concurrency safety (`Order → PaymentTransaction` lock) và xử lý IPN đến muộn/mâu thuẫn.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/payment/dto/{VnPayIpnResponse.java,VnPayReturnVerifyResponse.java}`: DTO trả chuẩn `{ "RspCode", "Message" }` cho IPN và DTO chỉ đọc trạng thái DB cho Return Verify.
+  - `backend/src/main/java/com/smartshop/modules/payment/repository/PaymentTransactionRepository.java` & `backend/src/main/java/com/smartshop/modules/order/repository/PaymentRepository.java`: Bổ sung `findIdAndOrderIdByTxnRef`, `findLockedById` (`SELECT * ... FOR UPDATE` native tương thích MariaDB `REPEATABLE READ`), `findWithOrderAndUserByTxnRef`, các query cập nhật có điều kiện (`markSucceededIfPending`, `markFailedIfPending`, `markReconciliationRequiredIfStatusIn`, `markVnPayPaidIfPending`).
+  - `backend/src/main/java/com/smartshop/modules/payment/service/VnPayService.java`, `VnPayController.java`, `SecurityConfig.java`: Triển khai `handleIpn` (xác minh chữ ký/merchant/currency/amount/allocation, khóa `Order → PaymentTransaction`, atomic rollback, chuyển `RECONCILIATION_REQUIRED` khi late/invalid/conflicting IPN), `verifyReturn` (`@Transactional(readOnly = true)`, kiểm tra chữ ký + quyền sở hữu, chỉ đọc DB), và cấu hình `/api/v1/payments/vnpay/ipn` (`permitAll`) + `/api/v1/payments/vnpay/return-verify` (`CUSTOMER`).
+  - `backend/src/test/java/com/smartshop/modules/payment/VnPayIpnAndReturnIntegrationTest.java`: 7 integration tests cho IPN validation, multi-store confirmation, failed IPN, late/cancelled/invalid allocation -> `RECONCILIATION_REQUIRED`, idempotency & conflicting IPN, concurrency (`ExecutorService` + `CountDownLatch`), và Return Verify read-only/auth/ownership.
+  - `docs/07-API-Documentation.md`: Cập nhật contract IPN và Return Verify.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 133, Failures: 0, Errors: 0, Skipped: 1** (`VnPayIpnAndReturnIntegrationTest`: 7/7 PASS; `VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa triển khai Retry payment, Admin Reconciliation API/UI, Scheduled Job hết hạn, Frontend thanh toán và VNPay Sandbox thật qua ngrok/tunnel. Không thêm Flyway migration mới (tận dụng schema V5).

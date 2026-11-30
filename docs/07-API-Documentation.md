@@ -77,6 +77,8 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 | DELETE | `/cart/items/{id}` | Xóa một Cart Item |
 | POST | `/orders` | Checkout các `cartItemIds` đã chọn (`paymentMethod`: `COD` mặc định hoặc `VNPAY`) |
 | POST | `/payments/vnpay/create` | Customer khởi tạo giao dịch VNPay (`PaymentTransaction` + `paymentUrl` ký `HMAC-SHA512`) cho `Order` `VNPAY` |
+| GET | `/payments/vnpay/ipn` | Public webhook VNPay server-to-server: xác minh `vnp_SecureHash`, `vnp_TmnCode`, `vnp_CurrCode`, `vnp_TxnRef`, `vnp_Amount` và allocation; trả `{ "RspCode", "Message" }` |
+| GET | `/payments/vnpay/return-verify` | Customer xác minh chữ ký Return URL và **chỉ đọc** trạng thái giao dịch từ DB (không cập nhật `PAID`) |
 | GET | `/orders/my` | Lịch sử Order của Customer (mỗi `SellerOrder` kèm `shipment` tóm tắt nếu có) |
 | GET | `/orders/{id}` | Chi tiết Order của chính Customer (mỗi `SellerOrder` kèm `shipment` tóm tắt nếu có) |
 | PUT | `/seller-orders/{id}/cancel` | Customer hủy Seller Order nếu PENDING và thuộc mình |
@@ -90,6 +92,17 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 `POST /orders` chỉ nhận lựa chọn Cart Item và thông tin checkout cần thiết. Backend tự tính giá, nhóm Store, tạo Order cha/con, Payment COD, trừ kho và xóa đúng Cart Item đã chọn trong transaction.
 
 `PUT /seller-orders/{id}/cancel` (Customer) và `PUT /seller/orders/{id}/cancel` (Seller) nhận body tùy chọn `{ "reason": "..." }` (tối đa 1000 ký tự), thực hiện cập nhật có điều kiện sang `CANCELLED`, hoàn kho tăng dần theo `variantId`, hủy Payment COD đang `PENDING` và đồng bộ `orders.order_status` trong một transaction.
+
+### VNPay IPN & Return Verify (Task 16.2.2a)
+- `GET /api/v1/payments/vnpay/ipn` (Public, không cần JWT):
+  - Xác minh `vnp_SecureHash` (`HMAC-SHA512` constant-time qua `VnPaySigner`), `vnp_TmnCode`, `vnp_CurrCode` (nếu có), `vnp_TxnRef`, `vnp_Amount == transaction.amount * 100`.
+  - Khóa theo thứ tự `Order (FOR UPDATE) → PaymentTransaction (FOR UPDATE)` để đảm bảo idempotency và tránh deadlock/stale snapshot trên MariaDB `REPEATABLE READ`.
+  - Giao dịch thành công (`vnp_ResponseCode=00` và `vnp_TransactionStatus=00`): kiểm tra toàn bộ `payment_transaction_items` (không trùng, đúng `Order`/`SellerOrder`/`Payment`, `SellerOrder` chưa `CANCELLED`, `Payment` là `VNPAY` + `PENDING`, khớp số tiền và tổng phân bổ). Hợp lệ -> `PaymentTransaction = SUCCEEDED`, cập nhật có điều kiện toàn bộ `Payment` sang `PAID` (`collectedBy = VNPAY`, `paidAt`), giữ `SellerOrder = PENDING`. Nếu trễ hạn (`EXPIRED`/`CANCELLED`/`expiresAt <= now`), mâu thuẫn (`FAILED` trước đó) hoặc allocation không hợp lệ -> chuyển `RECONCILIATION_REQUIRED` kèm bằng chứng, **không** đánh dấu `PAID`.
+  - Giao dịch thất bại (`!= 00`): `PENDING → FAILED`, giữ `Payment` và `SellerOrder` ở `PENDING`.
+  - Giao dịch đã ở trạng thái kết thúc/đã xác nhận (`SUCCEEDED`/`RECONCILIATION_REQUIRED`/`RECONCILED`, hoặc `FAILED` nhận lặp thất bại) -> trả `{ "RspCode": "02", "Message": "Order already confirmed" }`.
+- `GET /api/v1/payments/vnpay/return-verify` (`ROLE_CUSTOMER`):
+  - Xác minh `vnp_SecureHash`, `vnp_TmnCode`, `vnp_CurrCode` (nếu có), `vnp_TxnRef`, `vnp_Amount` và quyền sở hữu (`transaction.user_id == currentUserId`).
+  - **Chỉ đọc** (`@Transactional(readOnly = true)`): trả trạng thái hiện tại trong DB (`transactionStatus`, `orderStatus`, `paymentConfirmed`, `pendingConfirmation`, `gatewayResponseCode`, `paidAt`, `expiresAt`), tuyệt đối không dựa vào `vnp_ResponseCode` từ trình duyệt để chuyển `Payment` sang `PAID`.
 
 ## 7.7. Shipment và COD
 

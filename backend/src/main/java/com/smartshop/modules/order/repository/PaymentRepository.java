@@ -61,6 +61,25 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
         UPDATE Payment p
+        SET p.paymentStatus = 'PAID',
+            p.paidAt = :now,
+            p.collectedBy = :collectedBy,
+            p.note = :note,
+            p.updatedAt = :now
+        WHERE p.id = :id
+          AND p.paymentStatus = 'PENDING'
+          AND p.paymentMethod = 'VNPAY'
+        """)
+    int markVnPayPaidIfPending(
+        @Param("id") Long id,
+        @Param("now") LocalDateTime now,
+        @Param("collectedBy") String collectedBy,
+        @Param("note") String note
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE Payment p
         SET p.paymentStatus = 'REFUNDED',
             p.updatedAt = :now
         WHERE p.sellerOrder.id = :sellerOrderId
