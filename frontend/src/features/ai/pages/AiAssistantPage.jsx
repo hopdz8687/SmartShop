@@ -14,6 +14,29 @@ import {
 } from '@/features/ai/hooks/useAiAssistant'
 import { useAuth } from '@/hooks/useAuth'
 
+const MAX_SESSION_HISTORY_ITEMS = 10
+const MAX_HISTORY_ITEM_CHARS = 1000
+
+function buildSessionHistory(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return []
+  }
+
+  return messages
+    .filter((msg) => {
+      if (!msg?.content?.trim()) return false
+      if (msg.role === 'assistant' && msg.fallbackUsed && !msg.isShopping) {
+        return false
+      }
+      return msg.role === 'user' || msg.role === 'assistant'
+    })
+    .slice(-MAX_SESSION_HISTORY_ITEMS)
+    .map((msg) => ({
+      role: msg.role,
+      content: msg.content.trim().slice(0, MAX_HISTORY_ITEM_CHARS),
+    }))
+}
+
 export function AiAssistantPage() {
   const { user } = useAuth()
   const [messages, setMessages] = useState([])
@@ -34,7 +57,7 @@ export function AiAssistantPage() {
   }, [messages.length, isLoading, requestError])
 
   const executeRequest = useCallback(
-    async (trimmedText, targetMode, appendUserBubble) => {
+    async (trimmedText, targetMode, appendUserBubble, historySnapshot) => {
       if (isLoading) return
 
       const currentSessionId = sessionIdRef.current
@@ -57,7 +80,10 @@ export function AiAssistantPage() {
         const res =
           targetMode === 'search'
             ? await searchMutation.mutateAsync(trimmedText)
-            : await chatMutation.mutateAsync(trimmedText)
+            : await chatMutation.mutateAsync({
+                message: trimmedText,
+                history: historySnapshot,
+              })
 
         // Ignore stale response if user started a new conversation while awaiting
         if (sessionIdRef.current !== currentSessionId) return
@@ -93,6 +119,7 @@ export function AiAssistantPage() {
             'Không thể kết nối tới trợ lý AI. Vui lòng thử lại.',
           prompt: trimmedText,
           mode: targetMode,
+          history: historySnapshot,
         })
       }
     },
@@ -118,14 +145,21 @@ export function AiAssistantPage() {
       if (overrideMode && overrideMode !== mode) {
         setMode(overrideMode)
       }
-      executeRequest(trimmed, targetMode, true)
+      const historySnapshot =
+        targetMode === 'chat' ? buildSessionHistory(messages) : []
+      executeRequest(trimmed, targetMode, true, historySnapshot)
     },
-    [isLoading, mode, executeRequest],
+    [isLoading, mode, messages, executeRequest],
   )
 
   const handleRetry = () => {
     if (!requestError || isLoading) return
-    executeRequest(requestError.prompt, requestError.mode, false)
+    executeRequest(
+      requestError.prompt,
+      requestError.mode,
+      false,
+      requestError.history || [],
+    )
   }
 
   const handleComposerChange = (nextValue) => {

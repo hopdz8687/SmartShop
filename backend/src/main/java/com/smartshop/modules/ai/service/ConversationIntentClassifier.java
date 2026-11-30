@@ -1,5 +1,6 @@
 package com.smartshop.modules.ai.service;
 
+import com.smartshop.modules.ai.dto.AiChatHistoryItem;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -49,7 +50,20 @@ public class ConversationIntentClassifier {
         "so sánh", "đối chiếu", "khác nhau", "nên chọn", " vs ", "compare"
     );
 
+    private static final List<String> FOLLOW_UP_SHOPPING_REFERENCES = List.of(
+        "còn mẫu nào", "mẫu nào", "loại nào", "chiếc nào", "cái nào", "máy nào",
+        "chọn máy nào", "chọn cái nào", "chọn mẫu nào", "nên chọn", "nên mua",
+        "chiếc đó", "cái đó", "mẫu đó", "con đó", "sản phẩm đó", "máy đó",
+        "chiếc này", "cái này", "mẫu này", "máy này", "sản phẩm này",
+        "giá bao nhiêu", "bao nhiêu tiền", "tốt hơn", "rẻ hơn", "đắt hơn",
+        "khác không", "còn nữa không", "cái đầu", "cái thứ hai", "cả hai"
+    );
+
     public Intent classify(String message) {
+        return classify(message, null);
+    }
+
+    public Intent classify(String message, List<AiChatHistoryItem> history) {
         if (message == null || message.isBlank()) {
             return Intent.GENERAL;
         }
@@ -69,7 +83,46 @@ public class ConversationIntentClassifier {
             return Intent.SHOPPING;
         }
 
+        if (isFollowUpShoppingReference(lower) && hasRecentShoppingContext(history)) {
+            return Intent.SHOPPING;
+        }
+
         return Intent.GENERAL;
+    }
+
+    public boolean isFollowUpShoppingReference(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String lower = message.toLowerCase(Locale.ROOT).trim();
+        for (String ref : FOLLOW_UP_SHOPPING_REFERENCES) {
+            if (containsTerm(lower, ref)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasRecentShoppingContext(List<AiChatHistoryItem> history) {
+        if (history == null || history.isEmpty()) {
+            return false;
+        }
+        for (int i = history.size() - 1; i >= 0; i--) {
+            AiChatHistoryItem item = history.get(i);
+            if (item == null || item.getContent() == null || item.getRole() == null) {
+                continue;
+            }
+            if (!"user".equalsIgnoreCase(item.getRole().trim())) {
+                continue;
+            }
+            if (classify(item.getContent()) == Intent.SHOPPING) {
+                return true;
+            }
+            if (!isFollowUpShoppingReference(item.getContent())) {
+                return false;
+            }
+        }
+        return false;
     }
 
     public boolean isComparisonRequest(String message) {

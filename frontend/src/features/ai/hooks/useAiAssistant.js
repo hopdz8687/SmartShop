@@ -3,7 +3,12 @@ import { aiApi } from '@/features/ai/api/aiApi'
 
 export function useAiChatMutation() {
   return useMutation({
-    mutationFn: (message) => aiApi.chat(message),
+    mutationFn: (input) => {
+      if (typeof input === 'string') {
+        return aiApi.chat(input)
+      }
+      return aiApi.chat(input?.message, input?.history)
+    },
   })
 }
 

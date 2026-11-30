@@ -6,6 +6,7 @@ import com.smartshop.modules.ai.dto.AiAdviceResult;
 import com.smartshop.modules.ai.dto.AiAppliedFiltersResponse;
 import com.smartshop.modules.ai.dto.AiAssistantResponse;
 import com.smartshop.modules.ai.dto.AiCatalogProductContext;
+import com.smartshop.modules.ai.dto.AiChatHistoryItem;
 import com.smartshop.modules.ai.dto.AiSearchCriteria;
 import com.smartshop.modules.ai.exception.AiProviderException;
 import com.smartshop.modules.catalog.dto.ProductSummaryResponse;
@@ -45,6 +46,8 @@ public class AiAssistantService {
     private static final int CANDIDATE_FETCH_SIZE = 20;
     private static final int MAX_KEYWORD_LENGTH = 100;
     private static final int MAX_DESCRIPTION_SNIPPET = 200;
+    private static final int MAX_HISTORY_ITEMS = 10;
+    private static final int MAX_HISTORY_TOTAL_CHARS = 4000;
 
     private static final String OUT_OF_SCOPE_REPLY =
         "Xin lỗi, trợ lý AI SmartShop chỉ hỗ trợ tìm kiếm, tư vấn và so sánh sản phẩm công khai trong catalog. "
@@ -114,6 +117,11 @@ public class AiAssistantService {
 
     @Transactional(readOnly = true)
     public AiAssistantResponse chat(String message) {
+        return chat(message, null);
+    }
+
+    @Transactional(readOnly = true)
+    public AiAssistantResponse chat(String message, List<AiChatHistoryItem> rawHistory) {
         String cleanInput = message != null ? message.trim() : "";
 
         if (isExplicitlyOutOfScope(cleanInput)) {
@@ -125,11 +133,13 @@ public class AiAssistantService {
                 .build();
         }
 
-        if (intentClassifier.classify(cleanInput) == ConversationIntentClassifier.Intent.GENERAL) {
-            return handleGeneralConversation(cleanInput);
+        List<AiChatHistoryItem> history = sanitizeHistory(rawHistory);
+
+        if (intentClassifier.classify(cleanInput, history) == ConversationIntentClassifier.Intent.GENERAL) {
+            return handleGeneralConversation(cleanInput, history);
         }
 
-        return handleShoppingQuery(cleanInput, true);
+        return handleShoppingQuery(cleanInput, history, true);
     }
 
     @Transactional(readOnly = true)
@@ -145,12 +155,14 @@ public class AiAssistantService {
                 .build();
         }
 
-        return handleShoppingQuery(cleanInput, false);
+        return handleShoppingQuery(cleanInput, List.of(), false);
     }
 
-    private AiAssistantResponse handleGeneralConversation(String cleanInput) {
+    private AiAssistantResponse handleGeneralConversation(String cleanInput, List<AiChatHistoryItem> history) {
         try {
-            String reply = geminiClient.generateGeneralConversationReply(cleanInput);
+            String reply = history.isEmpty()
+                ? geminiClient.generateGeneralConversationReply(cleanInput)
+                : geminiClient.generateGeneralConversationReply(cleanInput, history);
             if (reply == null || reply.isBlank()) {
                 return AiAssistantResponse.builder()
                     .reply(buildGeneralUnavailableReply("AI_INVALID_RESPONSE"))
@@ -177,8 +189,11 @@ public class AiAssistantService {
         }
     }
 
-    private AiAssistantResponse handleShoppingQuery(String cleanInput, boolean generateAdvice) {
-
+    private AiAssistantResponse handleShoppingQuery(
+        String cleanInput,
+        List<AiChatHistoryItem> history,
+        boolean generateAdvice
+    ) {
         List<Category> activeCategories = categoryRepository.findByStatusOrderByNameAsc(CategoryStatus.ACTIVE);
         List<String> categoryNames = activeCategories.stream().map(Category::getName).toList();
 
@@ -187,16 +202,18 @@ public class AiAssistantService {
         AiSearchCriteria criteria;
 
         try {
-            criteria = geminiClient.extractSearchCriteria(cleanInput, categoryNames);
+            criteria = history.isEmpty()
+                ? geminiClient.extractSearchCriteria(cleanInput, categoryNames)
+                : geminiClient.extractSearchCriteria(cleanInput, categoryNames, history);
             if (criteria == null) {
-                criteria = buildFallbackCriteria(cleanInput);
+                criteria = buildFallbackCriteria(cleanInput, history);
                 fallbackUsed = true;
                 fallbackReason = "AI_INVALID_RESPONSE";
             }
         } catch (AiProviderException ex) {
             fallbackUsed = true;
             fallbackReason = ex.getErrorCode();
-            criteria = buildFallbackCriteria(cleanInput);
+            criteria = buildFallbackCriteria(cleanInput, history);
         }
 
         if (criteria.isOutOfScope()) {
@@ -269,11 +286,9 @@ public class AiAssistantService {
         }
 
         try {
-            AiAdviceResult advice = geminiClient.generateShoppingAdvice(
-                cleanInput,
-                lookup.contexts(),
-                comparisonRequested
-            );
+            AiAdviceResult advice = history.isEmpty()
+                ? geminiClient.generateShoppingAdvice(cleanInput, lookup.contexts(), comparisonRequested)
+                : geminiClient.generateShoppingAdvice(cleanInput, lookup.contexts(), comparisonRequested, history);
             List<ProductSummaryResponse> verifiedProducts = verifyRecommendedProducts(
                 advice != null ? advice.getRecommendedProductIds() : null,
                 lookup.products()
@@ -596,10 +611,30 @@ public class AiAssistantService {
         return new NormalizedCriteria(keyword, categoryId, resolvedCategoryName, minPrice, maxPrice, sort);
     }
 
-    private AiSearchCriteria buildFallbackCriteria(String input) {
+    private AiSearchCriteria buildFallbackCriteria(String input, List<AiChatHistoryItem> history) {
         String keyword = extractFallbackKeyword(input);
         BigDecimal minPrice = extractPriceBound(input, PRICE_LOWER_BOUND_PATTERN);
         BigDecimal maxPrice = extractPriceBound(input, PRICE_UPPER_BOUND_PATTERN);
+
+        if ((keyword == null || intentClassifier.isFollowUpShoppingReference(input)) && history != null) {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                AiChatHistoryItem item = history.get(i);
+                if (item != null && "user".equalsIgnoreCase(item.getRole())) {
+                    String histKeyword = extractFallbackKeyword(item.getContent());
+                    if (histKeyword != null && !intentClassifier.isFollowUpShoppingReference(item.getContent())) {
+                        keyword = histKeyword;
+                        if (minPrice == null) {
+                            minPrice = extractPriceBound(item.getContent(), PRICE_LOWER_BOUND_PATTERN);
+                        }
+                        if (maxPrice == null) {
+                            maxPrice = extractPriceBound(item.getContent(), PRICE_UPPER_BOUND_PATTERN);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
         return AiSearchCriteria.builder()
             .keyword(keyword)
             .minPrice(minPrice)
@@ -608,6 +643,35 @@ public class AiAssistantService {
             .outOfScope(false)
             .comparisonRequested(intentClassifier.isComparisonRequest(input))
             .build();
+    }
+
+    private List<AiChatHistoryItem> sanitizeHistory(List<AiChatHistoryItem> rawHistory) {
+        if (rawHistory == null || rawHistory.isEmpty()) {
+            return List.of();
+        }
+        int startIdx = Math.max(0, rawHistory.size() - MAX_HISTORY_ITEMS);
+        List<AiChatHistoryItem> selectedReversed = new ArrayList<>();
+        int totalChars = 0;
+
+        for (int i = rawHistory.size() - 1; i >= startIdx; i--) {
+            AiChatHistoryItem item = rawHistory.get(i);
+            if (item == null || item.getRole() == null || item.getContent() == null) {
+                continue;
+            }
+            String cleanContent = item.getContent().trim();
+            if (cleanContent.isEmpty()) {
+                continue;
+            }
+            String cleanRole = "assistant".equalsIgnoreCase(item.getRole().trim()) ? "assistant" : "user";
+            if (totalChars + cleanContent.length() > MAX_HISTORY_TOTAL_CHARS) {
+                break;
+            }
+            totalChars += cleanContent.length();
+            selectedReversed.add(new AiChatHistoryItem(cleanRole, cleanContent));
+        }
+
+        java.util.Collections.reverse(selectedReversed);
+        return selectedReversed;
     }
 
     String extractFallbackKeyword(String input) {

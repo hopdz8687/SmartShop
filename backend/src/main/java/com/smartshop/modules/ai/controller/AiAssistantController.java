@@ -24,7 +24,7 @@ public class AiAssistantController {
 
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<AiAssistantResponse>> chat(@Valid @RequestBody AiChatRequest request) {
-        AiAssistantResponse response = aiAssistantService.chat(request.getMessage());
+        AiAssistantResponse response = aiAssistantService.chat(request.getMessage(), request.getHistory());
         return ResponseEntity.ok(ApiResponse.ok("AI assistant response generated", response));
     }
 

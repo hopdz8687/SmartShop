@@ -734,3 +734,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (2.11s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trực tiếp với Google Gemini API thật trên trình duyệt cho các câu hỏi đánh giá và so sánh thực tế.
+
+### Task 10.4.2 – Session Conversation Context
+
+**Ngày hoàn thành:** 30/11/2026
+
+- **Thay đổi thực tế**:
+  - **Backend**:
+    - Thêm [AiChatHistoryItem.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/dto/AiChatHistoryItem.java) (`role` chỉ `user|assistant`, `content` tối đa 1000 ký tự) và trường tùy chọn `history` (`@Valid @Size(max = 10)`) trong [AiChatRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/dto/AiChatRequest.java) — tương thích ngược hoàn toàn với request không có `history`.
+    - Cập nhật [AiAssistantController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/controller/AiAssistantController.java) và [AiAssistantService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/AiAssistantService.java): chuẩn hóa tối đa 10 tin nhắn / 4000 ký tự, hỗ trợ fallback catalog search cho câu nối tiếp từ lịch sử mua sắm gần nhất.
+    - Cập nhật [ConversationIntentClassifier.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/service/ConversationIntentClassifier.java) nhận diện câu hỏi nối tiếp (*"còn mẫu nào tốt hơn không?"*, *"chiếc đó giá bao nhiêu?"*, *"chọn máy nào?"*...) khi phiên đang có ngữ cảnh mua sắm, nhưng vẫn trả về `GENERAL` nếu người dùng chuyển sang chủ đề đời thường/học tập.
+    - Cập nhật [GeminiClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiClient.java) và [GeminiRestClient.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/ai/client/GeminiRestClient.java) gửi mảng `contents` đa lượt (`user` / `model`) cho cả General Conversation và Shopping.
+  - **Frontend**:
+    - Cập nhật [aiApi.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/api/aiApi.js), [useAiAssistant.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/hooks/useAiAssistant.js) và [AiAssistantPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/pages/AiAssistantPage.jsx) tự động đính kèm tối đa 10 tin nhắn gần nhất trong phiên hiện tại khi gọi `/api/v1/ai/chat`, và xóa sạch ngữ cảnh khi nhấn **Cuộc trò chuyện mới**. Không lưu hội thoại vào Database.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop"` tại `backend/`: **BUILD SUCCESS — 99/99 PASS** (0 failures, 0 errors, 0 skipped).
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3.11s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với Google Gemini API thật cho hội thoại nhiều lượt.

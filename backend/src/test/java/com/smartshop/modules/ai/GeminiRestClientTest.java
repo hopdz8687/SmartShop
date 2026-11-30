@@ -4,6 +4,7 @@ import com.smartshop.modules.ai.client.GeminiRestClient;
 import com.smartshop.modules.ai.config.GeminiProperties;
 import com.smartshop.modules.ai.dto.AiAdviceResult;
 import com.smartshop.modules.ai.dto.AiCatalogProductContext;
+import com.smartshop.modules.ai.dto.AiChatHistoryItem;
 import com.smartshop.modules.ai.dto.AiSearchCriteria;
 import com.smartshop.modules.ai.exception.AiProviderException;
 import org.junit.jupiter.api.BeforeEach;
@@ -165,6 +166,38 @@ class GeminiRestClientTest {
 
         assertThat(reply).isEqualTo("Chào bạn! Mình là Hợp AI, luôn sẵn sàng trò chuyện cùng bạn.");
         assertThat(recordedSleeps).isEmpty();
+        mockServer.verify();
+    }
+
+    @Test
+    void generateWithHistory_buildsMultiTurnContentsForGeneralAndShopping() {
+        List<AiChatHistoryItem> history = List.of(
+            new AiChatHistoryItem("user", "Mình đang tìm tai nghe"),
+            new AiChatHistoryItem("assistant", "Bạn có ngân sách bao nhiêu?")
+        );
+
+        String textEnvelope = """
+            {
+              "candidates": [{
+                "content": {
+                  "parts": [{
+                    "text": "Chắc chắn rồi, mình sẽ giải thích ngắn gọn hơn nhé."
+                  }]
+                }
+              }]
+            }
+            """;
+
+        mockServer.expect(requestTo(PRIMARY_URL))
+            .andExpect(jsonPath("$.contents[0].role").value("user"))
+            .andExpect(jsonPath("$.contents[0].parts[0].text").value("Mình đang tìm tai nghe"))
+            .andExpect(jsonPath("$.contents[1].role").value("model"))
+            .andExpect(jsonPath("$.contents[1].parts[0].text").value("Bạn có ngân sách bao nhiêu?"))
+            .andExpect(jsonPath("$.contents[2].role").value("user"))
+            .andRespond(withSuccess(textEnvelope, MediaType.APPLICATION_JSON));
+
+        String reply = client.generateGeneralConversationReply("Giải thích ngắn hơn nhé", history);
+        assertThat(reply).contains("giải thích ngắn gọn hơn");
         mockServer.verify();
     }
 

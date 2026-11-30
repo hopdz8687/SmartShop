@@ -3,6 +3,7 @@ package com.smartshop.modules.ai.client;
 import com.smartshop.modules.ai.config.GeminiProperties;
 import com.smartshop.modules.ai.dto.AiAdviceResult;
 import com.smartshop.modules.ai.dto.AiCatalogProductContext;
+import com.smartshop.modules.ai.dto.AiChatHistoryItem;
 import com.smartshop.modules.ai.dto.AiSearchCriteria;
 import com.smartshop.modules.ai.exception.AiProviderException;
 import org.slf4j.Logger;
@@ -167,17 +168,31 @@ public class GeminiRestClient implements GeminiClient {
 
     @Override
     public String generateGeneralConversationReply(String userMessage) {
-        String reply = generateTextContent(HOP_AI_PERSONA_SYSTEM_PROMPT, userMessage, THINKING_LEVEL_LOW, false);
+        return generateGeneralConversationReply(userMessage, null);
+    }
+
+    @Override
+    public String generateGeneralConversationReply(String userMessage, List<AiChatHistoryItem> history) {
+        String reply = generateTextContent(HOP_AI_PERSONA_SYSTEM_PROMPT, userMessage, THINKING_LEVEL_LOW, false, history);
         return reply.trim();
     }
 
     @Override
     public AiSearchCriteria extractSearchCriteria(String userMessage, List<String> availableCategories) {
+        return extractSearchCriteria(userMessage, availableCategories, null);
+    }
+
+    @Override
+    public AiSearchCriteria extractSearchCriteria(
+        String userMessage,
+        List<String> availableCategories,
+        List<AiChatHistoryItem> history
+    ) {
         String categoriesJson = toJsonSafe(availableCategories);
         String userPrompt = "Danh mục hiện có trên SmartShop: " + categoriesJson + "\n"
             + "Câu hỏi khách hàng: " + userMessage;
 
-        String rawJson = generateTextContent(CRITERIA_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true);
+        String rawJson = generateTextContent(CRITERIA_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true, history);
         try {
             return objectMapper.readValue(rawJson, AiSearchCriteria.class);
         } catch (JacksonException ex) {
@@ -192,6 +207,16 @@ public class GeminiRestClient implements GeminiClient {
         List<AiCatalogProductContext> products,
         boolean comparisonRequested
     ) {
+        return generateShoppingAdvice(userMessage, products, comparisonRequested, null);
+    }
+
+    @Override
+    public AiAdviceResult generateShoppingAdvice(
+        String userMessage,
+        List<AiCatalogProductContext> products,
+        boolean comparisonRequested,
+        List<AiChatHistoryItem> history
+    ) {
         String productsJson = toJsonSafe(products);
         String modeHint = comparisonRequested
             ? "Khách hàng đang muốn SO SÁNH các sản phẩm phù hợp nhất trong danh sách."
@@ -201,7 +226,7 @@ public class GeminiRestClient implements GeminiClient {
             + "Câu hỏi khách hàng: " + userMessage + "\n"
             + "Danh sách sản phẩm thực tế trong catalog SmartShop:\n" + productsJson;
 
-        String rawJson = generateTextContent(ADVICE_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true);
+        String rawJson = generateTextContent(ADVICE_SYSTEM_PROMPT, userPrompt, THINKING_LEVEL_LOW, true, history);
         try {
             return objectMapper.readValue(rawJson, AiAdviceResult.class);
         } catch (JacksonException ex) {
@@ -214,7 +239,8 @@ public class GeminiRestClient implements GeminiClient {
         String systemInstruction,
         String userPrompt,
         String thinkingLevel,
-        boolean jsonResponse
+        boolean jsonResponse,
+        List<AiChatHistoryItem> history
     ) {
         String apiKey = properties.getApiKey();
         if (apiKey == null || apiKey.isBlank()) {
@@ -232,16 +258,13 @@ public class GeminiRestClient implements GeminiClient {
                 "thinkingConfig", Map.of("thinkingLevel", thinkingLevel)
             );
 
+        List<Map<String, Object>> contents = buildContents(history, userPrompt);
+
         Map<String, Object> body = Map.of(
             "systemInstruction", Map.of(
                 "parts", List.of(Map.of("text", systemInstruction))
             ),
-            "contents", List.of(
-                Map.of(
-                    "role", "user",
-                    "parts", List.of(Map.of("text", userPrompt))
-                )
-            ),
+            "contents", contents,
             "generationConfig", generationConfig
         );
 
@@ -453,6 +476,29 @@ public class GeminiRestClient implements GeminiClient {
         }
 
         throw new AiProviderException("AI_PROVIDER_ERROR", "AI service is temporarily unavailable");
+    }
+
+    private static List<Map<String, Object>> buildContents(List<AiChatHistoryItem> history, String userPrompt) {
+        java.util.ArrayList<Map<String, Object>> contents = new java.util.ArrayList<>();
+        if (history != null) {
+            for (AiChatHistoryItem item : history) {
+                if (item == null || item.getContent() == null || item.getContent().isBlank()) {
+                    continue;
+                }
+                String role = "assistant".equalsIgnoreCase(item.getRole() != null ? item.getRole().trim() : "")
+                    ? "model"
+                    : "user";
+                contents.add(Map.of(
+                    "role", role,
+                    "parts", List.of(Map.of("text", item.getContent().trim()))
+                ));
+            }
+        }
+        contents.add(Map.of(
+            "role", "user",
+            "parts", List.of(Map.of("text", userPrompt))
+        ));
+        return contents;
     }
 
     private static String resolveFallbackModel(GeminiProperties properties) {
