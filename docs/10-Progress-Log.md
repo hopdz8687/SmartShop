@@ -768,3 +768,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (1.68s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E cho luồng hội thoại đa lượt, chuyển chủ đề và reset conversation với Backend đang chạy.
+
+### Task 10.4.4a – Rich Message Rendering
+
+- **Mục tiêu**: Nâng cấp hiển thị tin nhắn của Hợp AI hỗ trợ Markdown an toàn (heading, bold, italic, list, blockquote, code block có nút copy, inline code, GFM table cuộn ngang), xuống dòng tốt cho URL/nội dung dài, tương thích dark mode và giữ nguyên tin nhắn người dùng, Product Card, filter chips, timestamp và các badge hiện tại.
+- **Thay đổi**:
+  - `frontend/package.json`, `frontend/package-lock.json`: cài thêm `react-markdown` và `remark-gfm`.
+  - `frontend/src/features/ai/components/AiMarkdownContent.jsx`: tạo component render Markdown an toàn (không dùng `rehype-raw`, lọc URL qua `safeUrlTransform` chỉ cho phép `http:`, `https:`, `mailto:`, hoặc relative `/`), hỗ trợ heading `h1`–`h4`, danh sách, blockquote, GFM table bọc `overflow-x-auto`, code block nền tối kèm nhãn ngôn ngữ và nút Copy (`Đã chép`), hỗ trợ token dark mode và `break-words`/`break-all`.
+  - `frontend/src/features/ai/components/AiMessageBubble.jsx`: thay `<p>{message.content}</p>` ở tin nhắn AI bằng `<AiMarkdownContent content={message.content} />`, giữ nguyên bubble người dùng, `filterChips`, `AiProductCard`, trạng thái rỗng, timestamp và badge fallback/out-of-scope.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 79 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (1.77s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trực quan trên trình duyệt thực tế (desktop, mobile, dark mode) với các mẫu Markdown thực tế (bảng so sánh, code Java, danh sách dài, tiếng Việt, URL dài).

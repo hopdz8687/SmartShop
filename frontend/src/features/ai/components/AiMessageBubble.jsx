@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { PackageSearch, SlidersHorizontal, Sparkles, User } from 'lucide-react'
+import { AiMarkdownContent } from '@/features/ai/components/AiMarkdownContent'
 import { AiProductCard } from '@/features/ai/components/AiProductCard'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 
@@ -104,9 +105,7 @@ export function AiMessageBubble({ message }) {
             </span>
           </div>
 
-          <p className="text-sm leading-relaxed whitespace-pre-wrap break-words text-foreground">
-            {message.content}
-          </p>
+          <AiMarkdownContent content={message.content} />
 
           {filterChips.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
