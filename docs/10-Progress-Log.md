@@ -939,4 +939,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (chạy trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 116, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped có sẵn tại `UserRoleIntegrationTest`; `ShipmentIntegrationTest`: 6/6 PASS).
 - **Bước tiếp theo**:
-  - Task 14.3: Tích hợp hiển thị Shipment cho Customer (`OrderDetailPage`) và dropdown chọn ĐVVC cho Seller (`SellerOrderDetailPage`) trên Frontend.
+  - Task 14.3: Đã hoàn thành.
+
+### Task 14.3 – Customer Shipment Tracking UI (Frontend)
+
+- **Mục tiêu**: Xây dựng giao diện theo dõi vận chuyển cho Customer trong `OrderDetailPage` theo dữ liệu `sellerOrders[].shipment` từ Backend Task 14.2.
+- **Thay đổi**:
+  - `frontend/src/features/order/components/CustomerShipmentTracking.jsx`: Tạo component hiển thị trạng thái vận chuyển cho từng `SellerOrder`:
+    - Khi `shipment === null`: hiển thị trạng thái trung tính **Chưa bàn giao cho đơn vị vận chuyển**, không vẽ timeline giả.
+    - Với 5 trạng thái bình thường (`PENDING`, `PICKED_UP`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERED`): timeline 5 mốc responsive (ngang trên desktop `md+`, dọc trên mobile), làm nổi bật mốc hiện tại, tô màu xanh các mốc đã hoàn thành, trung tính các mốc chưa đạt.
+    - Với `FAILED` và `RETURNED`: hiển thị thông báo trạng thái tương ứng (**Giao hàng thất bại**, **Đã hoàn hàng**) mà không giả định bước tiếp theo hay timestamp giả.
+    - Bên dưới timeline: chỉ render các trường có dữ liệu (`providerName`, `trackingCode` kèm nút sao chép, `shippedAt`, `deliveredAt`), bỏ qua trường null/rỗng.
+  - `frontend/src/features/order/pages/OrderDetailPage.jsx`: Tích hợp `<CustomerShipmentTracking shipment={so.shipment} />` riêng biệt bên trong từng `SellerOrder` card.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 96 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3239 modules, `2.49s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử Browser E2E với dữ liệu thực từ Backend đang chạy cho 10 tình huống hiển thị (null shipment, 7 trạng thái `ShipmentStatus`, thiếu field và multi-seller order).
+- **Bước tiếp theo**:
+  - Task 14.4 (hoặc tích hợp dropdown ĐVVC ở `SellerOrderDetailPage` và nâng cấp `AdminShipmentsPage` nếu cần).

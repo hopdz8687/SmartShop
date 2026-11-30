@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
+import { CustomerShipmentTracking } from '@/features/order/components/CustomerShipmentTracking'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -243,6 +244,8 @@ export function OrderDetailPage() {
                   </CardHeader>
 
                   <CardContent className="divide-y divide-border/50 pt-2">
+                    <CustomerShipmentTracking shipment={so.shipment} />
+
                     {(so.items || []).map((item) => (
                       <div
                         key={item.id}
