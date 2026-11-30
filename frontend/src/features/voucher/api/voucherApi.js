@@ -18,4 +18,42 @@ export const voucherApi = {
     const res = await apiClient.get(`/vouchers/${encodeURIComponent(normalized)}`)
     return res.data
   },
+
+  async getSellerVouchers({ status, keyword, page = 0, size = 10 } = {}) {
+    const params = { page, size }
+    if (status) {
+      params.status = status
+    }
+    if (keyword && keyword.trim()) {
+      params.keyword = keyword.trim()
+    }
+    const res = await apiClient.get('/seller/vouchers', { params })
+    return res.data
+  },
+
+  async getSellerVoucherById(id) {
+    const res = await apiClient.get(`/seller/vouchers/${id}`)
+    return res.data
+  },
+
+  async createSellerVoucher(payload) {
+    const res = await apiClient.post('/seller/vouchers', {
+      ...payload,
+      scopeType: 'STORE',
+    })
+    return res.data
+  },
+
+  async updateSellerVoucher(id, payload) {
+    const res = await apiClient.put(`/seller/vouchers/${id}`, {
+      ...payload,
+      scopeType: 'STORE',
+    })
+    return res.data
+  },
+
+  async updateSellerVoucherStatus(id, status) {
+    const res = await apiClient.patch(`/seller/vouchers/${id}/status`, { status })
+    return res.data
+  },
 }

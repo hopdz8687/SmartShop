@@ -22,6 +22,7 @@ import { AdminSellerApplicationsPage } from '@/features/store/pages/AdminSellerA
 import { SellerApplicationPage } from '@/features/store/pages/SellerApplicationPage'
 import { SellerStorePage } from '@/features/store/pages/SellerStorePage'
 import { StoreDetailPage } from '@/features/store/pages/StoreDetailPage'
+import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
@@ -59,6 +60,7 @@ export function AppRouter() {
           <Route path="/seller/store" element={<SellerStorePage />} />
           <Route path="/seller/orders" element={<SellerOrdersPage />} />
           <Route path="/seller/orders/:id" element={<SellerOrderDetailPage />} />
+          <Route path="/seller/vouchers" element={<SellerVouchersPage />} />
           <Route path="/seller/products" element={<SellerProductsPage />} />
           <Route path="/seller/products/new" element={<SellerProductFormPage />} />
           <Route path="/seller/products/:id" element={<SellerProductFormPage />} />

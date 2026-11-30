@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { voucherApi } from '@/features/voucher/api/voucherApi'
 
 export function usePublicVouchersQuery({ scopeType, storeId, enabled = true } = {}) {
@@ -15,5 +15,70 @@ export function usePublicVouchersQuery({ scopeType, storeId, enabled = true } = 
     },
     enabled,
     staleTime: 30 * 1000,
+  })
+}
+
+export function useSellerVouchersQuery({ status = '', keyword = '', page = 0, size = 10 } = {}) {
+  return useQuery({
+    queryKey: ['seller', 'vouchers', { status, keyword, page, size }],
+    queryFn: async () => {
+      const res = await voucherApi.getSellerVouchers({
+        status: status || undefined,
+        keyword: keyword || undefined,
+        page,
+        size,
+      })
+      return res?.data
+    },
+  })
+}
+
+export function useSellerVoucherDetailQuery(id, enabled = true) {
+  return useQuery({
+    queryKey: ['seller', 'vouchers', 'detail', id],
+    queryFn: async () => {
+      const res = await voucherApi.getSellerVoucherById(id)
+      return res?.data
+    },
+    enabled: Boolean(id) && enabled,
+  })
+}
+
+export function useCreateSellerVoucherMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload) => voucherApi.createSellerVoucher(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['seller', 'vouchers'] })
+      queryClient.invalidateQueries({ queryKey: ['vouchers', 'public'] })
+    },
+  })
+}
+
+export function useUpdateSellerVoucherMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, payload }) => voucherApi.updateSellerVoucher(id, payload),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['seller', 'vouchers'] })
+      if (vars?.id) {
+        queryClient.invalidateQueries({ queryKey: ['seller', 'vouchers', 'detail', vars.id] })
+      }
+      queryClient.invalidateQueries({ queryKey: ['vouchers', 'public'] })
+    },
+  })
+}
+
+export function useUpdateSellerVoucherStatusMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, status }) => voucherApi.updateSellerVoucherStatus(id, status),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['seller', 'vouchers'] })
+      if (vars?.id) {
+        queryClient.invalidateQueries({ queryKey: ['seller', 'vouchers', 'detail', vars.id] })
+      }
+      queryClient.invalidateQueries({ queryKey: ['vouchers', 'public'] })
+    },
   })
 }

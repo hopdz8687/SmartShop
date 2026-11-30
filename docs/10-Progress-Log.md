@@ -897,3 +897,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3228 modules, `1.83s`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt thực tế cho thao tác nhập địa chỉ trong cửa sổ debounce 250ms và điều hướng bàn phím trong `VoucherPickerDialog`.
+
+### Task 13.4.2 – Seller Voucher Management (Frontend)
+
+- **Mục tiêu**: Xây dựng trang quản lý Shop Voucher (`/seller/vouchers`) dành riêng cho Seller, tích hợp đầy đủ Seller Voucher API của Backend.
+- **Thay đổi**:
+  - `frontend/src/features/voucher/api/voucherApi.js`, `hooks/useVouchers.js`, `utils/voucherFormatters.js`, `schemas/sellerVoucherSchema.js`: Bổ sung Seller API (`GET/POST/PUT/PATCH /api/v1/seller/vouchers`), TanStack Query hooks, Zod validation (ép `scopeType = 'STORE'`, không gửi `storeId`) và thông báo lỗi Backend.
+  - `frontend/src/features/voucher/components/SellerVoucherStatusBadge.jsx`, `SellerVoucherFormDialog.jsx`, `SellerVoucherDetailDialog.jsx`, `SellerVoucherStatusDialog.jsx`: Hiển thị 5 trạng thái (`Đang hoạt động`, `Chưa bắt đầu`, `Hết hạn`, `Hết lượt`, `Đã tắt`), form tạo/sửa chia nhóm, dialog chi tiết số liệu thật và dialog xác nhận bật/tắt trạng thái.
+  - `frontend/src/features/voucher/pages/SellerVouchersPage.jsx`, `routes/AppRouter.jsx`, `components/layout/AppShell.jsx`: Tạo trang `/seller/vouchers` với tìm kiếm, lọc trạng thái (`Tất cả`, `ACTIVE`, `INACTIVE`), phân trang, bảng desktop + card mobile, bảo vệ bằng `ProtectedRoute allowedRoles={['SELLER']}` và thêm liên kết `Voucher` vào thanh điều hướng Seller.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 91 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3234 modules, `1.83s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho tạo/sửa/bật-tắt, tìm kiếm/lọc/phân trang và responsive trên `/seller/vouchers`.
+- **Bước tiếp theo**:
+  - Task 13.4.3: Triển khai Admin Voucher Management (`PLATFORM` & `SHIPPING`) trên Frontend.

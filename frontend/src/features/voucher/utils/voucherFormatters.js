@@ -54,6 +54,7 @@ export function checkVoucherMinOrderEligibility(voucher, baseAmount) {
 
 const VOUCHER_ERROR_MESSAGES = {
   VOUCHER_NOT_FOUND: 'Mã voucher không tồn tại hoặc đã hết hạn / ngừng áp dụng.',
+  VOUCHER_CODE_EXISTS: 'Mã voucher này đã tồn tại trong hệ thống. Vui lòng chọn mã khác.',
   VOUCHER_EXPIRED: 'Voucher đã hết hạn sử dụng.',
   VOUCHER_NOT_STARTED: 'Voucher chưa đến thời gian bắt đầu áp dụng.',
   VOUCHER_INACTIVE: 'Voucher hiện đang tạm ngưng hoạt động.',
@@ -62,6 +63,11 @@ const VOUCHER_ERROR_MESSAGES = {
   VOUCHER_USER_LIMIT_REACHED: 'Bạn đã dùng hết số lượt cho phép của voucher này.',
   VOUCHER_STORE_MISMATCH: 'Voucher này không áp dụng cho cửa hàng đã chọn.',
   INVALID_VOUCHER_SCOPE: 'Loại voucher không phù hợp với vị trí áp dụng.',
+  INVALID_DISCOUNT_VALUE: 'Giá trị giảm giá không hợp lệ.',
+  INVALID_MAX_DISCOUNT: 'Mức giảm tối đa chỉ áp dụng cho voucher phần trăm và phải lớn hơn 0.',
+  INVALID_MIN_ORDER_AMOUNT: 'Đơn hàng tối thiểu không được âm.',
+  INVALID_USAGE_LIMIT: 'Giới hạn lượt sử dụng phải lớn hơn 0 và không nhỏ hơn số lượt đã dùng.',
+  INVALID_VOUCHER_DATES: 'Thời gian kết thúc phải sau thời gian bắt đầu.',
   UNSUPPORTED_VOUCHER_SCOPE: 'Voucher vận chuyển chưa được hỗ trợ trong bước thanh toán hiện tại.',
   DUPLICATE_STORE_VOUCHER: 'Mỗi cửa hàng chỉ được áp dụng tối đa 1 Shop Voucher.',
 }

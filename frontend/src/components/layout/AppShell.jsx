@@ -15,6 +15,7 @@ import {
   ShoppingCart,
   Sparkles,
   Store,
+  Ticket,
   Truck,
   User as UserIcon,
   UserCheck,
@@ -104,6 +105,10 @@ export function AppShell({ children }) {
                 <NavLink to="/seller/products" className={navLinkClass}>
                   <Package className="size-4" aria-hidden="true" />
                   QL Sản phẩm
+                </NavLink>
+                <NavLink to="/seller/vouchers" className={navLinkClass}>
+                  <Ticket className="size-4" aria-hidden="true" />
+                  Voucher
                 </NavLink>
                 <NavLink to="/seller/store" className={navLinkClass}>
                   <Store className="size-4" aria-hidden="true" />
