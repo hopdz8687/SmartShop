@@ -12,6 +12,7 @@ import {
   Package,
   ReceiptText,
   RotateCcw,
+  Scale,
   ShoppingBag,
   ShoppingCart,
   Sparkles,
@@ -147,9 +148,13 @@ export function AppShell({ children }) {
                   <Truck className="size-4" aria-hidden="true" />
                   Giao hàng
                 </NavLink>
-                <NavLink to="/admin/payments" className={navLinkClass}>
+                <NavLink to="/admin/payments" end className={navLinkClass}>
                   <Banknote className="size-4" aria-hidden="true" />
                   Thu COD
+                </NavLink>
+                <NavLink to="/admin/payments/reconciliation" className={navLinkClass}>
+                  <Scale className="size-4" aria-hidden="true" />
+                  Đối soát VNPay
                 </NavLink>
                 <NavLink to="/admin/vouchers" className={navLinkClass}>
                   <Ticket className="size-4" aria-hidden="true" />

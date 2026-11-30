@@ -30,6 +30,8 @@ import { SellerReturnsPage } from '@/features/returns/pages/SellerReturnsPage'
 import { SellerReturnDetailPage } from '@/features/returns/pages/SellerReturnDetailPage'
 import { AdminReturnsPage } from '@/features/returns/pages/AdminReturnsPage'
 import { AdminReturnDetailPage } from '@/features/returns/pages/AdminReturnDetailPage'
+import { AdminReconciliationPage } from '@/features/payment/pages/AdminReconciliationPage'
+import { AdminReconciliationDetailPage } from '@/features/payment/pages/AdminReconciliationDetailPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
@@ -81,6 +83,8 @@ export function AppRouter() {
           <Route path="/admin/categories" element={<AdminCategoriesPage />} />
           <Route path="/admin/shipments" element={<AdminShipmentsPage />} />
           <Route path="/admin/payments" element={<AdminCodPaymentsPage />} />
+          <Route path="/admin/payments/reconciliation" element={<AdminReconciliationPage />} />
+          <Route path="/admin/payments/transactions/:id" element={<AdminReconciliationDetailPage />} />
           <Route path="/admin/vouchers" element={<AdminVouchersPage />} />
           <Route path="/admin/returns" element={<AdminReturnsPage />} />
           <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />

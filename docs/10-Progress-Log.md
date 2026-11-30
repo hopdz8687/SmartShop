@@ -1116,3 +1116,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 152, Failures: 0, Errors: 0, Skipped: 1** (`AdminPaymentReconciliationIntegrationTest`: 6/6 PASS; toàn bộ các test VNPay/Order/Return/Voucher khác đều PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa triển khai Frontend Admin Reconciliation, Refund API hoặc kết nối VNPay Sandbox thực. Không thêm Flyway migration mới (dùng schema V5).
+
+### Task FE 1 – Admin Payment Reconciliation UI (Frontend)
+
+- **Mục tiêu**: Triển khai giao diện Admin đối soát thanh toán VNPay (`AdminReconciliationPage`, `AdminReconciliationDetailPage`, `ReconcileTransactionDialog`) tích hợp với 3 API Backend của Task 16.2.3.
+- **Thay đổi**:
+  - `frontend/src/features/payment/api/reconciliationApi.js`, `hooks/useReconciliation.js`, `schemas/reconciliationSchema.js`, `utils/reconciliationFormatters.js`: API client (`GET /admin/payments/reconciliation`, `GET /admin/payments/transactions/{id}`, `PUT /admin/payments/transactions/{id}/reconcile`), TanStack Query hooks, Zod validation cho 3 outcome (`SETTLED_MANUALLY`, `REFUNDED_TO_CUSTOMER`, `DUPLICATE_OR_INVALID`), và error mapping.
+  - `frontend/src/features/payment/components/{ReconciliationStatusBadge,ReconcileTransactionDialog}.jsx`: Badge trạng thái/outcome, modal đối soát 2 bước xác nhận với form động theo từng outcome, cảnh báo nghiệp vụ, `useReducedMotion()`, Escape-to-close và accessibility.
+  - `frontend/src/features/payment/pages/{AdminReconciliationPage,AdminReconciliationDetailPage}.jsx`: Trang danh sách (3 thẻ tóm tắt từ dữ liệu API thật, lọc theo trạng thái/tìm kiếm `txnRef`/`orderCode`/lọc `orderId`, bảng desktop + card mobile, skeleton/empty/error/retry, phân trang) và trang chi tiết (thông tin giao dịch VNPay, đơn hàng & khách hàng, kết quả đối soát, bảng phân bổ `SellerOrder`/`Store`/`Payment`).
+  - `frontend/src/routes/AppRouter.jsx` & `frontend/src/components/layout/AppShell.jsx`: Đăng ký route `/admin/payments/reconciliation`, `/admin/payments/transactions/:id` (`ProtectedRoute allowedRoles={['ADMIN']}`) và link điều hướng "Đối soát VNPay" trong Admin navbar.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác (0 warnings trong code mới).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.83s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa kiểm tra trực tiếp trên Chrome do Chrome remote debugging (`DevToolsActivePort`) chưa được bật tại thời điểm chạy; chưa cài thêm thư viện ngoài.
