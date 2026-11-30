@@ -753,3 +753,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3.11s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E kết nối trực tiếp với Google Gemini API thật cho hội thoại nhiều lượt.
+
+### Điều chỉnh UI Hợp AI – Ô nhập chat thống nhất
+
+**Ngày hoàn thành:** 30/11/2026
+
+- **Thay đổi thực tế**:
+  - Loại bỏ bộ chọn chế độ **Tư vấn & So sánh** / **Tìm kiếm nhanh** khỏi [AiComposer.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/components/AiComposer.jsx), giữ một ô nhập chat thống nhất.
+  - Cập nhật [AiAssistantPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/pages/AiAssistantPage.jsx) luôn gửi câu hỏi qua `POST /api/v1/ai/chat` kèm session `history` (tối đa 10 tin nhắn), để Backend `ConversationIntentClassifier` tự phân loại `GENERAL` hoặc `SHOPPING`, và giữ nguyên cơ chế reset sạch ngữ cảnh khi nhấn **Cuộc trò chuyện mới**.
+  - Cập nhật [aiSuggestions.js](file:///c:/Projects/SmartShop/frontend/src/features/ai/data/aiSuggestions.js) và [AiWelcomeScreen.jsx](file:///c:/Projects/SmartShop/frontend/src/features/ai/components/AiWelcomeScreen.jsx): gỡ thuộc tính `mode` khỏi gợi ý, cập nhật nội dung chào mừng & gợi ý đa chủ đề cho **Hợp AI**.
+  - Giữ nguyên API `/api/v1/ai/search` và toàn bộ logic phân loại ở Backend.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (1.68s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E cho luồng hội thoại đa lượt, chuyển chủ đề và reset conversation với Backend đang chạy.

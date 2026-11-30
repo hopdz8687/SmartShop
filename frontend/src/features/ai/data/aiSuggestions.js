@@ -2,16 +2,16 @@ export const AI_MAX_MESSAGE_LENGTH = 500
 
 export const AI_CAPABILITIES = [
   {
-    id: 'natural-search',
-    icon: 'search',
-    title: 'Tìm kiếm tự nhiên',
-    description: 'Hiểu nhu cầu, danh mục và khoảng giá từ câu hỏi thường ngày.',
+    id: 'general-chat',
+    icon: 'sparkles',
+    title: 'Trò chuyện đa chủ đề',
+    description: 'Tâm sự đời thường, hỏi đáp học tập, lập trình và công nghệ tự nhiên.',
   },
   {
-    id: 'budget-advice',
-    icon: 'wallet',
-    title: 'Tư vấn theo ngân sách',
-    description: 'Gợi ý lựa chọn tối ưu trong tầm giá bạn mong muốn.',
+    id: 'natural-search',
+    icon: 'search',
+    title: 'Tìm kiếm & Tư vấn',
+    description: 'Hiểu nhu cầu và ngân sách để gợi ý sản phẩm đang mở bán trên SmartShop.',
   },
   {
     id: 'compare',
@@ -24,8 +24,7 @@ export const AI_CAPABILITIES = [
 export const AI_SUGGESTED_PROMPTS = [
   {
     id: 'budget-headphones',
-    category: 'Tìm kiếm',
-    mode: 'search',
+    category: 'Mua sắm',
     icon: 'search',
     title: 'Tai nghe dưới 500.000đ',
     prompt: 'Tìm giúp tôi tai nghe bluetooth dưới 500.000đ đang còn hàng',
@@ -33,25 +32,22 @@ export const AI_SUGGESTED_PROMPTS = [
   {
     id: 'compare-options',
     category: 'So sánh',
-    mode: 'chat',
     icon: 'scale',
-    title: 'So sánh lựa chọn bán chạy',
-    prompt: 'So sánh giúp tôi các mẫu áo thun cotton phổ biến và giá tốt nhất',
+    title: 'So sánh sản phẩm',
+    prompt: 'So sánh giúp tôi iQOO Z9 Turbo và Samsung S24 Ultra',
   },
   {
-    id: 'gift-suggestion',
-    category: 'Tư vấn',
-    mode: 'chat',
+    id: 'tech-learning',
+    category: 'Học tập',
     icon: 'sparkles',
-    title: 'Gợi ý quà tặng công nghệ',
-    prompt: 'Tư vấn phụ kiện công nghệ làm quà tặng trong khoảng 300k đến 700k',
+    title: 'Giải thích kiến thức IT',
+    prompt: 'Mình đang học Java, giải thích OOP giúp mình dễ hiểu nhé',
   },
   {
-    id: 'quick-search',
-    category: 'Tìm nhanh',
-    mode: 'search',
+    id: 'friendly-greeting',
+    category: 'Trò chuyện',
     icon: 'wallet',
-    title: 'Sản phẩm mới về hôm nay',
-    prompt: 'Tìm các sản phẩm nổi bật mới mở bán trên SmartShop',
+    title: 'Làm quen với Hợp AI',
+    prompt: 'Xin chào Hợp AI, hôm nay bạn thế nào?',
   },
 ]

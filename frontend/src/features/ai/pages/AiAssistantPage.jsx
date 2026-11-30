@@ -8,10 +8,7 @@ import { AiMessageBubble } from '@/features/ai/components/AiMessageBubble'
 import { AiThinkingIndicator } from '@/features/ai/components/AiThinkingIndicator'
 import { AiWelcomeScreen } from '@/features/ai/components/AiWelcomeScreen'
 import { AI_MAX_MESSAGE_LENGTH } from '@/features/ai/data/aiSuggestions'
-import {
-  useAiChatMutation,
-  useAiSearchMutation,
-} from '@/features/ai/hooks/useAiAssistant'
+import { useAiChatMutation } from '@/features/ai/hooks/useAiAssistant'
 import { useAuth } from '@/hooks/useAuth'
 
 const MAX_SESSION_HISTORY_ITEMS = 10
@@ -41,13 +38,11 @@ export function AiAssistantPage() {
   const { user } = useAuth()
   const [messages, setMessages] = useState([])
   const [draft, setDraft] = useState('')
-  const [mode, setMode] = useState('chat')
   const [validationError, setValidationError] = useState(null)
   const [requestError, setRequestError] = useState(null)
 
   const chatMutation = useAiChatMutation()
-  const searchMutation = useAiSearchMutation()
-  const isLoading = chatMutation.isPending || searchMutation.isPending
+  const isLoading = chatMutation.isPending
 
   const bottomAnchorRef = useRef(null)
   const sessionIdRef = useRef(0)
@@ -57,7 +52,7 @@ export function AiAssistantPage() {
   }, [messages.length, isLoading, requestError])
 
   const executeRequest = useCallback(
-    async (trimmedText, targetMode, appendUserBubble, historySnapshot) => {
+    async (trimmedText, appendUserBubble, historySnapshot) => {
       if (isLoading) return
 
       const currentSessionId = sessionIdRef.current
@@ -70,20 +65,16 @@ export function AiAssistantPage() {
           id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'user',
           content: trimmedText,
-          mode: targetMode,
           createdAt: new Date().toISOString(),
         }
         setMessages((prev) => [...prev, userMessage])
       }
 
       try {
-        const res =
-          targetMode === 'search'
-            ? await searchMutation.mutateAsync(trimmedText)
-            : await chatMutation.mutateAsync({
-                message: trimmedText,
-                history: historySnapshot,
-              })
+        const res = await chatMutation.mutateAsync({
+          message: trimmedText,
+          history: historySnapshot,
+        })
 
         // Ignore stale response if user started a new conversation while awaiting
         if (sessionIdRef.current !== currentSessionId) return
@@ -91,14 +82,11 @@ export function AiAssistantPage() {
         const payload = res?.data || {}
         const products = Array.isArray(payload.products) ? payload.products : []
         const isShopping =
-          targetMode === 'search' ||
-          Boolean(payload.appliedFilters) ||
-          products.length > 0
+          Boolean(payload.appliedFilters) || products.length > 0
 
         const assistantMessage = {
           id: `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'assistant',
-          mode: targetMode,
           isShopping,
           content:
             payload.reply ||
@@ -116,18 +104,17 @@ export function AiAssistantPage() {
         setRequestError({
           message:
             error?.message ||
-            'Không thể kết nối tới trợ lý AI. Vui lòng thử lại.',
+            'Không thể kết nối tới Hợp AI. Vui lòng thử lại.',
           prompt: trimmedText,
-          mode: targetMode,
           history: historySnapshot,
         })
       }
     },
-    [isLoading, chatMutation, searchMutation],
+    [isLoading, chatMutation],
   )
 
   const submitPrompt = useCallback(
-    (rawText, overrideMode) => {
+    (rawText) => {
       const trimmed = rawText.trim()
       if (!trimmed) {
         setValidationError('Vui lòng nhập nội dung câu hỏi trước khi gửi.')
@@ -141,25 +128,15 @@ export function AiAssistantPage() {
       }
       if (isLoading) return
 
-      const targetMode = overrideMode || mode
-      if (overrideMode && overrideMode !== mode) {
-        setMode(overrideMode)
-      }
-      const historySnapshot =
-        targetMode === 'chat' ? buildSessionHistory(messages) : []
-      executeRequest(trimmed, targetMode, true, historySnapshot)
+      const historySnapshot = buildSessionHistory(messages)
+      executeRequest(trimmed, true, historySnapshot)
     },
-    [isLoading, mode, messages, executeRequest],
+    [isLoading, messages, executeRequest],
   )
 
   const handleRetry = () => {
     if (!requestError || isLoading) return
-    executeRequest(
-      requestError.prompt,
-      requestError.mode,
-      false,
-      requestError.history || [],
-    )
+    executeRequest(requestError.prompt, false, requestError.history || [])
   }
 
   const handleComposerChange = (nextValue) => {
@@ -172,7 +149,6 @@ export function AiAssistantPage() {
   const handleResetConversation = () => {
     sessionIdRef.current += 1
     chatMutation.reset()
-    searchMutation.reset()
     setValidationError(null)
     setRequestError(null)
     setDraft('')
@@ -193,7 +169,7 @@ export function AiAssistantPage() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
-                  Trợ lý AI SmartShop
+                  Hợp AI • SmartShop
                 </h1>
                 <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                   <span
@@ -208,7 +184,7 @@ export function AiAssistantPage() {
                 </span>
               </div>
               <p className="truncate text-xs text-muted-foreground">
-                Tìm kiếm tự nhiên, tư vấn theo ngân sách và so sánh sản phẩm trong catalog
+                Trò chuyện tự nhiên, hỏi đáp kiến thức và tìm kiếm, tư vấn, so sánh sản phẩm SmartShop
               </p>
             </div>
           </div>
@@ -248,7 +224,7 @@ export function AiAssistantPage() {
               {requestError && !isLoading && (
                 <Alert variant="destructive" className="shadow-xs">
                   <AlertCircle className="size-4" aria-hidden="true" />
-                  <AlertTitle>Không thể nhận phản hồi từ Trợ lý AI</AlertTitle>
+                  <AlertTitle>Không thể nhận phản hồi từ Hợp AI</AlertTitle>
                   <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3">
                     <span>{requestError.message}</span>
                     <Button
@@ -274,8 +250,6 @@ export function AiAssistantPage() {
           value={draft}
           onChange={handleComposerChange}
           onSubmit={() => submitPrompt(draft)}
-          mode={mode}
-          onModeChange={setMode}
           isLoading={isLoading}
           validationError={validationError}
         />

@@ -29,15 +29,15 @@ export function AiWelcomeScreen({ userName, onSelectPrompt, disabled }) {
         <div className="relative flex flex-col gap-4">
           <div className="inline-flex w-fit items-center gap-2 rounded-full border border-primary/20 bg-card px-3 py-1 text-xs font-semibold text-primary shadow-2xs">
             <Sparkles className="size-3.5" aria-hidden="true" />
-            Trợ lý mua sắm SmartShop
+            Hợp AI • SmartShop
           </div>
 
           <div className="space-y-2">
             <h2 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              Xin chào{greetingName}, bạn đang tìm sản phẩm nào hôm nay?
+              Xin chào{greetingName}, mình là Hợp AI — hôm nay bạn cần gì?
             </h2>
             <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Mô tả nhu cầu, khoảng giá hoặc sản phẩm bạn muốn so sánh. Trợ lý AI sẽ tổng hợp gợi ý dựa trên catalog sản phẩm đang mở bán và còn hàng trên SmartShop.
+              Bạn có thể trò chuyện tự nhiên về học tập, công nghệ, cuộc sống hoặc nhờ mình tìm kiếm, tư vấn và so sánh sản phẩm đang mở bán trên SmartShop.
             </p>
           </div>
 
@@ -84,7 +84,7 @@ export function AiWelcomeScreen({ userName, onSelectPrompt, disabled }) {
                 key={item.id}
                 type="button"
                 disabled={disabled}
-                onClick={() => onSelectPrompt(item.prompt, item.mode)}
+                onClick={() => onSelectPrompt(item.prompt)}
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.24, delay: prefersReducedMotion ? 0 : idx * 0.04 }}
