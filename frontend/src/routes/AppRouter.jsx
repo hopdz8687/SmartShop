@@ -24,6 +24,12 @@ import { SellerStorePage } from '@/features/store/pages/SellerStorePage'
 import { StoreDetailPage } from '@/features/store/pages/StoreDetailPage'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
+import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
+import { CustomerReturnDetailPage } from '@/features/returns/pages/CustomerReturnDetailPage'
+import { SellerReturnsPage } from '@/features/returns/pages/SellerReturnsPage'
+import { SellerReturnDetailPage } from '@/features/returns/pages/SellerReturnDetailPage'
+import { AdminReturnsPage } from '@/features/returns/pages/AdminReturnsPage'
+import { AdminReturnDetailPage } from '@/features/returns/pages/AdminReturnDetailPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
@@ -53,6 +59,8 @@ export function AppRouter() {
           <Route path="/ai-assistant" element={<AiAssistantPage />} />
           <Route path="/orders" element={<OrdersPage />} />
           <Route path="/orders/:id" element={<OrderDetailPage />} />
+          <Route path="/returns" element={<CustomerReturnsPage />} />
+          <Route path="/returns/:id" element={<CustomerReturnDetailPage />} />
           <Route path="/addresses" element={<AddressesPage />} />
           <Route path="/seller-application" element={<SellerApplicationPage />} />
         </Route>
@@ -61,6 +69,8 @@ export function AppRouter() {
           <Route path="/seller/store" element={<SellerStorePage />} />
           <Route path="/seller/orders" element={<SellerOrdersPage />} />
           <Route path="/seller/orders/:id" element={<SellerOrderDetailPage />} />
+          <Route path="/seller/returns" element={<SellerReturnsPage />} />
+          <Route path="/seller/returns/:id" element={<SellerReturnDetailPage />} />
           <Route path="/seller/vouchers" element={<SellerVouchersPage />} />
           <Route path="/seller/products" element={<SellerProductsPage />} />
           <Route path="/seller/products/new" element={<SellerProductFormPage />} />
@@ -72,6 +82,8 @@ export function AppRouter() {
           <Route path="/admin/shipments" element={<AdminShipmentsPage />} />
           <Route path="/admin/payments" element={<AdminCodPaymentsPage />} />
           <Route path="/admin/vouchers" element={<AdminVouchersPage />} />
+          <Route path="/admin/returns" element={<AdminReturnsPage />} />
+          <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />
           <Route
             path="/admin/seller-applications"
             element={<AdminSellerApplicationsPage />}

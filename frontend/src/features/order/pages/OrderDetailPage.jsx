@@ -8,6 +8,7 @@ import {
   Banknote,
   CheckCircle2,
   Package,
+  RotateCcw,
   Store,
   Ticket,
   XCircle,
@@ -33,6 +34,8 @@ import {
   PaymentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
 import { RecipientInfoCard } from '@/features/order/components/RecipientInfoCard'
+import { CreateReturnDialog } from '@/features/returns/components/CreateReturnDialog'
+import { useCreateReturnMutation } from '@/features/returns/hooks/useReturns'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrderDetailPage() {
@@ -40,7 +43,9 @@ export function OrderDetailPage() {
   const queryClient = useQueryClient()
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelError, setCancelError] = useState(null)
+  const [returnTarget, setReturnTarget] = useState(null)
   const [feedback, setFeedback] = useState(null)
+  const createReturnMutation = useCreateReturnMutation()
 
   const orderQuery = useQuery({
     queryKey: ['orders', 'detail', id],
@@ -211,6 +216,21 @@ export function OrderDetailPage() {
                         >
                           <XCircle className="size-3.5" aria-hidden="true" />
                           Hủy đơn
+                        </Button>
+                      )}
+                      {so.status === 'DELIVERED' && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            createReturnMutation.reset()
+                            setReturnTarget(so)
+                          }}
+                          className="h-7 cursor-pointer px-2.5 text-xs"
+                        >
+                          <RotateCcw className="size-3.5" aria-hidden="true" />
+                          Yêu cầu trả hàng
                         </Button>
                       )}
                     </div>
@@ -417,6 +437,34 @@ export function OrderDetailPage() {
         error={cancelError}
         actor="CUSTOMER"
         targetLabel={cancelTarget?.label || ''}
+      />
+
+      <CreateReturnDialog
+        open={Boolean(returnTarget)}
+        sellerOrder={returnTarget}
+        isPending={createReturnMutation.isPending}
+        submitError={createReturnMutation.error}
+        onClose={() => {
+          if (!createReturnMutation.isPending) {
+            setReturnTarget(null)
+          }
+        }}
+        onSubmit={async (payload) => {
+          if (!returnTarget) return
+          try {
+            const res = await createReturnMutation.mutateAsync({
+              sellerOrderId: returnTarget.id,
+              payload,
+            })
+            setReturnTarget(null)
+            setFeedback({
+              type: 'success',
+              message: `Đã gửi yêu cầu trả hàng ${res?.data?.returnCode || ''}. Bạn có thể theo dõi tại mục Trả hàng.`,
+            })
+          } catch {
+            // Lỗi hiển thị trực tiếp trong CreateReturnDialog
+          }
+        }}
       />
     </AppShell>
   )

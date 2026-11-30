@@ -1004,4 +1004,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (chạy trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 120, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped có sẵn ở `UserRoleIntegrationTest`; `ReturnIntegrationTest`: 4/4 PASS).
 - **Bước tiếp theo**:
-  - Task 15.3: Triển khai giao diện Return & Refund cho Customer, Seller và Admin trên Frontend.
+  - Task 15.3: Đã hoàn thành.
+
+### Task 15.3 – Frontend Return & Refund (Customer + Seller + Admin)
+
+- **Mục tiêu**: Xây dựng giao diện Đổi trả / Hoàn tiền hoàn chỉnh cho 3 vai trò `CUSTOMER`, `SELLER`, `ADMIN`, tích hợp đầy đủ Backend API Task 15.2 (không gửi `returnShippedAt` từ Frontend, ẩn thông tin ngân hàng ở Seller UI).
+- **Thay đổi**:
+  - `frontend/src/features/returns/{api/returnApi.js,hooks/useReturns.js,schemas/returnSchema.js,utils/returnFormatters.js}`: API client, TanStack Query hooks, Zod validation và thông báo lỗi theo Backend contract.
+  - `frontend/src/features/returns/components/{ReturnStatusBadge.jsx,ReturnTimeline.jsx,CreateReturnDialog.jsx}`: Badge trạng thái 8 giá trị, timeline tiến trình kèm timestamp thực tế và modal tạo yêu cầu trả hàng từ `OrderDetailPage`.
+  - **Customer**: `OrderDetailPage.jsx` (nút **Yêu cầu trả hàng** cho `SellerOrder` ở `DELIVERED`), `CustomerReturnsPage.jsx` (`/returns`), `CustomerReturnDetailPage.jsx` (`/returns/:id` với hủy khi `REQUESTED`/`APPROVED` và khiếu nại 48h khi `REJECTED`).
+  - **Seller**: `SellerReturnsPage.jsx` (`/seller/returns`), `SellerReturnDetailPage.jsx` (`/seller/returns/:id` với lọc trạng thái, duyệt/từ chối, chọn ĐVVC từ `/shipping-providers` và mã vận đơn chiều về, xác nhận nhận hàng kèm `restock`, không hiển thị thông tin ngân hàng).
+  - **Admin**: `AdminReturnsPage.jsx` (`/admin/returns`), `AdminReturnDetailPage.jsx` (`/admin/returns/:id` với xử lý `DISPUTED`, nhận hàng thay Seller, xác nhận hoàn tiền `REFUNDED` kèm `includeShippingFee` cho lỗi Shop/vận chuyển).
+  - `frontend/src/routes/AppRouter.jsx`, `frontend/src/components/layout/AppShell.jsx`: Đăng ký route phân quyền và thêm liên kết điều hướng cho cả 3 vai trò.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 113 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3256 modules, `1.91s`).
+- **Chưa xác minh / Lưu ý**:
+  - Browser E2E với dữ liệu Backend thực cho các luồng Customer/Seller/Admin: **NOT RUN** (Chrome chưa bật remote debugging để agent kiểm thử trực tiếp trên trình duyệt).

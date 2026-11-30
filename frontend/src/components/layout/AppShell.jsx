@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Package,
   ReceiptText,
+  RotateCcw,
   ShoppingBag,
   ShoppingCart,
   Sparkles,
@@ -85,6 +86,10 @@ export function AppShell({ children }) {
                   <Sparkles className="size-4" aria-hidden="true" />
                   Trợ lý AI
                 </NavLink>
+                <NavLink to="/returns" className={navLinkClass}>
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Trả hàng
+                </NavLink>
                 <NavLink to="/addresses" className={navLinkClass}>
                   <MapPin className="size-4" aria-hidden="true" />
                   Sổ địa chỉ
@@ -101,6 +106,10 @@ export function AppShell({ children }) {
                 <NavLink to="/seller/orders" className={navLinkClass}>
                   <ClipboardCheck className="size-4" aria-hidden="true" />
                   Đơn hàng
+                </NavLink>
+                <NavLink to="/seller/returns" className={navLinkClass}>
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Đổi trả
                 </NavLink>
                 <NavLink to="/seller/products" className={navLinkClass}>
                   <Package className="size-4" aria-hidden="true" />
@@ -145,6 +154,10 @@ export function AppShell({ children }) {
                 <NavLink to="/admin/vouchers" className={navLinkClass}>
                   <Ticket className="size-4" aria-hidden="true" />
                   Voucher
+                </NavLink>
+                <NavLink to="/admin/returns" className={navLinkClass}>
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                  Đổi trả
                 </NavLink>
               </>
             )}
