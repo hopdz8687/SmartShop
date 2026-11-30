@@ -325,11 +325,22 @@ class CartAndCheckoutIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.orderStatus").value("PENDING"))
-                .andExpect(jsonPath("$.data.totalAmount").value(4000000))
+                .andExpect(jsonPath("$.data.subtotal").value(4000000))
+                .andExpect(jsonPath("$.data.shippingFee").value(50000))
+                .andExpect(jsonPath("$.data.discountAmount").value(0))
+                .andExpect(jsonPath("$.data.totalAmount").value(4050000))
                 .andExpect(jsonPath("$.data.recipientName").value("Nguyen Van A"))
                 .andExpect(jsonPath("$.data.sellerOrders.length()").value(2))
+                .andExpect(jsonPath("$.data.sellerOrders[0].subtotal").value(1000000))
+                .andExpect(jsonPath("$.data.sellerOrders[0].shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.sellerOrders[0].totalAmount").value(1025000))
                 .andExpect(jsonPath("$.data.sellerOrders[0].payment.paymentMethod").value("COD"))
-                .andExpect(jsonPath("$.data.sellerOrders[0].payment.paymentStatus").value("PENDING"));
+                .andExpect(jsonPath("$.data.sellerOrders[0].payment.paymentStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.sellerOrders[0].payment.amount").value(1025000))
+                .andExpect(jsonPath("$.data.sellerOrders[1].subtotal").value(3000000))
+                .andExpect(jsonPath("$.data.sellerOrders[1].shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.sellerOrders[1].totalAmount").value(3025000))
+                .andExpect(jsonPath("$.data.sellerOrders[1].payment.amount").value(3025000));
 
             // Verify stock decremented for v1 (10->8) and v2 (5->4), untouched for v3 (20)
             assertThat(variantRepository.findById(v1.getId()).orElseThrow().getStockQuantity()).isEqualTo(8);
@@ -426,6 +437,152 @@ class CartAndCheckoutIntegrationTest {
                         }
                         """.formatted(item1Id)))
                 .andExpect(status().isForbidden());
+        }
+
+        @Test
+        void shouldChargeSingleStoreShippingFee25000AndMatchPreview() throws Exception {
+            User customer = createUser("CUSTOMER");
+            String token = tokenFor(customer, "CUSTOMER");
+
+            User seller = createUser("SELLER");
+            Store store = createStore(seller, "Single Store");
+            Category cat = createCategory("Single Cat");
+            ProductVariant variant = createProductWithVariant(
+                store, cat, "Mouse", "Wireless", new BigDecimal("250000"), 10
+            );
+
+            Long itemId = addItemAndGetCartItemId(token, variant.getId(), 2); // 500,000
+
+            long orderCountBefore = orderRepository.count();
+            long sellerOrderCountBefore = sellerOrderRepository.count();
+            long paymentCountBefore = paymentRepository.count();
+
+            // 1. Preview should calculate 25,000 shipping without creating records or changing stock
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d],
+                          "shippingProvince": "Ho Chi Minh"
+                        }
+                        """.formatted(itemId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.subtotal").value(500000))
+                .andExpect(jsonPath("$.data.shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.discountAmount").value(0))
+                .andExpect(jsonPath("$.data.totalAmount").value(525000))
+                .andExpect(jsonPath("$.data.shippingMethod").value("STANDARD"))
+                .andExpect(jsonPath("$.data.storeCount").value(1))
+                .andExpect(jsonPath("$.data.stores[0].subtotal").value(500000))
+                .andExpect(jsonPath("$.data.stores[0].shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.stores[0].totalAmount").value(525000));
+
+            assertThat(orderRepository.count()).isEqualTo(orderCountBefore);
+            assertThat(sellerOrderRepository.count()).isEqualTo(sellerOrderCountBefore);
+            assertThat(paymentRepository.count()).isEqualTo(paymentCountBefore);
+            assertThat(variantRepository.findById(variant.getId()).orElseThrow().getStockQuantity()).isEqualTo(10);
+            assertThat(cartItemRepository.findById(itemId)).isPresent();
+
+            // 2. Actual checkout must apply the exact same calculation and update COD payment amount
+            mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d],
+                          "recipientName": "Nguyen Van C",
+                          "recipientPhone": "0909111222",
+                          "shippingProvince": "Ho Chi Minh",
+                          "shippingWard": "Ben Nghe",
+                          "shippingAddress": "456 Nguyen Hue"
+                        }
+                        """.formatted(itemId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.subtotal").value(500000))
+                .andExpect(jsonPath("$.data.shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.totalAmount").value(525000))
+                .andExpect(jsonPath("$.data.sellerOrders[0].shippingFee").value(25000))
+                .andExpect(jsonPath("$.data.sellerOrders[0].totalAmount").value(525000))
+                .andExpect(jsonPath("$.data.sellerOrders[0].payment.amount").value(525000));
+        }
+
+        @Test
+        void shouldPreviewTwoStoresWith50000TotalShippingAndRejectUnauthorizedOrInsufficientStock() throws Exception {
+            User customer1 = createUser("CUSTOMER");
+            User customer2 = createUser("CUSTOMER");
+            String token1 = tokenFor(customer1, "CUSTOMER");
+            String token2 = tokenFor(customer2, "CUSTOMER");
+
+            User seller1 = createUser("SELLER");
+            Store store1 = createStore(seller1, "Preview Store 1");
+            User seller2 = createUser("SELLER");
+            Store store2 = createStore(seller2, "Preview Store 2");
+            Category cat = createCategory("Preview Cat");
+
+            ProductVariant v1 = createProductWithVariant(
+                store1, cat, "P1", "Std", new BigDecimal("100000"), 5
+            );
+            ProductVariant v2 = createProductWithVariant(
+                store2, cat, "P2", "Std", new BigDecimal("200000"), 5
+            );
+
+            Long item1Id = addItemAndGetCartItemId(token1, v1.getId(), 1);
+            Long item2Id = addItemAndGetCartItemId(token1, v2.getId(), 2);
+
+            // Multi-store preview: 100,000 + 400,000 = 500,000 subtotal; 25,000 * 2 = 50,000 shipping; 550,000 total
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token1)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d, %d]
+                        }
+                        """.formatted(item1Id, item2Id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.subtotal").value(500000))
+                .andExpect(jsonPath("$.data.shippingFee").value(50000))
+                .andExpect(jsonPath("$.data.totalAmount").value(550000))
+                .andExpect(jsonPath("$.data.storeCount").value(2));
+
+            // Another user cannot preview customer1's cart item
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token2)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d]
+                        }
+                        """.formatted(item1Id)))
+                .andExpect(status().isForbidden());
+
+            // Non-existent cart item rejected
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token1)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [999999]
+                        }
+                        """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode").value("CART_ITEM_NOT_FOUND"));
+
+            // Insufficient stock rejected in preview
+            v2.setStockQuantity(1);
+            variantRepository.saveAndFlush(v2);
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token1)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d]
+                        }
+                        """.formatted(item2Id)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("INSUFFICIENT_STOCK"));
         }
     }
 }

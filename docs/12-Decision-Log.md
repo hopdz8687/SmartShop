@@ -77,7 +77,7 @@ OrderService tính trạng thái từ các Seller Order chưa hủy:
 1. Chính sách duyệt/kiểm duyệt Product trước khi hiển thị công khai.
 2. Actor và quy trình chính xác xác nhận COD đã thu (`PAID`): trong MVP (Task 07.9, 28/11/2026), người dùng đã chốt `ADMIN` xác nhận qua `PUT /api/v1/admin/payments/{id}/mark-paid` khi `SellerOrder` = `DELIVERED` và `Payment` = `PENDING`; mở rộng cho shipper/đối soát tự động để sau MVP.
 3. Quy tắc xử lý giao hàng thất bại, hoàn hàng, đổi trả.
-4. Chi tiết công thức phân bổ shipping fee/discount (đã chốt cấp Seller Order, chưa chốt công thức).
+4. Chi tiết công thức phân bổ shipping fee/discount (đã chốt cấp Seller Order; trong Task 12.2 ngày 30/11/2026 đã chốt **phí vận chuyển cố định 25.000 VND cho mỗi `SellerOrder`**, phương thức `STANDARD` mặc định, cấu hình qua `app.shipping.standard-fee`, chưa có free shipping/voucher/carrier integration; công thức `discount_amount` tiếp tục giữ `0` trong MVP).
 5. AI có cho Guest dùng hay bắt buộc đăng nhập.
 6. Nhà cung cấp AI và giới hạn chi phí/rate limit cụ thể.
 7. Dịch vụ lưu ảnh production (hiện chỉ chốt lưu file ngoài DB).

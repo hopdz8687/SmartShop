@@ -794,3 +794,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3223 modules, `1.81s`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E với Backend đang chạy cho hội thoại dài, cuộn lên đọc tin cũ khi nhận phản hồi mới, nhấn gợi ý liên tiếp, retry, reset và responsive trên thiết bị mobile thực tế.
+
+### Task 12.1 & 12.2 – Checkout Audit, Shipping Fee & Checkout Preview
+
+- **Mục tiêu**: Rà soát luồng Checkout, chốt quy tắc phí vận chuyển MVP (25.000 VND cố định mỗi `SellerOrder`, phương thức `STANDARD`), bổ sung API preview phía Server và cập nhật Frontend Checkout & Order Detail.
+- **Thay đổi**:
+  - `backend/src/main/resources/application.properties`: thêm cấu hình `app.shipping.standard-fee=${SHIPPING_STANDARD_FEE:25000.00}`.
+  - `backend/src/main/java/com/smartshop/modules/order/entity/ShippingMethod.java`, `backend/src/main/java/com/smartshop/modules/order/service/ShippingFeeService.java`: tập trung logic tính phí vận chuyển theo từng `SellerOrder`.
+  - `backend/src/main/java/com/smartshop/modules/order/dto/CheckoutPreviewRequest.java`, `CheckoutPreviewResponse.java`, `CheckoutPreviewStoreResponse.java`, `CheckoutPreviewItemResponse.java`: DTO cho API preview.
+  - `backend/src/main/java/com/smartshop/modules/order/service/CheckoutService.java`, `backend/src/main/java/com/smartshop/modules/order/controller/OrderController.java`: bổ sung `POST /api/v1/orders/checkout-preview` (read-only, không trừ kho, không tạo đơn/payment, không xóa giỏ hàng), tái sử dụng cùng logic kiểm tra & tính phí cho cả Preview và Checkout; cập nhật `Order`, `SellerOrder` và `Payment.amount` bao gồm phí vận chuyển.
+  - `backend/src/test/java/com/smartshop/modules/order/CartAndCheckoutIntegrationTest.java`: bổ sung kiểm thử phí ship 1 Shop (25.000đ), 2 Shop (50.000đ), `Payment.amount`, preview read-only, phân quyền preview, thiếu hàng và rollback.
+  - `frontend/src/features/order/api/orderApi.js`, `frontend/src/features/order/pages/CheckoutPage.jsx`, `frontend/src/features/order/pages/OrderDetailPage.jsx`: tích hợp `checkout-preview` với loading/error state, chặn đặt hàng khi preview chưa hợp lệ, hiển thị `subtotal`/`shippingFee`/`totalAmount` theo từng Shop và tổng đơn ở Checkout, màn xác nhận và Order Detail.
+  - `docs/12-Decision-Log.md`: cập nhật quyết định phí vận chuyển cố định 25.000 VND/SellerOrder.
+- **Lệnh & kết quả kiểm thử**:
+  - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 101, Failures: 0, Errors: 0, Skipped: 0`).
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 80 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3223 modules, `1.85s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế cho luồng Checkout Preview, đổi địa chỉ và Order Detail khi kết nối Backend đang chạy.

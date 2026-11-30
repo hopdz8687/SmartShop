@@ -278,7 +278,7 @@ export function OrderDetailPage() {
                       </div>
                     ))}
 
-                    <div className="flex flex-col gap-2 pt-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 pt-3 text-sm sm:flex-row sm:items-end sm:justify-between">
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Banknote className="size-4 text-primary" aria-hidden="true" />
                         <span>
@@ -289,13 +289,33 @@ export function OrderDetailPage() {
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">
-                          Tổng đơn cửa hàng:
-                        </span>
-                        <span className="text-base font-bold text-primary tabular-nums">
-                          {formatCurrency(so.totalAmount)}
-                        </span>
+                      <div className="space-y-1 text-xs sm:min-w-[220px]">
+                        <div className="flex items-center justify-between gap-4 text-muted-foreground">
+                          <span>Tạm tính</span>
+                          <span className="font-medium text-foreground tabular-nums">
+                            {formatCurrency(so.subtotal)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4 text-muted-foreground">
+                          <span>Phí vận chuyển</span>
+                          <span className="font-medium text-foreground tabular-nums">
+                            {formatCurrency(so.shippingFee)}
+                          </span>
+                        </div>
+                        {Number(so.discountAmount || 0) > 0 && (
+                          <div className="flex items-center justify-between gap-4 text-muted-foreground">
+                            <span>Giảm giá</span>
+                            <span className="font-medium text-emerald-700 tabular-nums">
+                              -{formatCurrency(so.discountAmount)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-1 text-sm font-bold">
+                          <span className="text-foreground">Tổng đơn cửa hàng</span>
+                          <span className="text-primary tabular-nums">
+                            {formatCurrency(so.totalAmount)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </CardContent>

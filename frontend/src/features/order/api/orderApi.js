@@ -1,6 +1,11 @@
 import { apiClient } from '@/services/apiClient'
 
 export const orderApi = {
+  async previewCheckout(payload) {
+    const res = await apiClient.post('/orders/checkout-preview', payload)
+    return res.data
+  },
+
   async checkout(payload) {
     const res = await apiClient.post('/orders', payload)
     return res.data

@@ -1,6 +1,8 @@
 package com.smartshop.modules.order.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.order.dto.CheckoutPreviewRequest;
+import com.smartshop.modules.order.dto.CheckoutPreviewResponse;
 import com.smartshop.modules.order.dto.CheckoutRequest;
 import com.smartshop.modules.order.dto.OrderResponse;
 import com.smartshop.modules.order.service.CheckoutService;
@@ -29,6 +31,15 @@ public class OrderController {
     public OrderController(CheckoutService checkoutService, OrderService orderService) {
         this.checkoutService = checkoutService;
         this.orderService = orderService;
+    }
+
+    @PostMapping("/checkout-preview")
+    public ResponseEntity<ApiResponse<CheckoutPreviewResponse>> previewCheckout(
+        @Valid @RequestBody CheckoutPreviewRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        CheckoutPreviewResponse preview = checkoutService.previewCheckout(currentUser.getUserId(), request);
+        return ResponseEntity.ok(ApiResponse.ok("Checkout preview calculated", preview));
     }
 
     @PostMapping

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -13,6 +13,7 @@ import {
   MapPin,
   Package,
   Plus,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Star,
@@ -108,12 +109,13 @@ export function CheckoutPage() {
     return Array.from(map.values())
   }, [selectedItems])
 
-  const totalSubtotal = useMemo(
-    () => selectedItems.reduce((sum, i) => sum + Number(i.subtotal || 0), 0),
+  const selectedCartItemIds = useMemo(
+    () => selectedItems.map((item) => item.id),
     [selectedItems],
   )
 
   const {
+    control,
     register,
     handleSubmit,
     setValue,
@@ -130,6 +132,73 @@ export function CheckoutPage() {
       customerNote: '',
     },
   })
+
+  const [
+    watchedProvince = '',
+    watchedDistrict = '',
+    watchedWard = '',
+    watchedAddress = '',
+  ] = useWatch({
+    control,
+    name: [
+      'shippingProvince',
+      'shippingDistrict',
+      'shippingWard',
+      'shippingAddress',
+    ],
+  })
+
+  const [debouncedAddress, setDebouncedAddress] = useState({
+    province: '',
+    district: '',
+    ward: '',
+    address: '',
+  })
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedAddress({
+        province: watchedProvince.trim(),
+        district: watchedDistrict.trim(),
+        ward: watchedWard.trim(),
+        address: watchedAddress.trim(),
+      })
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [watchedProvince, watchedDistrict, watchedWard, watchedAddress])
+
+  const previewQuery = useQuery({
+    queryKey: [
+      'orders',
+      'checkout-preview',
+      selectedCartItemIds,
+      debouncedAddress.province,
+      debouncedAddress.district,
+      debouncedAddress.ward,
+      debouncedAddress.address,
+    ],
+    queryFn: async () => {
+      const res = await orderApi.previewCheckout({
+        cartItemIds: selectedCartItemIds,
+        shippingProvince: debouncedAddress.province || undefined,
+        shippingDistrict: debouncedAddress.district || undefined,
+        shippingWard: debouncedAddress.ward || undefined,
+        shippingAddress: debouncedAddress.address || undefined,
+      })
+      return res.data
+    },
+    enabled: selectedCartItemIds.length > 0 && !placedOrder,
+    retry: 1,
+  })
+
+  const preview = previewQuery.data || null
+  const previewStoreMap = useMemo(() => {
+    const map = new Map()
+    for (const store of preview?.stores || []) {
+      map.set(store.storeId, store)
+    }
+    return map
+  }, [preview])
 
   const savedAddresses = useMemo(() => addressesQuery.data || [], [addressesQuery.data])
   const preferredAddress = useMemo(
@@ -322,16 +391,71 @@ export function CheckoutPage() {
                       </span>
                     </div>
                   ))}
-                  <div className="flex items-center justify-between pt-3 text-sm font-bold">
-                    <span>Tổng đơn cửa hàng</span>
-                    <span className="text-primary tabular-nums">
-                      {formatCurrency(so.totalAmount)}
-                    </span>
+                  <div className="space-y-1.5 pt-3 text-xs text-muted-foreground">
+                    <div className="flex items-center justify-between">
+                      <span>Tạm tính</span>
+                      <span className="font-medium text-foreground tabular-nums">
+                        {formatCurrency(so.subtotal)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>Phí vận chuyển (Tiêu chuẩn)</span>
+                      <span className="font-medium text-foreground tabular-nums">
+                        {formatCurrency(so.shippingFee)}
+                      </span>
+                    </div>
+                    {Number(so.discountAmount || 0) > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span>Giảm giá</span>
+                        <span className="font-medium text-emerald-700 tabular-nums">
+                          -{formatCurrency(so.discountAmount)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between pt-1 text-sm font-bold text-foreground">
+                      <span>Tổng đơn cửa hàng</span>
+                      <span className="text-primary tabular-nums">
+                        {formatCurrency(so.totalAmount)}
+                      </span>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
             ))}
           </div>
+
+          <Card className="border-border/80 shadow-sm">
+            <CardContent className="space-y-2 pt-5 text-sm">
+              <div className="flex justify-between text-muted-foreground">
+                <span>Tổng tiền hàng</span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatCurrency(placedOrder.subtotal)}
+                </span>
+              </div>
+              <div className="flex justify-between text-muted-foreground">
+                <span>Tổng phí vận chuyển</span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatCurrency(placedOrder.shippingFee)}
+                </span>
+              </div>
+              {Number(placedOrder.discountAmount || 0) > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Giảm giá</span>
+                  <span className="font-medium text-emerald-700 tabular-nums">
+                    -{formatCurrency(placedOrder.discountAmount)}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-baseline justify-between border-t border-border/60 pt-3">
+                <span className="font-semibold text-foreground">
+                  Tổng thanh toán (COD)
+                </span>
+                <span className="text-xl font-bold text-primary tabular-nums">
+                  {formatCurrency(placedOrder.totalAmount)}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
         </motion.div>
       </AppShell>
     )
@@ -705,54 +829,96 @@ export function CheckoutPage() {
                 <h2 className="text-sm font-semibold text-foreground">
                   Sản phẩm đặt mua ({storeGroups.length} đơn theo cửa hàng)
                 </h2>
-                {storeGroups.map((group) => (
-                  <Card key={group.storeId} className="border-border/80 shadow-sm">
-                    <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20 py-3">
-                      <div className="flex items-center gap-2 text-sm font-semibold">
-                        <Store className="size-4 text-primary" aria-hidden="true" />
-                        <span>{group.storeName}</span>
-                      </div>
-                      <span className="text-sm font-bold text-primary tabular-nums">
-                        {formatCurrency(group.subtotal)}
-                      </span>
-                    </CardHeader>
-                    <CardContent className="divide-y divide-border/50 py-1">
-                      {group.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-3 py-3 text-sm"
-                        >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <div className="size-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
-                              {item.primaryImageUrl ? (
-                                <img
-                                  src={item.primaryImageUrl}
-                                  alt={item.productName}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
-                                  <Package className="size-4" aria-hidden="true" />
-                                </div>
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate font-medium text-foreground">
-                                {item.productName}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {item.variantName || item.sku} × {item.quantity}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="shrink-0 font-semibold text-foreground tabular-nums">
-                            {formatCurrency(item.subtotal)}
-                          </span>
+                {storeGroups.map((group) => {
+                  const storePreview = previewStoreMap.get(group.storeId)
+                  const storeSubtotal = storePreview?.subtotal ?? group.subtotal
+                  const storeShippingFee = storePreview?.shippingFee
+                  const storeTotal = storePreview?.totalAmount
+
+                  return (
+                    <Card key={group.storeId} className="border-border/80 shadow-sm">
+                      <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 bg-muted/20 py-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold">
+                          <Store className="size-4 text-primary" aria-hidden="true" />
+                          <span>{group.storeName}</span>
                         </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                ))}
+                        <span className="text-sm font-bold text-primary tabular-nums">
+                          {storeTotal != null
+                            ? formatCurrency(storeTotal)
+                            : formatCurrency(storeSubtotal)}
+                        </span>
+                      </CardHeader>
+                      <CardContent className="divide-y divide-border/50 py-1">
+                        {group.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-3 py-3 text-sm"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="size-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+                                {item.primaryImageUrl ? (
+                                  <img
+                                    src={item.primaryImageUrl}
+                                    alt={item.productName}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+                                    <Package className="size-4" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-foreground">
+                                  {item.productName}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {item.variantName || item.sku} × {item.quantity}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 font-semibold text-foreground tabular-nums">
+                              {formatCurrency(item.subtotal)}
+                            </span>
+                          </div>
+                        ))}
+
+                        <div className="space-y-1.5 py-3 text-xs text-muted-foreground">
+                          <div className="flex items-center justify-between">
+                            <span>Tạm tính tiền hàng</span>
+                            <span className="font-medium text-foreground tabular-nums">
+                              {formatCurrency(storeSubtotal)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span>Phí vận chuyển (Tiêu chuẩn)</span>
+                            {previewQuery.isLoading ? (
+                              <Skeleton className="h-3.5 w-16" />
+                            ) : storeShippingFee != null ? (
+                              <span className="font-medium text-foreground tabular-nums">
+                                {formatCurrency(storeShippingFee)}
+                              </span>
+                            ) : (
+                              <span>—</span>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between pt-1 text-sm font-semibold text-foreground">
+                            <span>Tổng đơn cửa hàng</span>
+                            {previewQuery.isLoading ? (
+                              <Skeleton className="h-4 w-20" />
+                            ) : storeTotal != null ? (
+                              <span className="text-primary tabular-nums">
+                                {formatCurrency(storeTotal)}
+                              </span>
+                            ) : (
+                              <span>—</span>
+                            )}
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )
+                })}
               </div>
             </div>
 
@@ -766,36 +932,81 @@ export function CheckoutPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-5">
+                  {previewQuery.isError && (
+                    <div
+                      role="alert"
+                      className="flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800"
+                    >
+                      <div className="flex items-start gap-2 font-medium">
+                        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {previewQuery.error?.message ||
+                            'Không thể tính tạm tính đơn hàng. Vui lòng thử lại.'}
+                        </span>
+                      </div>
+                      <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => previewQuery.refetch()}
+                          className="h-7 cursor-pointer gap-1 bg-white text-xs text-red-700 hover:bg-red-100"
+                        >
+                          <RefreshCw className="size-3" aria-hidden="true" />
+                          Tải lại tạm tính
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-2.5 text-sm">
                     <div className="flex justify-between text-muted-foreground">
                       <span>Số dòng sản phẩm</span>
                       <span className="font-medium text-foreground tabular-nums">
-                        {selectedItems.length}
+                        {preview?.totalItems ?? selectedItems.length}
                       </span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
                       <span>Số đơn cửa hàng</span>
                       <span className="font-medium text-foreground tabular-nums">
-                        {storeGroups.length}
+                        {preview?.storeCount ?? storeGroups.length}
                       </span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
                       <span>Tạm tính</span>
-                      <span className="font-semibold text-foreground tabular-nums">
-                        {formatCurrency(totalSubtotal)}
-                      </span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-24" />
+                      ) : preview ? (
+                        <span className="font-semibold text-foreground tabular-nums">
+                          {formatCurrency(preview.subtotal)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
                     </div>
                     <div className="flex justify-between text-muted-foreground">
                       <span>Phí vận chuyển</span>
-                      <span className="font-medium text-foreground tabular-nums">
-                        {formatCurrency(0)}
-                      </span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-20" />
+                      ) : preview ? (
+                        <span className="font-medium text-foreground tabular-nums">
+                          {formatCurrency(preview.shippingFee)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
                     </div>
                     <div className="flex justify-between text-muted-foreground">
                       <span>Giảm giá</span>
-                      <span className="font-medium text-foreground tabular-nums">
-                        {formatCurrency(0)}
-                      </span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-16" />
+                      ) : preview ? (
+                        <span className="font-medium text-foreground tabular-nums">
+                          {formatCurrency(preview.discountAmount)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
                     </div>
                   </div>
 
@@ -803,15 +1014,28 @@ export function CheckoutPage() {
                     <span className="text-sm font-semibold text-foreground">
                       Tổng thanh toán (COD)
                     </span>
-                    <span className="text-2xl font-bold text-primary tabular-nums">
-                      {formatCurrency(totalSubtotal)}
-                    </span>
+                    {previewQuery.isLoading ? (
+                      <Skeleton className="h-7 w-28" />
+                    ) : preview ? (
+                      <span className="text-2xl font-bold text-primary tabular-nums">
+                        {formatCurrency(preview.totalAmount)}
+                      </span>
+                    ) : (
+                      <span className="text-lg font-semibold text-muted-foreground">
+                        —
+                      </span>
+                    )}
                   </div>
 
                   <motion.div whileTap={{ scale: 0.98 }}>
                     <Button
                       type="submit"
-                      disabled={checkoutMutation.isPending}
+                      disabled={
+                        checkoutMutation.isPending ||
+                        previewQuery.isLoading ||
+                        previewQuery.isError ||
+                        !preview
+                      }
                       className="h-11 w-full cursor-pointer text-sm font-semibold shadow-xs"
                     >
                       {checkoutMutation.isPending ? (
