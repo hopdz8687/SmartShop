@@ -1,5 +1,6 @@
 package com.smartshop.modules.order.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -31,4 +32,10 @@ public class CheckoutPreviewRequest {
 
     @Size(max = 500, message = "Shipping address must not exceed 500 characters")
     private String shippingAddress;
+
+    @Size(max = 40, message = "Platform voucher code must not exceed 40 characters")
+    private String platformVoucherCode;
+
+    @Valid
+    private List<StoreVoucherSelection> storeVouchers;
 }

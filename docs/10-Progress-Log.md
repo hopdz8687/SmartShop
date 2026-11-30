@@ -829,3 +829,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 107, Failures: 0, Errors: 0, Skipped: 0`).
 - **Bước tiếp theo**:
   - Task 13.3: Tích hợp Voucher vào `CheckoutService` (`previewCheckout`, `checkout`, phân bổ `PLATFORM`/`SHIPPING` voucher và hoàn lượt khi hủy đơn).
+
+### Task 13.3 – Checkout Voucher Integration (Backend)
+
+- **Mục tiêu**: Tích hợp `STORE` và `PLATFORM` Voucher vào `CheckoutService` (Preview & Checkout), `OrderService.executeCancellation()`, bảo vệ quota đồng thời trên MariaDB và giữ nguyên snapshot tiền khi hủy đơn.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/order/dto/*`: Thêm `StoreVoucherSelection`, `AppliedVoucherResponse`; mở rộng tương thích ngược `CheckoutPreviewRequest`, `CheckoutRequest`, `CheckoutPreviewStoreResponse`, `CheckoutPreviewResponse`, `OrderResponse`.
+  - `backend/src/main/java/com/smartshop/modules/voucher/repository/VoucherRepository.java`, `VoucherUsageRepository.java`: Thêm native `FOR UPDATE` (`findAllByIdInOrderByIdAscForUpdate`, `findAppliedIdsForUpdate`) để tránh lỗi cú pháp `FOR UPDATE OF` và lỗi snapshot `REPEATABLE READ` trên MariaDB, cùng `releaseIfApplied` (`clearAutomatically = true, flushAutomatically = true`).
+  - `backend/src/main/java/com/smartshop/modules/order/service/CheckoutService.java`: Tích hợp validate/tính giảm giá `STORE` và `PLATFORM` voucher (chặn `SHIPPING` voucher với `400 UNSUPPORTED_VOUCHER_SCOPE`), phân bổ `PLATFORM` discount theo tỷ lệ subtotal còn lại (Store cuối nhận phần dư), khóa voucher theo ID tăng dần khi `checkout()`, tăng `usedCount` nguyên tử, lưu `VoucherUsage` (`APPLIED`) và `Payment.amount` sau discount.
+  - `backend/src/main/java/com/smartshop/modules/order/service/OrderService.java`: Tích hợp hoàn lượt `VoucherUsage` (`RELEASED` + `decrementUsedCountIfPositive`) trong `executeCancellation()` — hoàn `STORE` usage khi hủy `SellerOrder`, chỉ hoàn `PLATFORM` usage khi toàn bộ `Order` chuyển `CANCELLED`.
+  - `backend/src/main/java/com/smartshop/common/exception/GlobalExceptionHandler.java`: Bổ sung `log.error` cho unhandled 500 exception (không lộ stack trace ra response).
+  - `backend/src/test/java/com/smartshop/modules/order/CheckoutVoucherIntegrationTest.java`: Bổ sung 6 integration + multi-threaded MariaDB concurrency tests.
+  - `docs/04-Business-Workflows.md`, `docs/07-API-Documentation.md`: Cập nhật luồng Voucher Checkout/Cancellation và API contract.
+- **Lệnh & kết quả kiểm thử**:
+  - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 113, Failures: 0, Errors: 0, Skipped: 0`).
+- **Bước tiếp theo**:
+  - Task 13.4: Triển khai Frontend Voucher UI trên `CheckoutPage`, `OrderDetailPage` và trang quản lý Voucher.

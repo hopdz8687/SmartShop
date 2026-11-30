@@ -12,6 +12,7 @@ import com.smartshop.modules.catalog.entity.ProductVariant;
 import com.smartshop.modules.catalog.entity.VariantStatus;
 import com.smartshop.modules.catalog.repository.ProductImageRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.order.dto.AppliedVoucherResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewItemResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewRequest;
 import com.smartshop.modules.order.dto.CheckoutPreviewResponse;
@@ -21,6 +22,7 @@ import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.order.dto.OrderResponse;
 import com.smartshop.modules.order.dto.PaymentResponse;
 import com.smartshop.modules.order.dto.SellerOrderResponse;
+import com.smartshop.modules.order.dto.StoreVoucherSelection;
 import com.smartshop.modules.order.entity.Order;
 import com.smartshop.modules.order.entity.OrderItem;
 import com.smartshop.modules.order.entity.OrderStatus;
@@ -36,18 +38,30 @@ import com.smartshop.modules.order.repository.PaymentRepository;
 import com.smartshop.modules.order.repository.SellerOrderRepository;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
+import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.voucher.entity.Voucher;
+import com.smartshop.modules.voucher.entity.VoucherScopeType;
+import com.smartshop.modules.voucher.entity.VoucherUsage;
+import com.smartshop.modules.voucher.entity.VoucherUsageStatus;
+import com.smartshop.modules.voucher.repository.VoucherRepository;
+import com.smartshop.modules.voucher.repository.VoucherUsageRepository;
+import com.smartshop.modules.voucher.service.VoucherService;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.UUID;
 
 @Service
@@ -63,6 +77,9 @@ public class CheckoutService {
     private final UserRepository userRepository;
     private final StoreRepository storeRepository;
     private final ShippingFeeService shippingFeeService;
+    private final VoucherRepository voucherRepository;
+    private final VoucherUsageRepository voucherUsageRepository;
+    private final VoucherService voucherService;
 
     public CheckoutService(
         CartItemRepository cartItemRepository,
@@ -74,7 +91,10 @@ public class CheckoutService {
         PaymentRepository paymentRepository,
         UserRepository userRepository,
         StoreRepository storeRepository,
-        ShippingFeeService shippingFeeService
+        ShippingFeeService shippingFeeService,
+        VoucherRepository voucherRepository,
+        VoucherUsageRepository voucherUsageRepository,
+        VoucherService voucherService
     ) {
         this.cartItemRepository = cartItemRepository;
         this.variantRepository = variantRepository;
@@ -86,6 +106,9 @@ public class CheckoutService {
         this.userRepository = userRepository;
         this.storeRepository = storeRepository;
         this.shippingFeeService = shippingFeeService;
+        this.voucherRepository = voucherRepository;
+        this.voucherUsageRepository = voucherUsageRepository;
+        this.voucherService = voucherService;
     }
 
     private record CheckoutLineSnapshot(
@@ -109,9 +132,13 @@ public class CheckoutService {
         String storeName,
         BigDecimal subtotal,
         BigDecimal shippingFee,
+        BigDecimal storeDiscountAmount,
+        BigDecimal platformDiscountAmount,
         BigDecimal discountAmount,
         BigDecimal totalAmount,
         ShippingMethod shippingMethod,
+        Voucher storeVoucher,
+        AppliedVoucherResponse appliedStoreVoucher,
         List<CheckoutLineSnapshot> lines
     ) {
     }
@@ -124,7 +151,12 @@ public class CheckoutService {
         BigDecimal orderShippingFee,
         BigDecimal orderDiscountAmount,
         BigDecimal orderTotalAmount,
-        ShippingMethod shippingMethod
+        ShippingMethod shippingMethod,
+        Voucher platformVoucher,
+        BigDecimal platformDiscountAmount,
+        AppliedVoucherResponse appliedPlatformVoucher,
+        List<AppliedVoucherResponse> appliedVouchers,
+        LocalDateTime evaluatedAt
     ) {
     }
 
@@ -134,7 +166,10 @@ public class CheckoutService {
             userId,
             request.getCartItemIds(),
             request.getShippingProvince(),
-            ShippingMethod.STANDARD
+            ShippingMethod.STANDARD,
+            request.getPlatformVoucherCode(),
+            request.getStoreVouchers(),
+            false
         );
 
         List<CheckoutPreviewStoreResponse> storeResponses = prepared.storeQuotes().stream()
@@ -144,8 +179,11 @@ public class CheckoutService {
                 .subtotal(quote.subtotal())
                 .shippingFee(quote.shippingFee())
                 .discountAmount(quote.discountAmount())
+                .storeDiscountAmount(quote.storeDiscountAmount())
+                .platformDiscountAmount(quote.platformDiscountAmount())
                 .totalAmount(quote.totalAmount())
                 .shippingMethod(quote.shippingMethod())
+                .appliedStoreVoucher(quote.appliedStoreVoucher())
                 .items(quote.lines().stream()
                     .map(line -> CheckoutPreviewItemResponse.builder()
                         .cartItemId(line.cartItemId())
@@ -171,16 +209,19 @@ public class CheckoutService {
             .shippingMethod(prepared.shippingMethod())
             .totalItems(prepared.allLines().size())
             .storeCount(storeResponses.size())
+            .appliedPlatformVoucher(prepared.appliedPlatformVoucher())
             .stores(storeResponses)
             .build();
     }
 
     /**
      * Multi-vendor COD checkout within a single database transaction:
-     * validates ownership, re-reads catalog state, computes server-side shipping fees,
+     * validates ownership, locks & validates vouchers in ascending voucherId order,
+     * re-reads catalog state, computes server-side shipping fees & voucher discounts,
      * atomically decrements stock in ascending variantId order,
+     * atomically increments voucher usage counts,
      * creates parent Order, per-Store SellerOrders, OrderItem snapshots, COD Payments,
-     * and deletes only the selected CartItems.
+     * VoucherUsages, and deletes only the selected CartItems.
      */
     @Transactional
     public OrderResponse checkout(Long userId, CheckoutRequest request) {
@@ -188,7 +229,10 @@ public class CheckoutService {
             userId,
             request.getCartItemIds(),
             request.getShippingProvince(),
-            ShippingMethod.STANDARD
+            ShippingMethod.STANDARD,
+            request.getPlatformVoucherCode(),
+            request.getStoreVouchers(),
+            true
         );
 
         // Atomic conditional stock decrement in ascending variantId order to reduce deadlock risk
@@ -206,8 +250,22 @@ public class CheckoutService {
             }
         }
 
+        // Atomic voucher usage increment in ascending voucherId order
+        List<Voucher> vouchersToIncrement = collectVouchersAscending(prepared);
+        for (Voucher voucher : vouchersToIncrement) {
+            int updated = voucherRepository.incrementUsedCountIfAvailable(voucher.getId(), prepared.evaluatedAt());
+            if (updated == 0) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "VOUCHER_USAGE_LIMIT_REACHED",
+                    "Voucher usage limit has been reached: " + voucher.getCode()
+                );
+            }
+        }
+
+        User userRef = userRepository.getReferenceById(userId);
         Order order = Order.builder()
-            .user(userRepository.getReferenceById(userId))
+            .user(userRef)
             .orderCode(generateOrderCode("ORD"))
             .recipientName(request.getRecipientName().trim())
             .recipientPhone(request.getRecipientPhone().trim())
@@ -263,6 +321,18 @@ public class CheckoutService {
                 .build();
             Payment savedPayment = paymentRepository.saveAndFlush(payment);
 
+            if (quote.storeVoucher() != null) {
+                voucherUsageRepository.saveAndFlush(VoucherUsage.builder()
+                    .voucher(quote.storeVoucher())
+                    .user(userRef)
+                    .order(savedOrder)
+                    .sellerOrder(savedSellerOrder)
+                    .voucherCode(quote.storeVoucher().getCode())
+                    .discountAmount(quote.storeDiscountAmount())
+                    .status(VoucherUsageStatus.APPLIED)
+                    .build());
+            }
+
             sellerOrderResponses.add(SellerOrderResponse.of(
                 savedSellerOrder,
                 itemResponses,
@@ -270,18 +340,33 @@ public class CheckoutService {
             ));
         }
 
-        // Delete only selected cart items after all order & stock updates succeed
+        if (prepared.platformVoucher() != null) {
+            voucherUsageRepository.saveAndFlush(VoucherUsage.builder()
+                .voucher(prepared.platformVoucher())
+                .user(userRef)
+                .order(savedOrder)
+                .sellerOrder(null)
+                .voucherCode(prepared.platformVoucher().getCode())
+                .discountAmount(prepared.platformDiscountAmount())
+                .status(VoucherUsageStatus.APPLIED)
+                .build());
+        }
+
+        // Delete only selected cart items after all order, stock & voucher updates succeed
         cartItemRepository.deleteByIdIn(prepared.uniqueCartItemIds());
         cartItemRepository.flush();
 
-        return OrderResponse.of(savedOrder, sellerOrderResponses);
+        return OrderResponse.of(savedOrder, sellerOrderResponses, prepared.appliedVouchers());
     }
 
     private PreparedCheckout prepareCheckout(
         Long userId,
         List<Long> cartItemIds,
         String shippingProvince,
-        ShippingMethod requestedMethod
+        ShippingMethod requestedMethod,
+        String platformVoucherCode,
+        List<StoreVoucherSelection> storeVouchers,
+        boolean lockVouchers
     ) {
         List<Long> uniqueIds = cartItemIds.stream().distinct().toList();
         List<CartItem> items = cartItemRepository.findWithDetailsByIdIn(uniqueIds);
@@ -336,7 +421,9 @@ public class CheckoutService {
                 );
             }
 
-            BigDecimal lineSubtotal = variant.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+            BigDecimal lineSubtotal = variant.getPrice()
+                .multiply(BigDecimal.valueOf(item.getQuantity()))
+                .setScale(2, RoundingMode.HALF_UP);
             snapshots.add(new CheckoutLineSnapshot(
                 item.getId(),
                 product.getStore().getId(),
@@ -347,7 +434,7 @@ public class CheckoutService {
                 primaryImages.get(product.getId()),
                 variant.getVariantName(),
                 variant.getSku(),
-                variant.getPrice(),
+                variant.getPrice().setScale(2, RoundingMode.HALF_UP),
                 item.getQuantity(),
                 lineSubtotal
             ));
@@ -358,30 +445,150 @@ public class CheckoutService {
             byStore.computeIfAbsent(line.storeId(), k -> new ArrayList<>()).add(line);
         }
 
+        Map<Long, String> storeVoucherCodesByStoreId = parseAndValidateStoreVoucherSelections(
+            storeVouchers,
+            byStore
+        );
+        String normalizedPlatformCode = normalizeOptionalCode(platformVoucherCode);
+
+        // Load requested vouchers (and lock with PESSIMISTIC_WRITE in ascending ID order during checkout)
+        Map<String, Voucher> vouchersByCode = loadVouchersForCheckout(
+            normalizedPlatformCode,
+            storeVoucherCodesByStoreId,
+            lockVouchers
+        );
+
+        LocalDateTime now = LocalDateTime.now();
         ShippingMethod effectiveMethod = shippingFeeService.resolveShippingMethod(requestedMethod);
-        List<StoreOrderQuote> storeQuotes = new ArrayList<>(byStore.size());
-        BigDecimal orderSubtotal = BigDecimal.ZERO;
-        BigDecimal orderShippingFee = BigDecimal.ZERO;
-        BigDecimal orderDiscountAmount = BigDecimal.ZERO;
-        BigDecimal orderTotalAmount = BigDecimal.ZERO;
+        List<Long> orderedStoreIds = new ArrayList<>(byStore.keySet());
+        Map<Long, BigDecimal> storeSubtotals = new LinkedHashMap<>();
+        Map<Long, BigDecimal> storeShippingFees = new LinkedHashMap<>();
+        Map<Long, Voucher> resolvedStoreVouchers = new LinkedHashMap<>();
+        Map<Long, BigDecimal> storeDiscounts = new LinkedHashMap<>();
+        Map<Long, BigDecimal> remainingAfterStore = new LinkedHashMap<>();
 
-        for (Map.Entry<Long, List<CheckoutLineSnapshot>> entry : byStore.entrySet()) {
-            Long storeId = entry.getKey();
-            List<CheckoutLineSnapshot> storeLines = entry.getValue();
-            String storeName = storeLines.get(0).storeName();
+        BigDecimal orderSubtotal = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalRemainingAfterStore = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
+        for (Long storeId : orderedStoreIds) {
+            List<CheckoutLineSnapshot> storeLines = byStore.get(storeId);
             BigDecimal storeSubtotal = storeLines.stream()
                 .map(CheckoutLineSnapshot::subtotal)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
             BigDecimal storeShippingFee = shippingFeeService.calculateSellerOrderShippingFee(
                 storeId,
                 storeSubtotal,
                 shippingProvince,
                 effectiveMethod
             );
-            BigDecimal storeDiscount = BigDecimal.ZERO;
-            BigDecimal storeTotal = storeSubtotal.add(storeShippingFee).subtract(storeDiscount);
+
+            storeSubtotals.put(storeId, storeSubtotal);
+            storeShippingFees.put(storeId, storeShippingFee);
+            orderSubtotal = orderSubtotal.add(storeSubtotal);
+
+            BigDecimal storeDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            String storeCode = storeVoucherCodesByStoreId.get(storeId);
+            if (storeCode != null) {
+                Voucher storeVoucher = vouchersByCode.get(storeCode);
+                if (storeVoucher.getScopeType() != VoucherScopeType.STORE) {
+                    throw new BusinessException(
+                        HttpStatus.BAD_REQUEST,
+                        "INVALID_VOUCHER_SCOPE",
+                        "Only STORE vouchers can be applied to a store order: " + storeCode
+                    );
+                }
+                long userAppliedCount = countUserAppliedUsages(storeVoucher.getId(), userId, lockVouchers);
+                voucherService.validateVoucherEligibility(
+                    storeVoucher,
+                    storeId,
+                    storeSubtotal,
+                    userAppliedCount,
+                    now
+                );
+                storeDiscount = voucherService.calculateDiscount(storeVoucher, storeSubtotal);
+                resolvedStoreVouchers.put(storeId, storeVoucher);
+            }
+
+            BigDecimal remaining = storeSubtotal.subtract(storeDiscount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+            storeDiscounts.put(storeId, storeDiscount);
+            remainingAfterStore.put(storeId, remaining);
+            totalRemainingAfterStore = totalRemainingAfterStore.add(remaining);
+        }
+
+        // Validate and calculate PLATFORM voucher
+        Voucher platformVoucher = null;
+        BigDecimal platformDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        if (normalizedPlatformCode != null) {
+            platformVoucher = vouchersByCode.get(normalizedPlatformCode);
+            if (platformVoucher.getScopeType() == VoucherScopeType.SHIPPING) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "UNSUPPORTED_VOUCHER_SCOPE",
+                    "Shipping vouchers are not supported in checkout yet"
+                );
+            }
+            if (platformVoucher.getScopeType() != VoucherScopeType.PLATFORM) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_VOUCHER_SCOPE",
+                    "Only PLATFORM vouchers can be applied as platform voucher"
+                );
+            }
+            long userAppliedCount = countUserAppliedUsages(platformVoucher.getId(), userId, lockVouchers);
+            // Minimum order is checked on original order subtotal before STORE discounts
+            voucherService.validateVoucherEligibility(
+                platformVoucher,
+                null,
+                orderSubtotal,
+                userAppliedCount,
+                now
+            );
+            // Discount is calculated on remaining subtotal after STORE discounts
+            platformDiscountAmount = voucherService.calculateDiscount(platformVoucher, totalRemainingAfterStore);
+        }
+
+        Map<Long, BigDecimal> platformAllocations = allocatePlatformDiscount(
+            orderedStoreIds,
+            remainingAfterStore,
+            totalRemainingAfterStore,
+            platformDiscountAmount
+        );
+
+        List<StoreOrderQuote> storeQuotes = new ArrayList<>(orderedStoreIds.size());
+        List<AppliedVoucherResponse> appliedVouchers = new ArrayList<>();
+        BigDecimal orderShippingFee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal orderDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal orderTotalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+
+        for (Long storeId : orderedStoreIds) {
+            List<CheckoutLineSnapshot> storeLines = byStore.get(storeId);
+            String storeName = storeLines.get(0).storeName();
+            BigDecimal storeSubtotal = storeSubtotals.get(storeId);
+            BigDecimal storeShippingFee = storeShippingFees.get(storeId);
+            BigDecimal storeDiscount = storeDiscounts.get(storeId);
+            BigDecimal platformAllocated = platformAllocations.getOrDefault(
+                storeId,
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            );
+            BigDecimal totalStoreDiscount = storeDiscount.add(platformAllocated).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal storeTotal = storeSubtotal
+                .add(storeShippingFee)
+                .subtract(totalStoreDiscount)
+                .setScale(2, RoundingMode.HALF_UP);
+
+            Voucher storeVoucher = resolvedStoreVouchers.get(storeId);
+            AppliedVoucherResponse appliedStoreVoucher = null;
+            if (storeVoucher != null) {
+                appliedStoreVoucher = AppliedVoucherResponse.builder()
+                    .voucherCode(storeVoucher.getCode())
+                    .voucherName(storeVoucher.getName())
+                    .scopeType(storeVoucher.getScopeType())
+                    .storeId(storeId)
+                    .discountAmount(storeDiscount)
+                    .build();
+                appliedVouchers.add(appliedStoreVoucher);
+            }
 
             storeQuotes.add(new StoreOrderQuote(
                 storeId,
@@ -389,15 +596,30 @@ public class CheckoutService {
                 storeSubtotal,
                 storeShippingFee,
                 storeDiscount,
+                platformAllocated,
+                totalStoreDiscount,
                 storeTotal,
                 effectiveMethod,
+                storeVoucher,
+                appliedStoreVoucher,
                 storeLines
             ));
 
-            orderSubtotal = orderSubtotal.add(storeSubtotal);
             orderShippingFee = orderShippingFee.add(storeShippingFee);
-            orderDiscountAmount = orderDiscountAmount.add(storeDiscount);
+            orderDiscountAmount = orderDiscountAmount.add(totalStoreDiscount);
             orderTotalAmount = orderTotalAmount.add(storeTotal);
+        }
+
+        AppliedVoucherResponse appliedPlatformVoucher = null;
+        if (platformVoucher != null) {
+            appliedPlatformVoucher = AppliedVoucherResponse.builder()
+                .voucherCode(platformVoucher.getCode())
+                .voucherName(platformVoucher.getName())
+                .scopeType(platformVoucher.getScopeType())
+                .storeId(null)
+                .discountAmount(platformDiscountAmount)
+                .build();
+            appliedVouchers.add(appliedPlatformVoucher);
         }
 
         return new PreparedCheckout(
@@ -408,8 +630,180 @@ public class CheckoutService {
             orderShippingFee,
             orderDiscountAmount,
             orderTotalAmount,
-            effectiveMethod
+            effectiveMethod,
+            platformVoucher,
+            platformDiscountAmount,
+            appliedPlatformVoucher,
+            appliedVouchers,
+            now
         );
+    }
+
+    private Map<Long, String> parseAndValidateStoreVoucherSelections(
+        List<StoreVoucherSelection> storeVouchers,
+        Map<Long, List<CheckoutLineSnapshot>> byStore
+    ) {
+        Map<Long, String> result = new LinkedHashMap<>();
+        if (storeVouchers == null || storeVouchers.isEmpty()) {
+            return result;
+        }
+        for (StoreVoucherSelection selection : storeVouchers) {
+            if (selection == null || selection.getStoreId() == null) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_VOUCHER_SELECTION",
+                    "Store voucher selection requires storeId"
+                );
+            }
+            Long storeId = selection.getStoreId();
+            if (!byStore.containsKey(storeId)) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "VOUCHER_STORE_MISMATCH",
+                    "Selected store is not part of this checkout: " + storeId
+                );
+            }
+            String normalizedCode = normalizeOptionalCode(selection.getVoucherCode());
+            if (normalizedCode == null) {
+                continue;
+            }
+            if (result.containsKey(storeId)) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "DUPLICATE_STORE_VOUCHER",
+                    "Only one store voucher can be applied per store"
+                );
+            }
+            result.put(storeId, normalizedCode);
+        }
+        return result;
+    }
+
+    private Map<String, Voucher> loadVouchersForCheckout(
+        String platformCode,
+        Map<Long, String> storeVoucherCodes,
+        boolean lockVouchers
+    ) {
+        Map<String, Voucher> byCode = new HashMap<>();
+        TreeSet<Long> voucherIdsToLock = new TreeSet<>();
+
+        if (platformCode != null) {
+            Voucher v = voucherRepository.findWithStoreByCodeIgnoreCase(platformCode)
+                .orElseThrow(() -> new ResourceNotFoundException("VOUCHER_NOT_FOUND", "Voucher not found: " + platformCode));
+            byCode.put(v.getCode(), v);
+            voucherIdsToLock.add(v.getId());
+        }
+
+        for (String code : storeVoucherCodes.values()) {
+            Voucher v = voucherRepository.findWithStoreByCodeIgnoreCase(code)
+                .orElseThrow(() -> new ResourceNotFoundException("VOUCHER_NOT_FOUND", "Voucher not found: " + code));
+            byCode.put(v.getCode(), v);
+            voucherIdsToLock.add(v.getId());
+        }
+
+        if (lockVouchers && !voucherIdsToLock.isEmpty()) {
+            List<Voucher> locked = voucherRepository.findAllByIdInOrderByIdAscForUpdate(
+                new ArrayList<>(voucherIdsToLock)
+            );
+            if (locked.size() != voucherIdsToLock.size()) {
+                throw new ResourceNotFoundException("VOUCHER_NOT_FOUND", "One or more vouchers could not be loaded");
+            }
+            for (Voucher v : locked) {
+                byCode.put(v.getCode(), v);
+            }
+        }
+
+        return byCode;
+    }
+
+    private Map<Long, BigDecimal> allocatePlatformDiscount(
+        List<Long> orderedStoreIds,
+        Map<Long, BigDecimal> remainingAfterStore,
+        BigDecimal totalRemainingAfterStore,
+        BigDecimal platformDiscountAmount
+    ) {
+        Map<Long, BigDecimal> allocations = new LinkedHashMap<>();
+        for (Long storeId : orderedStoreIds) {
+            allocations.put(storeId, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        }
+        if (platformDiscountAmount.compareTo(BigDecimal.ZERO) <= 0
+            || totalRemainingAfterStore.compareTo(BigDecimal.ZERO) <= 0) {
+            return allocations;
+        }
+
+        List<Long> eligibleStoreIds = orderedStoreIds.stream()
+            .filter(id -> remainingAfterStore.get(id).compareTo(BigDecimal.ZERO) > 0)
+            .toList();
+        if (eligibleStoreIds.isEmpty()) {
+            return allocations;
+        }
+
+        BigDecimal allocatedSum = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        for (int i = 0; i < eligibleStoreIds.size() - 1; i++) {
+            Long storeId = eligibleStoreIds.get(i);
+            BigDecimal remaining = remainingAfterStore.get(storeId);
+            BigDecimal share = platformDiscountAmount
+                .multiply(remaining)
+                .divide(totalRemainingAfterStore, 2, RoundingMode.DOWN)
+                .min(remaining)
+                .setScale(2, RoundingMode.HALF_UP);
+            allocations.put(storeId, share);
+            allocatedSum = allocatedSum.add(share);
+        }
+
+        Long lastStoreId = eligibleStoreIds.get(eligibleStoreIds.size() - 1);
+        BigDecimal lastRemaining = remainingAfterStore.get(lastStoreId);
+        BigDecimal remainder = platformDiscountAmount.subtract(allocatedSum).setScale(2, RoundingMode.HALF_UP);
+
+        if (remainder.compareTo(lastRemaining) <= 0) {
+            allocations.put(lastStoreId, remainder.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
+        } else {
+            allocations.put(lastStoreId, lastRemaining);
+            BigDecimal excess = remainder.subtract(lastRemaining);
+            for (int i = 0; i < eligibleStoreIds.size() - 1 && excess.compareTo(BigDecimal.ZERO) > 0; i++) {
+                Long storeId = eligibleStoreIds.get(i);
+                BigDecimal headRoom = remainingAfterStore.get(storeId).subtract(allocations.get(storeId));
+                if (headRoom.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal extra = excess.min(headRoom);
+                    allocations.put(storeId, allocations.get(storeId).add(extra));
+                    excess = excess.subtract(extra);
+                }
+            }
+        }
+
+        return allocations;
+    }
+
+    private List<Voucher> collectVouchersAscending(PreparedCheckout prepared) {
+        Map<Long, Voucher> uniqueById = new HashMap<>();
+        for (StoreOrderQuote quote : prepared.storeQuotes()) {
+            if (quote.storeVoucher() != null) {
+                uniqueById.put(quote.storeVoucher().getId(), quote.storeVoucher());
+            }
+        }
+        if (prepared.platformVoucher() != null) {
+            uniqueById.put(prepared.platformVoucher().getId(), prepared.platformVoucher());
+        }
+        return uniqueById.values().stream()
+            .sorted(Comparator.comparing(Voucher::getId))
+            .toList();
+    }
+
+    private long countUserAppliedUsages(Long voucherId, Long userId, boolean lockVouchers) {
+        if (lockVouchers) {
+            return voucherUsageRepository.findAppliedIdsForUpdate(voucherId, userId).size();
+        }
+        return voucherUsageRepository.countByVoucherIdAndUserIdAndStatus(
+            voucherId,
+            userId,
+            VoucherUsageStatus.APPLIED
+        );
+    }
+
+    private String normalizeOptionalCode(String code) {
+        if (code == null) return null;
+        String trimmed = code.trim();
+        return trimmed.isEmpty() ? null : trimmed.toUpperCase(Locale.ROOT);
     }
 
     private String generateOrderCode(String prefix) {

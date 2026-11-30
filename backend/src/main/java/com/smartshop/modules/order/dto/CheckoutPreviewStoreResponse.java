@@ -20,7 +20,10 @@ public class CheckoutPreviewStoreResponse {
     private BigDecimal subtotal;
     private BigDecimal shippingFee;
     private BigDecimal discountAmount;
+    private BigDecimal storeDiscountAmount;
+    private BigDecimal platformDiscountAmount;
     private BigDecimal totalAmount;
     private ShippingMethod shippingMethod;
+    private AppliedVoucherResponse appliedStoreVoucher;
     private List<CheckoutPreviewItemResponse> items;
 }

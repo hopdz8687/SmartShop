@@ -33,8 +33,17 @@ public class OrderResponse {
     private OrderStatus orderStatus;
     private LocalDateTime createdAt;
     private List<SellerOrderResponse> sellerOrders;
+    private List<AppliedVoucherResponse> appliedVouchers;
 
     public static OrderResponse of(Order order, List<SellerOrderResponse> sellerOrders) {
+        return of(order, sellerOrders, List.of());
+    }
+
+    public static OrderResponse of(
+        Order order,
+        List<SellerOrderResponse> sellerOrders,
+        List<AppliedVoucherResponse> appliedVouchers
+    ) {
         return OrderResponse.builder()
             .id(order.getId())
             .orderCode(order.getOrderCode())
@@ -52,6 +61,7 @@ public class OrderResponse {
             .orderStatus(order.getOrderStatus())
             .createdAt(order.getCreatedAt())
             .sellerOrders(sellerOrders)
+            .appliedVouchers(appliedVouchers != null ? appliedVouchers : List.of())
             .build();
     }
 }

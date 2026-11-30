@@ -165,3 +165,12 @@ Response lỗi nên có mã lỗi nghiệp vụ ổn định, message an toàn v
 - **Customer Public API (`/api/v1/vouchers`, công khai)**:
   - `GET /api/v1/vouchers`: Danh sách voucher đang khả dụng (`ACTIVE`, trong thời gian hiệu lực, còn lượt sử dụng; hỗ trợ filter `scopeType`, `storeId`).
   - `GET /api/v1/vouchers/{code}`: Tra cứu voucher công khai theo mã code (ẩn thông tin quản trị như `usedCount`, `usageLimit`, `createdByUserId`).
+
+## 7.13. Checkout Preview & Checkout có Voucher (Task 13.3)
+
+- `POST /api/v1/orders/checkout-preview` và `POST /api/v1/orders` bổ sung 2 trường optional (tương thích ngược khi không truyền):
+  - `platformVoucherCode?: string`
+  - `storeVouchers?: [{ storeId: number, voucherCode: string }]`
+- `CheckoutPreviewResponse` trả thêm `appliedPlatformVoucher` và trên từng `stores[]` trả thêm `storeDiscountAmount`, `platformDiscountAmount`, `appliedStoreVoucher` (cùng `discountAmount = storeDiscountAmount + platformDiscountAmount`).
+- `OrderResponse` trả thêm `appliedVouchers` (danh sách `AppliedVoucherResponse` gồm `voucherCode`, `voucherName`, `scopeType`, `storeId`, `discountAmount`).
+- `SHIPPING` Voucher hiện trả `400 UNSUPPORTED_VOUCHER_SCOPE` khi truyền vào Checkout/Preview.

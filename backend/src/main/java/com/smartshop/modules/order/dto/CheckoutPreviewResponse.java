@@ -22,5 +22,6 @@ public class CheckoutPreviewResponse {
     private ShippingMethod shippingMethod;
     private Integer totalItems;
     private Integer storeCount;
+    private AppliedVoucherResponse appliedPlatformVoucher;
     private List<CheckoutPreviewStoreResponse> stores;
 }

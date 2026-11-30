@@ -24,6 +24,10 @@ import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.voucher.entity.VoucherUsage;
+import com.smartshop.modules.voucher.entity.VoucherUsageStatus;
+import com.smartshop.modules.voucher.repository.VoucherRepository;
+import com.smartshop.modules.voucher.repository.VoucherUsageRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -47,6 +51,8 @@ public class OrderService {
     private final StoreRepository storeRepository;
     private final ProductVariantRepository variantRepository;
     private final UserRepository userRepository;
+    private final VoucherRepository voucherRepository;
+    private final VoucherUsageRepository voucherUsageRepository;
 
     public OrderService(
         OrderRepository orderRepository,
@@ -55,7 +61,9 @@ public class OrderService {
         PaymentRepository paymentRepository,
         StoreRepository storeRepository,
         ProductVariantRepository variantRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        VoucherRepository voucherRepository,
+        VoucherUsageRepository voucherUsageRepository
     ) {
         this.orderRepository = orderRepository;
         this.sellerOrderRepository = sellerOrderRepository;
@@ -64,6 +72,8 @@ public class OrderService {
         this.storeRepository = storeRepository;
         this.variantRepository = variantRepository;
         this.userRepository = userRepository;
+        this.voucherRepository = voucherRepository;
+        this.voucherUsageRepository = voucherUsageRepository;
     }
 
     @Transactional(readOnly = true)
@@ -351,7 +361,32 @@ public class OrderService {
             }
         }
 
-        recalculateParentOrderStatus(parentOrderId);
+        // Release STORE voucher usage tied to this cancelled SellerOrder
+        releaseVoucherUsages(
+            voucherUsageRepository.findBySellerOrderIdAndStatus(sellerOrderId, VoucherUsageStatus.APPLIED),
+            now
+        );
+
+        OrderStatus derivedStatus = recalculateParentOrderStatus(parentOrderId);
+        if (derivedStatus == OrderStatus.CANCELLED) {
+            // Release PLATFORM voucher usage only when all SellerOrders in the parent Order are cancelled
+            releaseVoucherUsages(
+                voucherUsageRepository.findByOrderIdAndSellerOrderIdIsNullAndStatus(
+                    parentOrderId,
+                    VoucherUsageStatus.APPLIED
+                ),
+                now
+            );
+        }
+    }
+
+    private void releaseVoucherUsages(List<VoucherUsage> usages, LocalDateTime now) {
+        for (VoucherUsage usage : usages) {
+            int released = voucherUsageRepository.releaseIfApplied(usage.getId(), now);
+            if (released > 0) {
+                voucherRepository.decrementUsedCountIfPositive(usage.getVoucher().getId(), now);
+            }
+        }
     }
 
     private SellerOrderManageResponse transitionSellerOrderStatus(
@@ -389,12 +424,12 @@ public class OrderService {
     /**
      * Derives parent {@code orders.order_status} centrally from child {@code seller_orders}.
      */
-    public void recalculateParentOrderStatus(Long orderId) {
+    public OrderStatus recalculateParentOrderStatus(Long orderId) {
         Order parent = orderRepository.findById(orderId)
             .orElseThrow(() -> new ResourceNotFoundException("ORDER_NOT_FOUND", "Order not found"));
         List<SellerOrder> children = sellerOrderRepository.findByOrderId(orderId);
         if (children.isEmpty()) {
-            return;
+            return parent.getOrderStatus();
         }
 
         List<SellerOrder> activeChildren = children.stream()
@@ -424,6 +459,7 @@ public class OrderService {
             parent.setOrderStatus(derivedStatus);
             orderRepository.saveAndFlush(parent);
         }
+        return derivedStatus;
     }
 
     private Store resolveSellerStore(Long sellerUserId) {

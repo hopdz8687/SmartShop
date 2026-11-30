@@ -122,4 +122,11 @@ Giới hạn:
 
 ## 4.10. Review và chức năng mở rộng
 - Review chỉ được tạo khi người dùng sở hữu Order Item tương ứng và Seller Order đã `DELIVERED`.
-- Shipping provider API, online payment, coupon, WebSocket và các tính năng mở rộng khác chưa thuộc MVP.
+- Shipping provider API, online payment, WebSocket và các tính năng mở rộng khác chưa thuộc MVP.
+
+## 4.11. Luồng Voucher trong Checkout & Hủy đơn (Task 13.3)
+- Mỗi Store trong đơn áp dụng tối đa 1 `STORE` Voucher (kiểm tra `min_order_amount` trên `storeSubtotal`); toàn Order áp dụng tối đa 1 `PLATFORM` Voucher (kiểm tra `min_order_amount` trên tổng `orderSubtotal` ban đầu, tính giảm giá trên phần subtotal còn lại sau `STORE` discount).
+- Voucher chỉ giảm tiền sản phẩm (không giảm phí vận chuyển), làm tròn `HALF_UP` 2 chữ số thập phân; `PLATFORM` discount được phân bổ theo tỷ lệ subtotal còn lại xuống từng `SellerOrder`, Store cuối nhận phần chênh lệch làm tròn.
+- `SHIPPING` Voucher chưa hỗ trợ áp dụng trong Checkout ở Task 13.3.
+- Khi Checkout: khóa các row `vouchers` bằng `FOR UPDATE` theo thứ tự ID tăng dần, khóa đếm `voucher_usages` (`APPLIED`) bằng `FOR UPDATE` để bảo vệ per-user quota trên MariaDB `REPEATABLE READ`, tăng `used_count` nguyên tử, lưu `VoucherUsage` (`APPLIED`) cùng transaction với stock, Order, SellerOrder và Payment.
+- Khi hủy `SellerOrder`: hoàn (`RELEASED` + giảm `used_count`) cho `STORE` Voucher gắn `SellerOrder` đó; chỉ hoàn `PLATFORM` Voucher khi toàn bộ `SellerOrder` của `Order` cha đã `CANCELLED`. Snapshot tiền của `Order`/`SellerOrder` giữ nguyên không đổi.

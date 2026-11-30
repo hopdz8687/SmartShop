@@ -35,6 +35,12 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long> {
     Optional<Voucher> findWithStoreByCodeIgnoreCase(@Param("code") String code);
 
     @Query(
+        value = "SELECT * FROM vouchers WHERE id IN (:ids) ORDER BY id ASC FOR UPDATE",
+        nativeQuery = true
+    )
+    List<Voucher> findAllByIdInOrderByIdAscForUpdate(@Param("ids") List<Long> ids);
+
+    @Query(
         value = """
             SELECT v FROM Voucher v
             LEFT JOIN FETCH v.store s
