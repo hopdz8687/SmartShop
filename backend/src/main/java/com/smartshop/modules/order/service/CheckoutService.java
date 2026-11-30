@@ -282,6 +282,10 @@ public class CheckoutService {
             .build();
         Order savedOrder = orderRepository.saveAndFlush(order);
 
+        PaymentMethod effectivePaymentMethod = request.getPaymentMethod() != null
+            ? request.getPaymentMethod()
+            : PaymentMethod.COD;
+
         List<SellerOrderResponse> sellerOrderResponses = new ArrayList<>(prepared.storeQuotes().size());
         for (StoreOrderQuote quote : prepared.storeQuotes()) {
             SellerOrder sellerOrder = SellerOrder.builder()
@@ -315,7 +319,7 @@ public class CheckoutService {
 
             Payment payment = Payment.builder()
                 .sellerOrder(savedSellerOrder)
-                .paymentMethod(PaymentMethod.COD)
+                .paymentMethod(effectivePaymentMethod)
                 .amount(savedSellerOrder.getTotalAmount())
                 .paymentStatus(PaymentStatus.PENDING)
                 .build();

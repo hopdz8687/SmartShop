@@ -265,7 +265,7 @@ erDiagram
        - **Chặn hủy** nếu tồn tại giao dịch có:
          - `status == 'PENDING'` (còn hạn `expires_at > now`).
          - `status == 'SUCCEEDED'`.
-         - `status == 'RECONCIATION_REQUIRED'` (chờ Admin xử lý).
+         - `status == 'RECONCILIATION_REQUIRED'` (chờ Admin xử lý).
          - `status == 'RECONCILED'` với `reconciliation_outcome == 'SETTLED_MANUALLY'` (đã xác nhận thanh toán thủ công, đơn tiếp tục quy trình Seller).
        - **Cho phép hủy** khi mọi giao dịch của `Order` đều chỉ ở các trạng thái `FAILED`, `EXPIRED`, `CANCELLED`, hoặc `RECONCILED` với `reconciliation_outcome IN ('REFUNDED_TO_CUSTOMER', 'DUPLICATE_OR_INVALID')`.
      - **Bước 4 (Hủy có điều kiện & giải phóng tài nguyên)**: Chuyển từng `SellerOrder` còn `PENDING` bằng conditional update (`WHERE id = :id AND status = 'PENDING'`) sang `CANCELLED` (lý do `"Payment expired"` hoặc `"Payment closed after reconciliation"`). Chỉ khi `affectedRows == 1`, Job mới hoàn kho (`incrementStock` theo `variantId` tăng dần), chuyển `Payment` (`PENDING → CANCELLED`), giải phóng `VoucherUsage` (`APPLIED → RELEASED`, giảm `used_count`) và đồng bộ `recalculateParentOrderStatus(orderId)`, giữ nguyên snapshot tài chính. Nếu có lỗi, toàn bộ transaction của `Order` đó rollback sạch sẽ để lần quét sau chạy lại an toàn mà không hoàn kho/voucher 2 lần.

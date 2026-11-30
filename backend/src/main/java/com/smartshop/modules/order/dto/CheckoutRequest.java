@@ -1,5 +1,6 @@
 package com.smartshop.modules.order.dto;
 
+import com.smartshop.modules.order.entity.PaymentMethod;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -53,4 +54,6 @@ public class CheckoutRequest {
 
     @Valid
     private List<StoreVoucherSelection> storeVouchers;
+
+    private PaymentMethod paymentMethod;
 }

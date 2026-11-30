@@ -1021,3 +1021,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3256 modules, `1.91s`).
 - **Chưa xác minh / Lưu ý**:
   - Browser E2E với dữ liệu Backend thực cho các luồng Customer/Seller/Admin: **NOT RUN** (Chrome chưa bật remote debugging để agent kiểm thử trực tiếp trên trình duyệt).
+
+### Task 16.1 – 16.1.4 & 16.2.1 – VNPay Design & Backend Payment Initiation
+
+- **Mục tiêu**: Thiết kế kiến trúc VNPay (`docs/16-VNPay-Integration-Design.md`, ADR-027) và triển khai nền tảng Backend + API khởi tạo giao dịch VNPay (chưa triển khai IPN/Return Verify, Retry, Admin Reconciliation, Scheduled Job và Frontend).
+- **Thay đổi**:
+  - `backend/src/main/resources/db/migration/V5__add_vnpay_payment_transactions.sql`: Mở rộng `payments.payment_method` (`COD`, `VNPAY`); tạo bảng `payment_transactions` (có `txn_ref` UNIQUE, `expires_at`, trường bằng chứng VNPay và đối soát Admin) và `payment_transaction_items` (snapshot phân bổ tiền theo `SellerOrder`/`Payment`).
+  - `backend/src/main/java/com/smartshop/modules/order/{entity/PaymentMethod.java,dto/CheckoutRequest.java,service/CheckoutService.java,repository/OrderRepository.java}`: Thêm `PaymentMethod.VNPAY`, tùy chọn `paymentMethod` khi Checkout (mặc định `COD`), và `lockByIdForUpdate` trên `OrderRepository`.
+  - `backend/src/main/java/com/smartshop/modules/payment/*`: `VnPayProperties` (đọc từ biến môi trường `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_PAY_URL`, `VNPAY_RETURN_URL`), `VnPaySigner` (`HMAC-SHA512`, UTF-8, `longValueExact()`, `MessageDigest.isEqual`), `PaymentTransaction`, `PaymentTransactionItem`, `VnPayService`, `VnPayController` (`POST /api/v1/payments/vnpay/create`), `SecurityConfig`.
+  - `backend/src/test/java/com/smartshop/modules/payment/{VnPaySignerTest,VnPayInitiationIntegrationTest}.java`, `docs/07-API-Documentation.md`: Unit tests cho Signer và Integration tests cho Checkout COD/VNPAY, multi-store initiation, phân quyền, chặn lặp/đồng thời.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 125, Failures: 0, Errors: 0, Skipped: 1** (`VnPaySignerTest`: 2/2 PASS; `VnPayInitiationIntegrationTest`: 3/3 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa triển khai và kiểm thử IPN, Return Verify, Retry, Admin Reconciliation, Scheduled Job và kết nối VNPay Sandbox thật.
+- **Bước tiếp theo**:
+  - Task 16.2.2: Triển khai IPN, Return Verify, Retry, chặn hủy khi `PENDING`, Seller confirm guard, Admin Reconciliation và Scheduled Job hết hạn.

@@ -75,7 +75,8 @@ MVP dùng flat variants. Chưa cần endpoint quản lý attribute động trừ
 | POST | `/cart/items` | Thêm Variant vào giỏ |
 | PUT | `/cart/items/{id}` | Cập nhật số lượng |
 | DELETE | `/cart/items/{id}` | Xóa một Cart Item |
-| POST | `/orders` | Checkout các `cartItemIds` đã chọn, COD |
+| POST | `/orders` | Checkout các `cartItemIds` đã chọn (`paymentMethod`: `COD` mặc định hoặc `VNPAY`) |
+| POST | `/payments/vnpay/create` | Customer khởi tạo giao dịch VNPay (`PaymentTransaction` + `paymentUrl` ký `HMAC-SHA512`) cho `Order` `VNPAY` |
 | GET | `/orders/my` | Lịch sử Order của Customer (mỗi `SellerOrder` kèm `shipment` tóm tắt nếu có) |
 | GET | `/orders/{id}` | Chi tiết Order của chính Customer (mỗi `SellerOrder` kèm `shipment` tóm tắt nếu có) |
 | PUT | `/seller-orders/{id}/cancel` | Customer hủy Seller Order nếu PENDING và thuộc mình |
