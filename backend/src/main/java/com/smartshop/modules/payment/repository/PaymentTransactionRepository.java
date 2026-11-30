@@ -3,6 +3,7 @@ package com.smartshop.modules.payment.repository;
 import com.smartshop.modules.payment.entity.PaymentTransaction;
 import com.smartshop.modules.payment.entity.PaymentTransactionStatus;
 import com.smartshop.modules.payment.entity.ReconciliationOutcome;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -58,6 +59,29 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     );
 
     List<PaymentTransaction> findByOrderIdOrderByCreatedAtDescIdDesc(Long orderId);
+
+    @Query("""
+        SELECT DISTINCT pt.order.id
+        FROM PaymentTransaction pt
+        WHERE pt.status = com.smartshop.modules.payment.entity.PaymentTransactionStatus.PENDING
+          AND pt.expiresAt <= :now
+        ORDER BY pt.order.id ASC
+        """)
+    List<Long> findDistinctOrderIdsWithExpiredPendingTransactions(
+        @Param("now") LocalDateTime now,
+        Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE PaymentTransaction pt
+        SET pt.status = 'EXPIRED',
+            pt.updatedAt = :now
+        WHERE pt.order.id = :orderId
+          AND pt.status = 'PENDING'
+          AND pt.expiresAt <= :now
+        """)
+    int expirePendingByOrderId(@Param("orderId") Long orderId, @Param("now") LocalDateTime now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
