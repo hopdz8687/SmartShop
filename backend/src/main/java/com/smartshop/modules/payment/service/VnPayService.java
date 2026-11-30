@@ -156,19 +156,10 @@ public class VnPayService {
         }
 
         List<Long> soIds = sellerOrders.stream().map(SellerOrder::getId).toList();
+        List<Payment> allPayments = paymentRepository.findBySellerOrderIdIn(soIds);
         Map<Long, Payment> paymentBySellerOrderId = new HashMap<>();
-        for (Payment p : paymentRepository.findBySellerOrderIdIn(soIds)) {
+        for (Payment p : allPayments) {
             paymentBySellerOrderId.put(p.getSellerOrder().getId(), p);
-        }
-
-        boolean hasVnPayPayment = paymentBySellerOrderId.values().stream()
-            .anyMatch(p -> p.getPaymentMethod() == PaymentMethod.VNPAY);
-        if (!hasVnPayPayment) {
-            throw new BusinessException(
-                HttpStatus.CONFLICT,
-                "INVALID_PAYMENT_METHOD",
-                "This order does not use VNPay payment method"
-            );
         }
 
         List<EligibleAllocation> allocations = new ArrayList<>();
@@ -179,15 +170,38 @@ public class VnPayService {
             }
             Payment payment = paymentBySellerOrderId.get(so.getId());
             if (payment == null) {
-                continue;
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "PAYMENT_RECORD_MISSING",
+                    "Missing payment record for active seller order: " + so.getSellerOrderCode()
+                );
             }
-            if (payment.getPaymentMethod() == PaymentMethod.VNPAY
-                && payment.getPaymentStatus() == PaymentStatus.PENDING) {
-                BigDecimal amount = payment.getAmount().setScale(2, RoundingMode.HALF_UP);
-                if (amount.compareTo(BigDecimal.ZERO) > 0) {
-                    allocations.add(new EligibleAllocation(so, payment, amount));
-                    totalPayable = totalPayable.add(amount);
-                }
+            if (payment.getPaymentMethod() != PaymentMethod.VNPAY) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_PAYMENT_METHOD",
+                    "All active seller orders must use VNPAY payment method"
+                );
+            }
+            if (payment.getPaymentStatus() != PaymentStatus.PENDING) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "INVALID_PAYMENT_STATE",
+                    "All active seller order payments must be in PENDING status"
+                );
+            }
+            BigDecimal paymentAmount = payment.getAmount().setScale(2, RoundingMode.HALF_UP);
+            BigDecimal sellerOrderTotal = so.getTotalAmount().setScale(2, RoundingMode.HALF_UP);
+            if (paymentAmount.compareTo(sellerOrderTotal) != 0) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "PAYMENT_AMOUNT_MISMATCH",
+                    "Payment amount does not match seller order total for: " + so.getSellerOrderCode()
+                );
+            }
+            if (paymentAmount.compareTo(BigDecimal.ZERO) > 0) {
+                allocations.add(new EligibleAllocation(so, payment, paymentAmount));
+                totalPayable = totalPayable.add(paymentAmount);
             }
         }
 
@@ -237,7 +251,7 @@ public class VnPayService {
         vnpParams.put("vnp_OrderType", vnPayProperties.getOrderType());
         vnpParams.put("vnp_Locale", vnPayProperties.getLocale());
         vnpParams.put("vnp_ReturnUrl", vnPayProperties.getReturnUrl());
-        vnpParams.put("vnp_IpAddr", sanitizeIp(clientIp));
+        vnpParams.put("vnp_IpAddr", validateClientIp(clientIp));
         vnpParams.put("vnp_CreateDate", VNP_DATE_FORMAT.format(now));
         vnpParams.put("vnp_ExpireDate", VNP_DATE_FORMAT.format(expiresAt));
 
@@ -262,15 +276,43 @@ public class VnPayService {
         return "VNP" + ts + "O" + orderId + suffix;
     }
 
-    private String sanitizeIp(String clientIp) {
+    private String validateClientIp(String clientIp) {
         if (clientIp == null || clientIp.isBlank()) {
-            return "127.0.0.1";
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_CLIENT_IP",
+                "Client IP address is required for VNPay payment"
+            );
         }
-        String first = clientIp.split(",")[0].trim();
-        if (first.contains(":")) {
-            return "127.0.0.1";
+        String trimmed = clientIp.trim();
+        if (trimmed.length() > 45 || !isValidIpLiteral(trimmed)) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_CLIENT_IP",
+                "Client IP address format is invalid for VNPay"
+            );
         }
-        return first.length() > 45 ? first.substring(0, 45) : first;
+        return trimmed;
+    }
+
+    private boolean isValidIpLiteral(String ip) {
+        boolean looksLikeIpv4 = ip.matches("^((25[0-5]|2[0-4]\\d|[01]?\\d\\d?)\\.){3}(25[0-5]|2[0-4]\\d|[01]?\\d\\d?)$");
+        if (looksLikeIpv4) {
+            return true;
+        }
+        if (!ip.contains(":")) {
+            return false;
+        }
+        // Only allow hex digits, colons, and dots (IPv4-mapped IPv6) so InetAddress.getByName never triggers DNS
+        if (!ip.matches("^[0-9a-fA-F:.]+$")) {
+            return false;
+        }
+        try {
+            java.net.InetAddress.getByName(ip);
+            return true;
+        } catch (java.net.UnknownHostException ex) {
+            return false;
+        }
     }
 
     private record EligibleAllocation(SellerOrder sellerOrder, Payment payment, BigDecimal amount) {}

@@ -30,14 +30,10 @@ public class VnPayController {
         @AuthenticationPrincipal CustomUserDetails currentUser,
         HttpServletRequest servletRequest
     ) {
-        String forwardedFor = servletRequest.getHeader("X-Forwarded-For");
-        String clientIp = (forwardedFor != null && !forwardedFor.isBlank())
-            ? forwardedFor
-            : servletRequest.getRemoteAddr();
         VnPayCreatePaymentResponse response = vnPayService.createPayment(
             currentUser.getUserId(),
             request,
-            clientIp
+            servletRequest.getRemoteAddr()
         );
         return ResponseEntity.ok(ApiResponse.ok("VNPay payment URL created", response));
     }

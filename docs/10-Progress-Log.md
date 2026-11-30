@@ -1036,3 +1036,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chưa triển khai và kiểm thử IPN, Return Verify, Retry, Admin Reconciliation, Scheduled Job và kết nối VNPay Sandbox thật.
 - **Bước tiếp theo**:
   - Task 16.2.2: Triển khai IPN, Return Verify, Retry, chặn hủy khi `PENDING`, Seller confirm guard, Admin Reconciliation và Scheduled Job hết hạn.
+
+### Task 16.2.1.1 – VNPay Payment Initiation Safety Review
+
+- **Mục tiêu**: Rà soát và khắc phục 2 vấn đề an toàn trong luồng khởi tạo thanh toán VNPay của Task 16.2.1 (phân bổ đủ tiền theo toàn bộ `SellerOrder` còn hiệu lực và xử lý Client IP an toàn, không tin cậy `X-Forwarded-For` tùy tiện).
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/payment/service/VnPayService.java`: Bắt buộc mọi `SellerOrder` chưa `CANCELLED` phải có `Payment` hợp lệ (`PAYMENT_RECORD_MISSING`, `PaymentMethod.VNPAY`, `PaymentStatus.PENDING`, `payment.amount == sellerOrder.totalAmount`), đồng thời kiểm tra tổng phân bổ khớp `PaymentTransaction.amount`; thay thế `sanitizeIp` (tự fallback `127.0.0.1`) bằng `validateClientIp` + `isValidIpLiteral` (chỉ chấp nhận IPv4/IPv6 hợp lệ tối đa 45 ký tự, trả `400 INVALID_CLIENT_IP` nếu thiếu/sai định dạng).
+  - `backend/src/main/java/com/smartshop/modules/payment/controller/VnPayController.java`: Bỏ đọc `X-Forwarded-For` tùy tiện (do chưa cấu hình trusted proxy trong `application.properties`), dùng trực tiếp `servletRequest.getRemoteAddr()`.
+  - `backend/src/test/java/com/smartshop/modules/payment/VnPayInitiationIntegrationTest.java`: Bổ sung test case cho thiếu `Payment`, `Payment` là `COD`, `Payment` đã `PAID`, đơn multi-store có 1 `SellerOrder` `CANCELLED` + phần còn lại phân bổ đủ tiền, và kiểm tra bỏ qua `X-Forwarded-For` giả mạo.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 126, Failures: 0, Errors: 0, Skipped: 1** (`VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Giữ nguyên phạm vi Task 16.2.1.1: chưa triển khai IPN, Return Verify, Retry, Admin Reconciliation, Scheduled Job hoặc Frontend; không sửa các Flyway migration đã áp dụng.
