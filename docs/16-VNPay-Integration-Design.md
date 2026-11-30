@@ -195,7 +195,8 @@ erDiagram
 | `EXPIRED` / `CANCELLED` | IPN thành công (`00`/`00`) đến muộn / đúng thời điểm biên | `RECONCILIATION_REQUIRED` | **Không** tự chuyển `SellerOrder`/`Payment` sang `PAID`; lưu đầy đủ `gateway_transaction_no`, `pay_date`, `bank_code` |
 | `PENDING` | IPN thành công (`00`/`00`) nhưng có `SellerOrder` đã `CANCELLED` hoặc tiền phân bổ không khớp | `RECONCILIATION_REQUIRED` | **Không** tự phân bổ `PAID` sai lệch; lưu bằng chứng để Admin đối soát |
 | `SUCCEEDED` / `RECONCILIATION_REQUIRED` / `RECONCILED` | IPN gửi lặp lại | *(Không đổi)* | Không đổi; trả `{ "RspCode": "02", "Message": "Order already confirmed" }` |
-| `RECONCILIATION_REQUIRED` | Admin hoàn tất đối soát thủ công (có kết quả hợp lệ) | `RECONCILED` | Không tự thay đổi `payments` hoặc snapshot `orders`/`seller_orders`; ghi nhận `reconciled_by_user_id`, `reconciled_at`, `reconciliation_outcome`, `reconciled_refund_amount`, `reconciliation_reference`, `reconciliation_note`; giữ nguyên bằng chứng IPN ban đầu |
+| `RECONCILIATION_REQUIRED` | Admin đối soát `SETTLED_MANUALLY` (toàn bộ `SellerOrder` & `Payment` còn `PENDING`) | `RECONCILED` | Trong cùng transaction: cập nhật có điều kiện các `Payment` liên quan `PENDING → PAID` (`paidAt = now`, `collectedBy = 'VNPAY'`); `SellerOrder` giữ `PENDING` để Seller xác nhận bình thường; không sửa snapshot tiền hay bằng chứng IPN ban đầu |
+| `RECONCILIATION_REQUIRED` | Admin đối soát `REFUNDED_TO_CUSTOMER` hoặc `DUPLICATE_OR_INVALID` | `RECONCILED` | Không cập nhật `Payment` thành `PAID`, không sửa snapshot tài chính hay bằng chứng IPN ban đầu; ghi nhận người xử lý, thời điểm, kết quả, số tiền/mã tham chiếu hoàn (nếu có) và ghi chú |
 
 ---
 
@@ -240,9 +241,20 @@ erDiagram
      - **Tuyệt đối không** đánh dấu `SellerOrder` hay `Payment` là `PAID`, và **không** bỏ qua im lặng.
      - Lưu đầy đủ bằng chứng cổng (`gateway_transaction_no`, `gateway_response_code`, `bank_code`, `pay_date`, `reconciliation_note`), chuyển `PaymentTransaction` sang **`RECONCILIATION_REQUIRED`**, trả `RspCode: "00"` để VNPay dừng retry.
    - **Luồng Admin Reconciliation (`RECONCILIATION_REQUIRED → RECONCILED`)**:
-     - Các kết quả đối soát hợp lệ (`reconciliation_outcome`): `REFUNDED_TO_CUSTOMER` (đã hoàn tiền thủ công qua VNPay Merchant Portal), `SETTLED_MANUALLY` (đã đối soát khớp sổ thủ công), `DUPLICATE_OR_INVALID` (không phát sinh thu tiền thực tế / giao dịch vô hiệu).
-     - Bắt buộc ghi nhận: `reconciled_by_user_id`, `reconciled_at`, `reconciliation_outcome`, `reconciliation_note` (không rỗng); nếu `outcome == REFUNDED_TO_CUSTOMER` bắt buộc có `reconciled_refund_amount > 0` và `reconciliation_reference`.
-     - Chặn chuyển `RECONCILIATION_REQUIRED → RECONCILED` nếu thiếu kết quả đối soát hợp lệ. Dùng conditional update `WHERE id = :id AND status = 'RECONCILIATION_REQUIRED'` để chống xử lý lặp; **không** tự thay đổi `payments` hay snapshot tài chính của `orders`/`seller_orders`, và **không** ghi đè bằng chứng IPN ban đầu (`gateway_transaction_no`, `gateway_response_code`, `bank_code`, `pay_date`).
+     - Khóa theo thứ tự **`Order (FOR UPDATE) → PaymentTransaction`** trong cùng một `@Transactional` và dùng conditional update `WHERE id = :id AND status = 'RECONCILIATION_REQUIRED'` để đảm bảo chỉ chuyển sang `RECONCILED` đúng 1 lần (chống 2 Admin thao tác đồng thời hoặc xử lý lặp; nếu `affectedRows == 0` trả `409 Conflict`). Tuyệt đối **không** ghi đè bằng chứng IPN ban đầu (`gateway_transaction_no`, `gateway_response_code`, `bank_code`, `pay_date`) và **không** sửa snapshot tài chính của `orders`/`seller_orders`.
+     - **3 kết quả xử lý hợp lệ (`reconciliation_outcome`)**:
+       1. **`SETTLED_MANUALLY` (Xác nhận thanh toán thủ công để đơn tiếp tục quy trình)**:
+          - Admin bắt buộc xác minh giao dịch thực tế trên VNPay Merchant Portal (số tiền nhận được khớp `transaction.amount`, mã giao dịch và danh sách `payment_transaction_items`) và nhập `reconciliation_reference` + `reconciliation_note`.
+          - **Điều kiện bắt buộc**: **Tất cả** `SellerOrder` trong `payment_transaction_items` phải chưa bị hủy (`status == PENDING`), **tất cả** `Payment` tương ứng phải đang `PENDING` (chưa `PAID`, chưa `CANCELLED`, chưa `REFUNDED`), và tổng `allocated_amount` khớp `transaction.amount`.
+          - Nếu **bất kỳ** `SellerOrder` nào đã bị hủy hoặc `Payment` không còn `PENDING`: **từ chối `SETTLED_MANUALLY`** (`409 Conflict`), không cho phân bổ một phần; Admin phải chuyển sang hoàn tiền (`REFUNDED_TO_CUSTOMER`) hoặc đóng vô hiệu (`DUPLICATE_OR_INVALID`).
+          - Khi hợp lệ: cập nhật `PaymentTransaction → RECONCILED` và cập nhật có điều kiện toàn bộ `Payment` liên quan `PENDING → PAID` (`paidAt = now`, `collectedBy = 'VNPAY'`) trong cùng transaction (nếu bất kỳ `Payment` nào `affectedRows == 0` → rollback toàn bộ). `SellerOrder` giữ nguyên `PENDING` để Seller thực hiện bước `confirmSellerOrder` bình thường, **không** tự bỏ qua bước xác nhận của Seller.
+       2. **`REFUNDED_TO_CUSTOMER` (Đã hoàn tiền thủ công cho khách)**:
+          - Chỉ xác nhận sau khi Admin đã thực sự hoàn tiền trên VNPay Merchant Portal; bắt buộc nhập `reconciled_refund_amount > 0`, `reconciliation_reference` và `reconciliation_note`.
+          - Không cập nhật `Payment` thành `PAID` và không tiếp tục xử lý đơn đã hoàn tiền.
+          - **Xử lý khi đã hoàn tiền trên VNPay Merchant Portal nhưng hệ thống gặp lỗi giữa chừng (DB/mạng lỗi trước khi commit `RECONCILED`)**: Vì transaction DB đã rollback nên `PaymentTransaction` vẫn nằm ở `RECONCILIATION_REQUIRED`; Admin chỉ cần thực hiện lại thao tác `reconcile` với cùng `outcome = REFUNDED_TO_CUSTOMER` và cùng `reconciliation_reference` để ghi nhận kết quả, **không** thao tác hoàn tiền lại trên VNPay Merchant Portal.
+       3. **`DUPLICATE_OR_INVALID` (Giao dịch trùng / không hợp lệ / không phát sinh thu tiền)**:
+          - Bắt buộc ghi nhận `reconciliation_note` và bằng chứng; không cập nhật `Payment` thành `PAID` và không thay đổi snapshot tài chính.
+     - Chặn chuyển `RECONCILIATION_REQUIRED → RECONCILED` nếu thiếu `reconciliation_outcome` hợp lệ hoặc thiếu trường bắt buộc tương ứng.
 8. **Scheduled Job hết hạn (Idempotent, khóa `Order → PaymentTransaction` & Rollback an toàn)**:
    - Chạy định kỳ (VD: mỗi 1–2 phút), lấy danh sách `orderId` ứng viên (read-only) rồi xử lý **từng `Order` trong một `TransactionTemplate` độc lập** để lỗi ở một đơn không ảnh hưởng đơn khác:
      - **Bước 1**: Khóa `Order` trước (`SELECT id FROM orders WHERE id = :orderId FOR UPDATE`).
