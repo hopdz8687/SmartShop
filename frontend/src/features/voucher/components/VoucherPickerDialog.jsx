@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { AlertCircle, Loader2, RefreshCw, Store, Ticket, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -27,6 +27,7 @@ export function VoucherPickerDialog({
   onClose,
 }) {
   const prefersReducedMotion = useReducedMotion()
+  const dialogPanelRef = useRef(null)
   const [manualCode, setManualCode] = useState('')
   const [lookupError, setLookupError] = useState(null)
   const [isLookingUp, setIsLookingUp] = useState(false)
@@ -39,13 +40,63 @@ export function VoucherPickerDialog({
 
   useEffect(() => {
     if (!open) return
+
+    const previousActiveElement =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    const focusFrame = requestAnimationFrame(() => {
+      dialogPanelRef.current?.focus()
+    })
+
+    const getFocusableElements = () => {
+      const panel = dialogPanelRef.current
+      if (!panel) return []
+      return Array.from(
+        panel.querySelectorAll(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null)
+    }
+
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
+        event.preventDefault()
         onClose?.()
+        return
+      }
+
+      if (event.key === 'Tab') {
+        const focusables = getFocusableElements()
+        if (focusables.length === 0) {
+          event.preventDefault()
+          dialogPanelRef.current?.focus()
+          return
+        }
+
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement
+
+        if (event.shiftKey) {
+          if (active === first || active === dialogPanelRef.current || !dialogPanelRef.current?.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !dialogPanelRef.current?.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
+
     window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    return () => {
+      cancelAnimationFrame(focusFrame)
+      window.removeEventListener('keydown', handleKeyDown)
+      if (previousActiveElement && document.contains(previousActiveElement)) {
+        requestAnimationFrame(() => previousActiveElement.focus())
+      }
+    }
   }, [open, onClose])
 
   const handleApplyManualCode = async (event) => {
@@ -130,11 +181,13 @@ export function VoucherPickerDialog({
           />
 
           <motion.div
+            ref={dialogPanelRef}
+            tabIndex={-1}
             initial={prefersReducedMotion ? false : { opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="relative z-10 flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-xl sm:rounded-2xl"
+            className="relative z-10 flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-xl outline-none sm:rounded-2xl"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-border/70 px-4 py-4 sm:px-6">

@@ -193,6 +193,12 @@ export function CheckoutPage() {
     return () => clearTimeout(timer)
   }, [watchedProvince, watchedDistrict, watchedWard, watchedAddress])
 
+  const isAddressSyncing =
+    watchedProvince.trim() !== debouncedAddress.province ||
+    watchedDistrict.trim() !== debouncedAddress.district ||
+    watchedWard.trim() !== debouncedAddress.ward ||
+    watchedAddress.trim() !== debouncedAddress.address
+
   const previewQuery = useQuery({
     queryKey: [
       'orders',
@@ -222,6 +228,13 @@ export function CheckoutPage() {
   })
 
   const preview = previewQuery.data || null
+  const isPreviewReady =
+    Boolean(preview) &&
+    !isAddressSyncing &&
+    !previewQuery.isLoading &&
+    !previewQuery.isFetching &&
+    !previewQuery.isError
+
   const previewStoreMap = useMemo(() => {
     const map = new Map()
     for (const store of preview?.stores || []) {
@@ -588,7 +601,10 @@ export function CheckoutPage() {
         ) : (
           <form
             onSubmit={handleSubmit(
-              (vals) => checkoutMutation.mutate(vals),
+              (vals) => {
+                if (!isPreviewReady) return
+                checkoutMutation.mutate(vals)
+              },
               focusErrorSummary,
             )}
             className="grid gap-6 lg:grid-cols-12"
@@ -1290,21 +1306,19 @@ export function CheckoutPage() {
                   <motion.div whileTap={{ scale: 0.98 }}>
                     <Button
                       type="submit"
-                      disabled={
-                        checkoutMutation.isPending ||
-                        previewQuery.isLoading ||
-                        previewQuery.isFetching ||
-                        previewQuery.isError ||
-                        !preview
-                      }
+                      disabled={checkoutMutation.isPending || !isPreviewReady}
                       className="h-11 w-full cursor-pointer text-sm font-semibold shadow-xs"
                     >
-                      {checkoutMutation.isPending ? (
+                      {checkoutMutation.isPending || isAddressSyncing || previewQuery.isFetching ? (
                         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                       ) : (
                         <CheckCircle2 className="size-4" aria-hidden="true" />
                       )}
-                      Đặt hàng ngay (COD)
+                      {checkoutMutation.isPending
+                        ? 'Đang xử lý đặt hàng...'
+                        : isAddressSyncing || previewQuery.isFetching
+                          ? 'Đang cập nhật tạm tính...'
+                          : 'Đặt hàng ngay (COD)'}
                     </Button>
                   </motion.div>
 

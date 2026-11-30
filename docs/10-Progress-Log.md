@@ -885,3 +885,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `CheckoutVoucherIntegrationTest` chạy 2 lần liên tiếp trên `smartshop_test`: **PASS** (`7/7` mỗi lần).
   - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 114, Failures: 0, Errors: 0, Skipped: 1` — 1 test seed user trong `UserRoleIntegrationTest` skip hợp lệ qua `Assumptions.assumeTrue` do `smartshop_test` không nạp seed user dev).
   - Xác minh DB: `smartshop_test` còn `0` bản ghi `Concurrent Cat`/`Concurrent Store %`/`Concurrent Item%`; `smartshop_dev` giữ nguyên trạng thái (`8`/`8`/`16`), không bị ghi thêm.
+
+### Task 13.4.1 (Fix) – Đồng bộ Checkout Preview & Focus Trap cho VoucherPickerDialog
+
+- **Mục tiêu**: Đóng khoảng trễ giữa địa chỉ người dùng đang nhập và `debouncedAddress` khi đặt hàng, đồng thời hoàn thiện focus management cho `VoucherPickerDialog`.
+- **Thay đổi**:
+  - `frontend/src/features/order/pages/CheckoutPage.jsx`: Bổ sung `isAddressSyncing` (so sánh `watchedProvince/District/Ward/Address` với `debouncedAddress`) và `isPreviewReady = Boolean(preview) && !isAddressSyncing && !previewQuery.isLoading && !previewQuery.isFetching && !previewQuery.isError`; khóa nút đặt hàng và chặn `onSubmit` khi `!isPreviewReady`, đồng thời hiển thị trạng thái `Đang cập nhật tạm tính...` trong lúc chờ đồng bộ.
+  - `frontend/src/features/voucher/components/VoucherPickerDialog.jsx`: Lưu `previousActiveElement` khi mở, đưa focus vào dialog (`dialogPanelRef` với `tabIndex={-1}`), giữ focus vòng lặp (`Tab` / `Shift+Tab`) trong dialog, đóng bằng `Escape` và trả focus về nút mở khi đóng.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 85 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3228 modules, `1.83s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt thực tế cho thao tác nhập địa chỉ trong cửa sổ debounce 250ms và điều hướng bàn phím trong `VoucherPickerDialog`.

@@ -133,6 +133,14 @@ WHERE code LIKE 'RACE1\_%' OR code LIKE 'USER1\_%';
 -- WHERE name = 'Concurrent Cat'
 --   AND id NOT IN (SELECT DISTINCT category_id FROM products);
 --
+-- DELETE FROM messages
+-- WHERE conversation_id IN (
+--   SELECT id FROM conversations WHERE store_id IN (SELECT id FROM tmp_test_store_ids)
+-- );
+--
+-- DELETE FROM conversations
+-- WHERE store_id IN (SELECT id FROM tmp_test_store_ids);
+--
 -- DELETE FROM stores
 -- WHERE id IN (SELECT id FROM tmp_test_store_ids);
 --
