@@ -34,6 +34,7 @@ Decision Log là nơi ghi các quyết định kỹ thuật/nghiệp vụ đã �
 | ADR-024 | AI coding workflow | Một Agent chính, Agent Mode truyền thống có human review; không mặc định Autopilot/Multi-Agent |
 | ADR-025 | UI/UX guidance | UI UX Pro Max Skill; browser tool ưu tiên built-in, Playwright/MCP tùy nhu cầu |
 | ADR-026 | Return & Refund (MVP) | Trả toàn bộ `SellerOrder` trong 15 ngày từ `deliveredAt`; khiếu nại 48 giờ; `APPROVED → RETURN_SHIPPED → RETURN_RECEIVED → REFUNDED`; COD phải `PAID` trước `REFUNDED`; chỉ Admin duyệt hoàn phí ship; restock có điều kiện |
+| ADR-027 | VNPay Payment Integration (MVP) | Tách `payment_transactions` (cấp `Order`) + giữ `payments` (cấp `SellerOrder`); Seller chỉ `confirm` đơn VNPay khi `PAID`; chặn hủy khi transaction `PENDING`; IPN là nguồn sự thật duy nhất; IPN muộn/lệch → `RECONCILIATION_REQUIRED`; hoàn tiền thủ công qua Admin & Merchant Portal; Scheduled Job idempotent hủy đơn quá hạn |
 
 ## 12.2. Trạng thái Order và Payment
 
@@ -71,6 +72,12 @@ OrderService tính trạng thái từ các Seller Order chưa hủy:
 - **Vận đơn chiều về (`RETURN_SHIPPED`)**: Bắt buộc `returnProviderId` (`ACTIVE`) và `returnTrackingCode`; `returnShippedAt` do Backend tự ghi nhận theo giờ hệ thống (không nhận từ Client).
 - **Hoàn tiền & COD**: Mặc định hoàn `subtotal - discount_amount`; chỉ **Admin** được duyệt hoàn thêm `shipping_fee` đối với lỗi Shop/vận chuyển; không vượt `payment.amount`; không hoàn lượt Voucher; `Payment` bắt buộc ở trạng thái `PAID` trước khi chuyển sang `REFUNDED`.
 - **Tồn kho & quyền hạn**: Chỉ cộng lại tồn kho (`ProductVariant`) khi xác nhận `RETURN_RECEIVED` với `restock = true` (hàng hỏng `restock = false` không cộng kho). Admin có quyền giải quyết tranh chấp và xác nhận nhận hàng hoàn thay Seller khi cần thiết; thông tin tài khoản ngân hàng được che với Seller.
+
+### VNPay Payment Integration (ADR-027 – LOCKED trong Task 16.1.1)
+- **Kiến trúc**: Tách `payment_transactions` (và `payment_transaction_items`) gắn với `Order` cha để hỗ trợ 1 giao dịch VNPay cho nhiều Store và retry nhiều lần với `txn_ref` duy nhất; giữ nguyên `payments` (`1–1` theo `SellerOrder`) cho nghiệp vụ COD, hủy đơn và Return & Refund.
+- **Điều kiện xử lý & hủy đơn**: Đối với đơn `VNPAY`, Seller chỉ được `confirmSellerOrder` khi `Payment.paymentStatus == PAID` (`COD` giữ nguyên quy trình hiện tại). Không cho Customer/Seller hủy `SellerOrder` khi đang có `PaymentTransaction` `PENDING`.
+- **Xác thực & đối soát**: Return URL chỉ đọc và hiển thị UI; **IPN** (`HMAC-SHA512`) là nguồn sự thật duy nhất để chuyển `Payment` sang `PAID`. Nếu IPN thành công đến muộn sau khi hết hạn/đã hủy hoặc phân bổ tiền không hợp lệ → ghi nhận bằng chứng và chuyển `RECONCILIATION_REQUIRED` cho Admin xử lý thủ công (tuyệt đối không bỏ qua hoặc tự đánh dấu `PAID`).
+- **Hoàn tiền & Hết hạn**: MVP hoàn tiền thủ công qua Admin và VNPay Merchant Portal (chưa tích hợp Refund API). Có Scheduled Job idempotent (múi giờ `Asia/Ho_Chi_Minh`) xử lý giao dịch hết hạn và đơn `VNPAY` chưa thanh toán quá hạn để giải phóng tồn kho và voucher đúng nghiệp vụ hiện tại.
 
 ## 12.3. Các quyết định schema v2.1
 - 24 bảng vật lý.

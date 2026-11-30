@@ -1,6 +1,6 @@
 # 16. Thiết kế Tích hợp Thanh toán VNPay (Multi-Vendor E-commerce)
 
-> **Trạng thái tài liệu:** Bản đề xuất kiến trúc (Task 16.1 – Analysis & Design Only). Chưa triển khai code hoặc thay đổi Database.
+> **Trạng thái tài liệu:** Đã cập nhật theo quyết định nghiệp vụ LOCKED (Task 16.1.1). Chỉ là tài liệu thiết kế, chưa triển khai code hoặc thay đổi Database.
 
 ---
 
@@ -135,13 +135,16 @@ erDiagram
         varchar txn_ref UK "vnp_TxnRef duy nhất"
         enum provider "VNPAY"
         decimal amount "Tổng tiền tại lúc tạo GD"
-        enum status "PENDING | SUCCEEDED | FAILED | EXPIRED | CANCELLED"
+        enum status "PENDING | SUCCEEDED | FAILED | EXPIRED | CANCELLED | RECONCILIATION_REQUIRED"
         varchar gateway_transaction_no "vnp_TransactionNo"
         varchar gateway_response_code "vnp_ResponseCode"
         varchar bank_code "vnp_BankCode"
         varchar pay_date "vnp_PayDate"
+        varchar reconciliation_note "Ghi chu doi soat khi IPN den muon / lech"
         datetime expires_at
         datetime paid_at
+        datetime reconciled_at
+        bigint reconciled_by_user_id FK
         datetime created_at
     }
 
@@ -161,25 +164,35 @@ erDiagram
 
 ---
 
-## 7. Bảng trạng thái và ma trận chuyển trạng thái
+## 7. Bảng trạng thái, thời hạn và ma trận chuyển trạng thái
 
-### 7.1. Trạng thái `PaymentTransaction.status`
+### 7.1. Múi giờ & Thời hạn (Timeouts)
+- **Múi giờ chuẩn**: Toàn bộ nghiệp vụ VNPay (`vnp_CreateDate`, `vnp_ExpireDate`, `expires_at`, Scheduled Job) sử dụng cố định **`Asia/Ho_Chi_Minh` (`GMT+7`)**.
+- **Thời hạn giao dịch VNPay (`expires_at`)**: `15 phút` kể từ lúc tạo `PaymentTransaction` (cấu hình qua `app.vnpay.transaction-expire-minutes=15`), khớp với `vnp_ExpireDate` gửi sang VNPay.
+- **Thời hạn thanh toán đơn VNPay (`order_payment_deadline`)**: `30 phút` kể từ `orders.created_at` (cấu hình qua `app.vnpay.order-expire-minutes=30`), cho phép khách thử thanh toán lại (retry) nếu lần đầu thất bại hoặc hết hạn 15 phút mà đơn vẫn còn trong cửa sổ 30 phút.
+
+### 7.2. Trạng thái `PaymentTransaction.status`
 | Trạng thái | Ý nghĩa |
 |---|---|
-| `PENDING` | Đã tạo URL VNPay, đang chờ IPN từ cổng thanh toán |
-| `SUCCEEDED` | IPN hợp lệ xác nhận `vnp_ResponseCode = '00'` và `vnp_TransactionStatus = '00'` |
+| `PENDING` | Đã tạo URL VNPay, đang chờ IPN từ cổng thanh toán (`expires_at` chưa quá hạn) |
+| `SUCCEEDED` | IPN hợp lệ xác nhận `vnp_ResponseCode = '00'` và `vnp_TransactionStatus = '00'`, đã phân bổ `PAID` hợp lệ |
 | `FAILED` | IPN báo giao dịch thất bại (`vnp_ResponseCode != '00'`) |
-| `EXPIRED` | Quá `vnp_ExpireDate` (VD: 15 phút) chưa nhận được thanh toán thành công |
-| `CANCELLED` | Bị thay thế bởi lần thử thanh toán mới hoặc toàn bộ `Order` bị hủy trước khi thanh toán |
+| `EXPIRED` | Quá `expires_at` mà chưa nhận được IPN thành công (do Scheduled Job hoặc kiểm tra biên đóng lại) |
+| `CANCELLED` | Giao dịch `PENDING` cũ bị đóng khi khách tạo giao dịch retry mới |
+| `RECONCILIATION_REQUIRED` | IPN báo **thành công** (`00`/`00`) nhưng đến muộn sau khi giao dịch đã `EXPIRED`/`CANCELLED`, hoặc `SellerOrder`/`Payment` không còn hợp lệ để phân bổ `PAID` — cần Admin đối soát thủ công |
+| `RECONCILED` | Admin đã xử lý xong đối soát thủ công (hoàn tiền trên VNPay Merchant Portal hoặc xác nhận khớp sổ) |
 
-### 7.2. Ma trận chuyển trạng thái `PaymentTransaction` & đồng bộ `Payment`
+### 7.3. Ma trận chuyển trạng thái `PaymentTransaction` & đồng bộ `Payment`
 | Trạng thái hiện tại | Sự kiện | Trạng thái mới `PaymentTransaction` | Tác động lên `payments` (theo `payment_transaction_items`) |
 |---|---|---|---|
-| *(Chưa có)* | Tạo URL thanh toán VNPay | `PENDING` | Giữ `PENDING`; các `PaymentTransaction` `PENDING` trước đó của cùng `Order` chuyển `CANCELLED` (nếu chưa có IPN) |
-| `PENDING` | IPN thành công (`00`/`00`) | `SUCCEEDED` | Cập nhật có điều kiện `PENDING → PAID`, `paidAt = now`, `collectedBy = 'VNPAY'` |
-| `PENDING` | IPN thất bại (`!= 00`) | `FAILED` | Giữ `PENDING` (cho phép Customer thanh toán lại) |
-| `PENDING` | Hết hạn (`expiresAt < now`) | `EXPIRED` | Giữ `PENDING` |
-| `SUCCEEDED` | IPN gửi lặp lại | `SUCCEEDED` *(không đổi)* | Không đổi; trả `{ "RspCode": "02", "Message": "Order already confirmed" }` |
+| *(Chưa có)* | Tạo URL thanh toán VNPay (hoặc Retry với `txn_ref` mới) | `PENDING` | Nếu còn giao dịch `PENDING` cũ của cùng `Order` → đóng sang `CANCELLED` trước khi tạo `txn_ref` mới |
+| `PENDING` | IPN thành công (`00`/`00`), còn trong hạn/hợp lệ và phân bổ khớp 100% | `SUCCEEDED` | Cập nhật có điều kiện `PENDING → PAID`, `paidAt = now`, `collectedBy = 'VNPAY'` |
+| `PENDING` | IPN thất bại (`!= 00`) | `FAILED` | Giữ `PENDING` (cho phép retry trong thời hạn đơn) |
+| `PENDING` | Scheduled Job quét quá `expires_at` | `EXPIRED` | Giữ `PENDING`; nếu quá `order_payment_deadline`, Job hủy `SellerOrder` (`PENDING → CANCELLED`), hoàn kho & hoàn voucher |
+| `EXPIRED` / `CANCELLED` | IPN thành công (`00`/`00`) đến muộn / đúng thời điểm biên | `RECONCILIATION_REQUIRED` | **Không** tự chuyển `SellerOrder`/`Payment` sang `PAID`; lưu đầy đủ `gateway_transaction_no`, `pay_date`, `bank_code` |
+| `PENDING` | IPN thành công (`00`/`00`) nhưng có `SellerOrder` đã `CANCELLED` hoặc tiền phân bổ không khớp | `RECONCILIATION_REQUIRED` | **Không** tự phân bổ `PAID` sai lệch; lưu bằng chứng để Admin đối soát |
+| `SUCCEEDED` / `RECONCILIATION_REQUIRED` | IPN gửi lặp lại | *(Không đổi)* | Không đổi; trả `{ "RspCode": "02", "Message": "Order already confirmed" }` |
+| `RECONCILIATION_REQUIRED` | Admin hoàn tất đối soát thủ công | `RECONCILED` | Không tự thay đổi snapshot tiền; ghi nhận `reconciled_at`, `reconciled_by_user_id`, `reconciliation_note` |
 
 ---
 
@@ -195,20 +208,38 @@ erDiagram
 
 ---
 
-## 9. Các tình huống lỗi và biện pháp xử lý
+## 9. Các tình huống lỗi, xử lý biên và Scheduled Job
 
 1. **Customer quay về Return URL nhưng giả mạo tham số**: `return-verify` luôn kiểm tra `vnp_SecureHash` bằng `HashSecret` và **chỉ đọc trạng thái từ DB**, không bao giờ tự set `PAID` tại Return URL.
 2. **Customer đóng trình duyệt / mất mạng sau khi trả tiền trên VNPay**: VNPay vẫn gọi `vnp_IpnUrl` server-to-server để cập nhật `SUCCEEDED` + `PAID`. Khi khách mở lại `OrderDetailPage`, FE thấy trạng thái đã `PAID`.
-3. **IPN đến trước Return URL hoặc đến sau Return URL**:
+3. **IPN đến trước hoặc sau Return URL**:
    - IPN đến trước: Return URL đọc DB thấy `SUCCEEDED` → hiển thị thành công ngay.
    - IPN đến sau vài giây: Return URL hiển thị "Đang xác nhận thanh toán..." và polling `GET /orders/{orderId}/payment-status` trong thời gian ngắn.
-4. **IPN gửi lặp lại nhiều lần**: Dùng conditional update `WHERE txn_ref = :txnRef AND status = 'PENDING'` (hoặc lock row `PaymentTransaction FOR UPDATE`). Nếu đã `SUCCEEDED` → trả `RspCode: "02"` và không cập nhật lại.
-5. **Customer bấm "Thanh toán lại" nhiều lần / 2 tab song song**: Lock `Order` bằng `SELECT id FROM orders WHERE id = :id FOR UPDATE` khi tạo `PaymentTransaction`; chặn nếu đã có `PaymentTransaction` `SUCCEEDED` hoặc không còn `SellerOrder` nào cần thu; chuyển `PENDING` cũ → `CANCELLED` (nếu IPN của giao dịch cũ về muộn sau khi đã bị `CANCELLED` → từ chối hoặc đánh dấu cần đối soát thủ công, không ghi nhận 2 lần).
-6. **Hủy một phần `SellerOrder` trước hoặc sau thanh toán**:
-   - *Trước thanh toán VNPay*: `OrderService.cancelSellerOrder` chuyển `SellerOrder` → `CANCELLED` và `Payment` → `CANCELLED`. Khi khởi tạo URL VNPay, Backend chỉ cộng `totalAmount` của các `SellerOrder` chưa hủy có `Payment = PENDING` và lưu vào `payment_transaction_items`. Do đó số tiền VNPay khớp 100% với phần còn lại.
-   - *Sau khi IPN đã thanh toán (`Payment = PAID`)*: Customer/Seller bị chặn hủy trực tiếp (`409 PAYMENT_ALREADY_PAID`); phải đi qua quy trình hoàn tiền (Return & Refund).
-   - *Edge case: Customer hủy 1 `SellerOrder` đúng lúc giao dịch VNPay `PENDING` đang chạy ngoài cổng VNPay*: Khi IPN về, Backend đối chiếu các `SellerOrder` trong `payment_transaction_items`; nếu có `SellerOrder` đã chuyển `CANCELLED` trong lúc chờ thanh toán, vẫn ghi nhận giao dịch tổng `SUCCEEDED` để không mất dấu tiền khách đã trả, cập nhật `PAID` cho các `SellerOrder` hợp lệ, và đánh dấu cảnh báo cần hoàn tiền chênh lệch cho phần đã hủy.
-7. **Return & Refund sau khi thanh toán VNPay**: `ReturnService.confirmRefundByAdmin` vẫn hoạt động vì `payments.payment_status` đã là `PAID` → chuyển sang `REFUNDED` (trong MVP hoàn tiền thủ công qua chuyển khoản/đối soát VNPay Merchant Portal; tự động gọi API Refund của VNPay là mở rộng sau MVP).
+4. **IPN gửi lặp lại, sai chữ ký, sai số tiền hoặc sai mã giao dịch**:
+   - Sai chữ ký `vnp_SecureHash` → trả `RspCode: "97"`.
+   - Không tìm thấy `vnp_TxnRef` → trả `RspCode: "01"`.
+   - `vnp_Amount` không khớp `transaction.amount * 100` → trả `RspCode: "04"`.
+   - Đã ở trạng thái kết thúc thành công/đã xử lý (`SUCCEEDED` / `RECONCILIATION_REQUIRED` / `RECONCILIATED`) → trả `RspCode: "02"` (idempotent).
+5. **Quy tắc Retry & Chống 2 giao dịch cùng thanh toán**:
+   - Mỗi lần thanh toán lại bắt buộc sinh `txn_ref` mới duy nhất.
+   - Lock `Order` bằng `SELECT id FROM orders WHERE id = :id FOR UPDATE` trước khi tạo `PaymentTransaction`.
+   - Chặn nếu đã có `PaymentTransaction` `SUCCEEDED` hoặc `RECONCILIATION_REQUIRED`, hoặc nếu `Order` đã quá `order_payment_deadline`.
+   - Nếu đang có `PaymentTransaction` `PENDING` cũ chưa quá hạn → chuyển bản ghi cũ sang `CANCELLED` trong cùng transaction trước khi tạo `PENDING` mới.
+6. **Chặn hủy khi đang có VNPay transaction `PENDING` & Xử lý đơn nhiều SellerOrder**:
+   - Theo quyết định đã khóa: **không** cho Customer/Seller hủy `SellerOrder` khi `Order` đang có `PaymentTransaction` `PENDING` (`409 PAYMENT_TRANSACTION_PENDING`). Chỉ cho hủy khi mọi giao dịch của `Order` đã kết thúc an toàn (`FAILED`/`EXPIRED`/`CANCELLED`) và `Payment` vẫn `PENDING`.
+   - Nếu 1 `SellerOrder` đã được hủy hợp lệ trước khi khách bấm "Thanh toán lại", Backend tính lại tổng tiền từ các `SellerOrder` chưa hủy có `Payment = PENDING` và đóng băng danh sách đó vào `payment_transaction_items`.
+7. **IPN thành công đến muộn hoặc đúng thời điểm biên (Race với Job hết hạn / Retry)**:
+   - Cả IPN handler và Scheduled Job đều khóa row `PaymentTransaction` (`FOR UPDATE`) và `Order` (`FOR UPDATE`) theo thứ tự cố định (`Order` → `PaymentTransaction`).
+   - Nếu IPN đến sau khi `PaymentTransaction` đã `EXPIRED` / `CANCELLED`, hoặc phát hiện bất kỳ `SellerOrder` nào trong `payment_transaction_items` không còn `PENDING` / tổng tiền phân bổ không khớp:
+     - **Tuyệt đối không** đánh dấu `SellerOrder` hay `Payment` là `PAID`, và **không** bỏ qua im lặng.
+     - Lưu đầy đủ bằng chứng cổng (`gateway_transaction_no`, `gateway_response_code`, `bank_code`, `pay_date`, `reconciliation_note`), chuyển `PaymentTransaction` sang **`RECONCILIATION_REQUIRED`**, trả `RspCode: "00"` để VNPay dừng retry.
+   - **Luồng Admin xử lý thủ công**: Admin xem hàng đợi `RECONCILIATION_REQUIRED` (API `GET /api/v1/admin/payments/reconciliation`), đối chiếu giao dịch trên VNPay Merchant Portal, thực hiện hoàn tiền thủ công cho khách (nếu đơn đã hủy/hết hạn) rồi gọi `PUT /api/v1/admin/payments/transactions/{id}/reconcile` kèm ghi chú để chuyển sang `RECONCILED`.
+8. **Scheduled Job hết hạn (Idempotent & Chống xử lý trùng)**:
+   - Chạy định kỳ (VD: mỗi 1–2 phút):
+     - **Bước 1**: Quét các `PaymentTransaction` có `status = 'PENDING'` và `expires_at <= now` → cập nhật có điều kiện `WHERE id = :id AND status = 'PENDING' AND expires_at <= :now` sang `EXPIRED`.
+     - **Bước 2**: Quét các `Order` thanh toán `VNPAY` đã quá `order_payment_deadline` mà chưa có `PaymentTransaction` `SUCCEEDED`/`RECONCILIATION_REQUIRED` và không còn `PaymentTransaction` `PENDING` còn hạn → khóa `Order FOR UPDATE`, chuyển từng `SellerOrder` còn `PENDING` bằng conditional update (`WHERE id = :id AND status = 'PENDING'`) sang `CANCELLED` (lý do hệ thống `"Payment expired"`).
+     - Chỉ khi conditional update `affectedRows == 1`, Job mới hoàn kho (`incrementStock` theo `variantId` tăng dần), chuyển `Payment` (`PENDING → CANCELLED`), giải phóng `VoucherUsage` (`APPLIED → RELEASED`, giảm `used_count`) và đồng bộ `recalculateParentOrderStatus(orderId)` — tái sử dụng logic `OrderService`, đảm bảo không bao giờ hoàn kho hoặc hoàn voucher 2 lần.
+9. **Return & Refund sau khi thanh toán VNPay**: `ReturnService.confirmRefundByAdmin` giữ nguyên quy trình thủ công qua Admin & VNPay Merchant Portal (`PaymentStatus.PAID → REFUNDED`), không tích hợp Refund API trong MVP.
 
 ---
 
@@ -230,22 +261,23 @@ erDiagram
 
 - **COD**: Giữ nguyên 100% luồng hiện tại (`PaymentMethod.COD`, `AdminCodPaymentsPage`, `markCodPaymentPaid` chỉ lọc `paymentMethod == COD`).
 - **Checkout & Voucher**: `CheckoutService` chỉ thêm lựa chọn `paymentMethod` (`COD`/`VNPAY`); logic tính giá, phân bổ voucher, trừ kho, snapshot tiền không đổi.
-- **Order & SellerOrder**: Snapshot tài chính giữ nguyên. Cần làm rõ quyết định nghiệp vụ: khi chọn `VNPAY`, `SellerOrder` vẫn ở `PENDING` cho Seller xác nhận hay chờ thanh toán `PAID` xong Seller mới được `CONFIRM`?
-- **Return & Refund**: Tương thích sẵn vì `PaymentStatus.PAID → REFUNDED` đã có trong `ReturnService`.
+- **Order & SellerOrder**: Snapshot tài chính giữ nguyên. **Seller chỉ được `confirmSellerOrder` đối với đơn `VNPAY` khi `Payment.paymentStatus == PAID`** (`COD` giữ nguyên quy trình hiện tại). Customer/Seller không được hủy `SellerOrder` trong lúc có `PaymentTransaction` `PENDING`.
+- **Return & Refund**: Tương thích sẵn vì `PaymentStatus.PAID → REFUNDED` đã có trong `ReturnService` (hoàn tiền thủ công qua Admin & VNPay Merchant Portal).
 
 ---
 
-## 12. Danh sách quyết định cần Chủ dự án xác nhận trước khi triển khai
+## 12. Các quyết định đã chốt & Điểm cấu hình còn lại
 
-1. **Trạng thái `SellerOrder` khi chưa thanh toán VNPay**:
-   - *Phương án A (Khuyên dùng)*: `SellerOrder` vẫn ở `PENDING`, nhưng **chặn Seller `confirmSellerOrder` nếu `paymentMethod == VNPAY` và `paymentStatus != PAID`** (tránh Seller chuẩn bị/gửi hàng khi khách chưa trả tiền).
-   - *Phương án B*: Cho phép Seller xác nhận ngay, chỉ kiểm tra thanh toán sau.
-2. **Hủy đơn khi đang chờ thanh toán VNPay (`VNPAY` + `PENDING`)**:
-   - Cho phép Customer hủy `SellerOrder` khi `PaymentTransaction` đang `PENDING` (như thiết kế mục 9.6), hay tạm khóa hủy trong 15 phút giao dịch VNPay còn hiệu lực?
-3. **Chính sách hoàn tiền cho đơn VNPay trong MVP**:
-   - Giữ quy trình **Admin xác nhận hoàn tiền thủ công** (chuyển khoản hoặc thao tác trên VNPay Merchant Portal rồi bấm `REFUNDED` trong hệ thống như Task 15.2), hay có cần tích hợp API Refund tự động của VNPay?
-4. **Tự động hủy/hết hạn đơn VNPay chưa thanh toán**:
-   - Nếu khách đặt đơn VNPay nhưng bỏ ngang không thanh toán sau X phút/giờ, có cần job tự hủy đơn + hoàn kho trong Task 16, hay để khách tự bấm "Thanh toán lại" hoặc "Hủy đơn" thủ công trong MVP?
+### 12.1. Quyết định nghiệp vụ đã LOCKED (Task 16.1.1 → ADR-027)
+1. **Điều kiện Seller xác nhận đơn VNPay**: Seller chỉ được xác nhận xử lý đơn `VNPAY` khi `Payment.paymentStatus == PAID`. `COD` giữ nguyên quy trình hiện tại.
+2. **Chặn hủy khi đang có giao dịch `PENDING`**: Không cho Customer/Seller hủy `SellerOrder` khi đang có `PaymentTransaction` `PENDING`. Chỉ cho hủy khi giao dịch đã kết thúc an toàn (`FAILED`/`EXPIRED`/`CANCELLED`).
+3. **Hoàn tiền VNPay trong MVP**: Admin xác nhận hoàn tiền thủ công qua VNPay Merchant Portal (`PAID → REFUNDED`), chưa tích hợp VNPay Refund API.
+4. **Scheduled Job hết hạn**: Tự động đóng giao dịch `PENDING → EXPIRED` và hủy đơn `VNPAY` quá hạn chưa thanh toán, giải phóng tồn kho & voucher đúng nghiệp vụ hiện tại.
+5. **IPN đến muộn / lệch đối soát**: Ghi nhận bằng chứng và chuyển `RECONCILIATION_REQUIRED` để Admin đối soát thủ công; tuyệt đối không tự bỏ qua hay đánh dấu `PAID` sai lệch.
+
+### 12.2. Tham số vận hành mặc định (có thể điều chỉnh qua biến môi trường khi triển khai Task 16.2)
+- Thời hạn mỗi giao dịch VNPay (`vnp_ExpireDate`): `15 phút` (`app.vnpay.transaction-expire-minutes=15`).
+- Thời hạn thanh toán toàn đơn VNPay trước khi Scheduled Job tự hủy: `30 phút` (`app.vnpay.order-expire-minutes=30`), múi giờ `Asia/Ho_Chi_Minh`.
 
 ---
 
