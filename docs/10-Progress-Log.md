@@ -870,3 +870,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3228 modules, `1.97s`).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho các kịch bản chọn/nhập/gỡ voucher, preview lỗi, checkout thành công và xem lại Order Detail trên desktop/tablet/mobile.
+
+### Bugfix – Integration Test Data Pollution & Test DB Isolation
+
+- **Nguyên nhân gốc**:
+  - `backend/src/test/resources/application.properties` trước đây trỏ chung datasource tới `smartshop_dev`.
+  - Test `CheckoutVoucherIntegrationTest.shouldEnforceGlobalAndPerUserQuotaUnderConcurrentCheckoutsOnMariaDB()` không dùng `@Transactional` (để chạy race condition đa luồng thật trên MariaDB) và chưa có cleanup trong `finally`, khiến mỗi lần chạy test ghi trực tiếp `Concurrent Cat`, `Concurrent Store ...`, `Concurrent Item*` vào `smartshop_dev`. (`ChatIntegrationTest` cũng non-`@Transactional` nhưng đã có `@AfterEach` dọn dữ liệu.)
+- **Thay đổi**:
+  - `backend/src/test/resources/application.properties`: Tách datasource test sang `smartshop_test?createDatabaseIfNotExist=true&useSSL=false&serverTimezone=Asia/Ho_Chi_Minh` (hỗ trợ override qua `TEST_DB_URL`), tự động chạy Flyway V1/V2 trên `smartshop_test`.
+  - `backend/src/test/java/com/smartshop/modules/order/CheckoutVoucherIntegrationTest.java`: Bổ sung `cleanupConcurrentTestData(...)` trong `finally` xóa đúng các bản ghi do test concurrency tạo theo thứ tự FK.
+  - `backend/src/test/java/com/smartshop/modules/user/UserRoleIntegrationTest.java`: Cập nhật `shouldUseIsolatedTestDatasource()` kiểm tra URL trỏ vào `smartshop_test` và không trỏ vào `smartshop_dev`.
+  - `docs/database/cleanup_concurrent_test_data.sql`: Tạo script `SELECT` kiểm tra + `DELETE` có điều kiện cho dữ liệu test tồn đọng trên `smartshop_dev` (chờ người dùng xác nhận trước khi thực thi).
+- **Lệnh & kết quả kiểm thử**:
+  - `CheckoutVoucherIntegrationTest` chạy 2 lần liên tiếp trên `smartshop_test`: **PASS** (`7/7` mỗi lần).
+  - `Set-Location backend; .\mvnw.cmd test`: **PASS** (`Tests run: 114, Failures: 0, Errors: 0, Skipped: 1` — 1 test seed user trong `UserRoleIntegrationTest` skip hợp lệ qua `Assumptions.assumeTrue` do `smartshop_test` không nạp seed user dev).
+  - Xác minh DB: `smartshop_test` còn `0` bản ghi `Concurrent Cat`/`Concurrent Store %`/`Concurrent Item%`; `smartshop_dev` giữ nguyên trạng thái (`8`/`8`/`16`), không bị ghi thêm.

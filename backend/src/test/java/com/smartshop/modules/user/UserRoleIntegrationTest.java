@@ -38,10 +38,11 @@ class UserRoleIntegrationTest {
     private UserRoleRepository userRoleRepository;
 
     @Test
-    void shouldUseConfiguredSmartshopDevDatasource() throws SQLException {
+    void shouldUseIsolatedTestDatasource() throws SQLException {
         try (Connection connection = dataSource.getConnection()) {
             String url = connection.getMetaData().getURL();
-            assertThat(url).contains("smartshop_dev");
+            assertThat(url).contains("smartshop_test");
+            assertThat(url).doesNotContain("smartshop_dev");
         }
     }
 

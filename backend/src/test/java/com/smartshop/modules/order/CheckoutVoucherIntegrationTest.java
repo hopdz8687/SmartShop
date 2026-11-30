@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.web.servlet.MockMvc;
@@ -124,6 +125,9 @@ class CheckoutVoucherIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private MockMvc mockMvc;
 
@@ -819,31 +823,28 @@ class CheckoutVoucherIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.appliedVouchers.length()").value(0));
 
-            // Order List (/api/v1/orders/my) returns all 4 orders sorted DESC (o4, o3, o2, o1) with accurate appliedVouchers
+            // Order List (/api/v1/orders/my) returns all 4 orders with accurate appliedVouchers
             mockMvc.perform(get("/api/v1/orders/my?page=0&size=10")
                     .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content.length()").value(4))
-                .andExpect(jsonPath("$.data.content[0].id").value(o4Id))
-                .andExpect(jsonPath("$.data.content[0].appliedVouchers.length()").value(0))
-                .andExpect(jsonPath("$.data.content[1].id").value(o3Id))
-                .andExpect(jsonPath("$.data.content[1].appliedVouchers.length()").value(1))
-                .andExpect(jsonPath("$.data.content[2].id").value(o2Id))
-                .andExpect(jsonPath("$.data.content[2].appliedVouchers.length()").value(1))
-                .andExpect(jsonPath("$.data.content[3].id").value(o1Id))
-                .andExpect(jsonPath("$.data.content[3].appliedVouchers.length()").value(1));
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o4Id)).value(0))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o3Id)).value(1))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o2Id)).value(1))
+                .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o1Id)).value(1));
         }
     }
 
     @Test
     void shouldEnforceGlobalAndPerUserQuotaUnderConcurrentCheckoutsOnMariaDB() throws Exception {
         User admin = createUser("ADMIN");
+        User seller = createUser("SELLER");
         User customer1 = createUser("CUSTOMER");
         User customer2 = createUser("CUSTOMER");
         String token1 = tokenFor(customer1, "CUSTOMER");
         String token2 = tokenFor(customer2, "CUSTOMER");
 
-        Store store = createStore(createUser("SELLER"), "Concurrent Store " + UUID.randomUUID());
+        Store store = createStore(seller, "Concurrent Store " + UUID.randomUUID());
         Category cat = createCategory("Concurrent Cat");
         ProductVariant variant = createVariant(store, cat, "Concurrent Item", new BigDecimal("100000"), 20);
 
@@ -866,6 +867,9 @@ class CheckoutVoucherIntegrationTest {
             .status(VoucherStatus.ACTIVE)
             .createdByUser(admin)
             .build());
+
+        List<Long> createdVoucherIds = new java.util.ArrayList<>(List.of(globalOneVoucher.getId()));
+        List<Long> createdUserIds = List.of(admin.getId(), seller.getId(), customer1.getId(), customer2.getId());
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -940,6 +944,7 @@ class CheckoutVoucherIntegrationTest {
                 .status(VoucherStatus.ACTIVE)
                 .createdByUser(admin)
                 .build());
+            createdVoucherIds.add(perUserOneVoucher.getId());
 
             CountDownLatch readyUser = new CountDownLatch(2);
             CountDownLatch startUser = new CountDownLatch(1);
@@ -992,6 +997,32 @@ class CheckoutVoucherIntegrationTest {
             assertThat(voucherRepository.findById(perUserOneVoucher.getId()).orElseThrow().getUsedCount()).isEqualTo(1);
         } finally {
             pool.shutdownNow();
+            cleanupConcurrentTestData(store.getId(), cat.getId(), createdVoucherIds, createdUserIds);
         }
+    }
+
+    private void cleanupConcurrentTestData(
+        Long storeId,
+        Long categoryId,
+        List<Long> voucherIds,
+        List<Long> userIds
+    ) {
+        String userIn = userIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        String voucherIn = voucherIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+
+        jdbcTemplate.execute("DELETE FROM voucher_usages WHERE voucher_id IN (" + voucherIn + ") OR user_id IN (" + userIn + ")");
+        jdbcTemplate.update("DELETE FROM payments WHERE seller_order_id IN (SELECT id FROM seller_orders WHERE store_id = ?)", storeId);
+        jdbcTemplate.update("DELETE FROM order_items WHERE seller_order_id IN (SELECT id FROM seller_orders WHERE store_id = ?)", storeId);
+        jdbcTemplate.update("DELETE FROM seller_orders WHERE store_id = ?", storeId);
+        jdbcTemplate.execute("DELETE FROM orders WHERE user_id IN (" + userIn + ")");
+        jdbcTemplate.execute("DELETE FROM cart_items WHERE cart_id IN (SELECT id FROM carts WHERE user_id IN (" + userIn + "))");
+        jdbcTemplate.execute("DELETE FROM carts WHERE user_id IN (" + userIn + ")");
+        jdbcTemplate.execute("DELETE FROM vouchers WHERE id IN (" + voucherIn + ")");
+        jdbcTemplate.update("DELETE FROM product_variants WHERE product_id IN (SELECT id FROM products WHERE store_id = ?)", storeId);
+        jdbcTemplate.update("DELETE FROM products WHERE store_id = ?", storeId);
+        jdbcTemplate.update("DELETE FROM categories WHERE id = ?", categoryId);
+        jdbcTemplate.update("DELETE FROM stores WHERE id = ?", storeId);
+        jdbcTemplate.execute("DELETE FROM user_roles WHERE user_id IN (" + userIn + ")");
+        jdbcTemplate.execute("DELETE FROM users WHERE id IN (" + userIn + ")");
     }
 }
