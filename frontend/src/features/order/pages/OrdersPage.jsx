@@ -28,7 +28,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
-import { OrderStatusBadge } from '@/features/order/components/OrderStatusBadge'
+import {
+  OrderStatusBadge,
+  ShipmentStatusBadge,
+} from '@/features/order/components/OrderStatusBadge'
+import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrdersPage() {
@@ -75,17 +79,22 @@ export function OrdersPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Đơn mua của tôi
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Theo dõi lịch sử đặt hàng, trạng thái xử lý theo từng cửa hàng và thanh toán COD.
-            </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+              <ReceiptText className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                Đơn mua của tôi
+              </h1>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Theo dõi lịch sử đặt hàng, tiến trình vận chuyển theo từng cửa hàng và thanh toán COD.
+              </p>
+            </div>
           </div>
           {pageData && (
-            <span className="text-xs font-medium text-muted-foreground">
+            <span className="inline-flex w-fit items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
               Tổng cộng {pageData.totalElements} đơn hàng
             </span>
           )}
@@ -210,21 +219,43 @@ export function OrdersPage() {
                         {sellerOrders.map((so) => (
                           <div
                             key={so.id}
-                            className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                            className="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                           >
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <Store className="size-3.5 text-primary" aria-hidden="true" />
-                              <span className="font-semibold text-foreground">
-                                {so.storeName}
-                              </span>
-                              <span className="font-mono text-muted-foreground">
-                                ({so.sellerOrderCode})
-                              </span>
-                              <OrderStatusBadge status={so.status} />
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <Store className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                                <span className="font-semibold text-foreground">
+                                  {so.storeName}
+                                </span>
+                                <span className="font-mono text-muted-foreground">
+                                  ({so.sellerOrderCode})
+                                </span>
+                                <OrderStatusBadge status={so.status} />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                {so.shipment ? (
+                                  <>
+                                    <ShipmentStatusBadge status={so.shipment.shipmentStatus} />
+                                    {so.shipment.providerName ? (
+                                      <span className="text-muted-foreground">
+                                        {so.shipment.providerName}
+                                      </span>
+                                    ) : null}
+                                    {so.shipment.trackingCode ? (
+                                      <TrackingCodeBadge trackingCode={so.shipment.trackingCode} />
+                                    ) : null}
+                                  </>
+                                ) : so.status !== 'CANCELLED' ? (
+                                  <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                    Chưa bàn giao ĐVVC
+                                  </span>
+                                ) : null}
+                              </div>
                             </div>
 
                             <div className="flex items-center justify-between gap-3 sm:justify-end">
-                              <span className="text-xs font-bold text-foreground tabular-nums">
+                              <span className="text-sm font-bold text-foreground tabular-nums">
                                 {formatCurrency(so.totalAmount)}
                               </span>
                               {so.status === 'PENDING' && (
@@ -259,7 +290,7 @@ export function OrdersPage() {
                           </span>
                         </p>
 
-                        <Button asChild variant="outline" size="sm" className="w-fit shrink-0">
+                        <Button asChild variant="outline" size="sm" className="w-full shrink-0 sm:w-fit">
                           <Link to={`/orders/${order.id}`}>
                             Xem chi tiết
                             <ArrowRight className="size-3.5" aria-hidden="true" />

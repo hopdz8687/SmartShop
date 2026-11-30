@@ -51,6 +51,11 @@ export const orderApi = {
     return res.data
   },
 
+  async getShippingProviders() {
+    const res = await apiClient.get('/shipping-providers')
+    return res.data
+  },
+
   async getAdminPendingShipments({ page = 0, size = 10, keyword } = {}) {
     const params = { page, size }
     if (keyword && keyword.trim()) {

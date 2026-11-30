@@ -957,4 +957,37 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử Browser E2E với dữ liệu thực từ Backend đang chạy cho 10 tình huống hiển thị (null shipment, 7 trạng thái `ShipmentStatus`, thiếu field và multi-seller order).
 - **Bước tiếp theo**:
-  - Task 14.4 (hoặc tích hợp dropdown ĐVVC ở `SellerOrderDetailPage` và nâng cấp `AdminShipmentsPage` nếu cần).
+  - Task 14.4: Đã hoàn thành.
+
+### Task 14.4 – Seller Shipment Management UI (Frontend)
+
+- **Mục tiêu**: Thay thế ô nhập `providerId` thủ công trên `SellerOrderDetailPage` bằng dropdown chọn đơn vị vận chuyển lấy từ `GET /api/v1/shipping-providers` và hoàn thiện UX bàn giao đơn hàng cho Seller.
+- **Thay đổi**:
+  - `frontend/src/features/order/api/orderApi.js`: Bổ sung `getShippingProviders()` gọi `GET /api/v1/shipping-providers`.
+  - `frontend/src/features/order/pages/SellerOrderDetailPage.jsx`:
+    - Thêm `providersQuery` (React Query, `enabled: order?.status === 'PROCESSING'`) tải danh sách ĐVVC `ACTIVE` từ Backend (không hardcode ID/provider).
+    - Thay input `providerId` bằng `<select>` hiển thị `{provider.name} ({provider.code})` kèm tùy chọn `-- Không chọn đơn vị vận chuyển --` (`null`), loading skeleton `h-10`, trạng thái lỗi có nút **Thử lại**, và thông báo khi danh sách rỗng.
+    - Giữ validation qua `shipOrderSchema`, chuyển `providerId` sang `Number` hoặc `null` trước khi gửi `PUT /api/v1/seller/orders/{id}/ship`, chặn submit lặp bằng `shipMutation.isPending` / `isMutating`, và tự cập nhật cache/hiển thị Shipment card sau khi bàn giao thành công.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 96 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3239 modules, `1.84s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử Browser E2E với tài khoản Seller và dữ liệu thực từ Backend đang chạy cho 12 kịch bản thao tác trên `SellerOrderDetailPage`.
+
+### Task 14.5 – Order & Shipment UI/UX Modernization (Customer + Seller + Admin)
+
+- **Mục tiêu**: Đồng bộ và nâng cấp UI/UX toàn bộ luồng Đơn hàng – Vận chuyển cho 3 vai trò `CUSTOMER`, `SELLER`, `ADMIN` trên Frontend, giữ nguyên các thay đổi của Task 14.3/14.4 và không thay đổi Backend/DB/API.
+- **Component dùng chung tạo mới**:
+  - `frontend/src/features/order/components/TrackingCodeBadge.jsx`: Hiển thị mã vận đơn kèm nút sao chép một chạm.
+  - `frontend/src/features/order/components/RecipientInfoCard.jsx`: Card thông tin người nhận, SĐT, địa chỉ và ghi chú khách hàng dùng chung giữa Customer và Seller.
+  - `frontend/src/features/order/components/OrderAmountSummary.jsx`: Bảng tổng kết tạm tính, phí vận chuyển, giảm giá và tổng tiền dùng chung.
+  - `frontend/src/features/order/components/OrderLifecycleTimeline.jsx`: Timeline 5 bước quy trình xử lý đơn của Seller (`PENDING → CONFIRMED → PROCESSING → SHIPPED → DELIVERED`) kèm trạng thái `CANCELLED`, responsive desktop/mobile.
+- **Thay đổi theo vai trò**:
+  - **Customer**: `OrdersPage.jsx` (nâng cấp header, hiển thị `ShipmentStatusBadge` + `TrackingCodeBadge` hoặc trạng thái `Chờ bàn giao ĐVVC` theo từng `SellerOrder`, cải thiện nút CTA mobile), `OrderDetailPage.jsx` & `CustomerShipmentTracking.jsx` (tái sử dụng `RecipientInfoCard`, `OrderAmountSummary`, `TrackingCodeBadge`).
+  - **Seller**: `SellerOrdersPage.jsx` (đồng bộ header icon + pill tổng đơn), `SellerOrderDetailPage.jsx` (giữ nguyên dropdown ĐVVC từ Task 14.4, thay lưới 4 ô cũ bằng `OrderLifecycleTimeline`, bổ sung `PaymentStatusBadge` ở header, dùng `TrackingCodeBadge`, `RecipientInfoCard`, `OrderAmountSummary`).
+  - **Admin**: `AdminShipmentsPage.jsx` (đồng bộ header, hiển thị badge `Shipment #id`, `TrackingCodeBadge` sao chép nhanh và ghi chú nếu có), `AdminCodPaymentsPage.jsx` (đồng bộ header icon).
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 100 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3243 modules, `1.88s`).
+- **Chưa xác minh / Lưu ý**:
+  - Browser E2E với dữ liệu Backend thực cho 17 tình huống Customer/Seller/Admin: **NOT RUN** (chưa chạy kiểm thử trình duyệt trực tiếp).

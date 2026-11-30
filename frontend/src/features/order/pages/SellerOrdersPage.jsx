@@ -123,17 +123,22 @@ export function SellerOrdersPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Quản lý đơn hàng cửa hàng
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Tiếp nhận, xác nhận và chuẩn bị hàng cho các đơn đặt từ gian hàng của bạn.
-            </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+              <ClipboardList className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                Quản lý đơn hàng cửa hàng
+              </h1>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Tiếp nhận, xác nhận, chuẩn bị hàng và bàn giao vận chuyển cho đơn của cửa hàng bạn.
+              </p>
+            </div>
           </div>
           {pageData && (
-            <span className="text-xs font-medium text-muted-foreground">
+            <span className="inline-flex w-fit items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
               Tổng cộng {pageData.totalElements} đơn hàng
             </span>
           )}

@@ -32,6 +32,7 @@ import {
   OrderStatusBadge,
   ShipmentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
+import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 function ConfirmDeliveryDialog({ shipment, isPending, errorMessage, onClose, onConfirm }) {
@@ -227,14 +228,19 @@ export function AdminShipmentsPage() {
     <AppShell>
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Quản lý giao hàng (Admin)
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Danh sách các đơn hàng đang vận chuyển chờ xác nhận giao thành công
-              (DELIVERED).
-            </p>
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+              <Truck className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                Quản lý giao hàng (Admin)
+              </h1>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Danh sách các đơn hàng đang vận chuyển chờ xác nhận giao thành công
+                (DELIVERED).
+              </p>
+            </div>
           </div>
           <Button
             type="button"
@@ -390,6 +396,9 @@ export function AdminShipmentsPage() {
                         <span className="font-mono text-sm font-semibold text-primary">
                           {item.sellerOrderCode}
                         </span>
+                        <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+                          Shipment #{item.id}
+                        </span>
                         <ShipmentStatusBadge status={item.shipmentStatus} />
                         <OrderStatusBadge status={item.sellerOrderStatus} />
                       </div>
@@ -408,17 +417,25 @@ export function AdminShipmentsPage() {
                           </span>{' '}
                           • {item.recipientPhone}
                         </p>
-                        <p>
-                          Mã vận đơn:{' '}
-                          <span className="font-mono text-foreground">
-                            {item.trackingCode || 'Không có'}
-                          </span>
-                          {item.providerName ? ` (${item.providerName})` : ''}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>Mã vận đơn:</span>
+                          {item.trackingCode ? (
+                            <TrackingCodeBadge trackingCode={item.trackingCode} />
+                          ) : (
+                            <span className="font-mono text-foreground">Không có</span>
+                          )}
+                          {item.providerName ? <span>({item.providerName})</span> : null}
+                        </div>
                         <p className="tabular-nums">
                           Ngày gửi: {formatDateTime(item.shippedAt)}
                         </p>
                       </div>
+
+                      {item.note ? (
+                        <p className="rounded-md bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+                          Ghi chú: {item.note}
+                        </p>
+                      ) : null}
 
                       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                         <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

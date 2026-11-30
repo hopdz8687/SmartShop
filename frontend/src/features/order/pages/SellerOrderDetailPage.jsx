@@ -11,7 +11,6 @@ import {
   Check,
   CheckCircle2,
   Loader2,
-  MapPin,
   Package,
   PackageCheck,
   Truck,
@@ -33,20 +32,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
+import { OrderAmountSummary } from '@/features/order/components/OrderAmountSummary'
+import { OrderLifecycleTimeline } from '@/features/order/components/OrderLifecycleTimeline'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
   ShipmentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
+import { RecipientInfoCard } from '@/features/order/components/RecipientInfoCard'
+import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { shipOrderSchema } from '@/features/order/schemas/shipmentSchema'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
-
-const LIFECYCLE_STEPS = [
-  { key: 'PENDING', label: 'Chờ xác nhận' },
-  { key: 'CONFIRMED', label: 'Đã xác nhận' },
-  { key: 'PROCESSING', label: 'Chuẩn bị hàng' },
-  { key: 'SHIPPED', label: 'Đã gửi hàng' },
-]
 
 export function SellerOrderDetailPage() {
   const { id } = useParams()
@@ -113,6 +109,16 @@ export function SellerOrderDetailPage() {
   const canHaveShipment =
     order?.status === 'SHIPPED' || order?.status === 'DELIVERED'
 
+  const providersQuery = useQuery({
+    queryKey: ['shipping-providers', 'active'],
+    queryFn: async () => {
+      const res = await orderApi.getShippingProviders()
+      return Array.isArray(res.data) ? res.data : []
+    },
+    enabled: order?.status === 'PROCESSING',
+    staleTime: 5 * 60 * 1000,
+  })
+
   const shipmentQuery = useQuery({
     queryKey: ['seller', 'orders', 'shipment', id],
     queryFn: async () => {
@@ -156,10 +162,6 @@ export function SellerOrderDetailPage() {
       })
     },
   })
-
-  const currentStepIndex = order
-    ? LIFECYCLE_STEPS.findIndex((s) => s.key === order.status)
-    : -1
 
   const cancelMutation = useMutation({
     mutationFn: (payload) => orderApi.cancelSellerOrderBySeller(id, payload),
@@ -275,33 +277,18 @@ export function SellerOrderDetailPage() {
                         Đặt lúc: {formatDateTime(order.createdAt)}
                       </CardDescription>
                     </div>
-                    <OrderStatusBadge status={order.status} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <OrderStatusBadge status={order.status} />
+                      {order.payment && (
+                        <PaymentStatusBadge status={order.payment.paymentStatus} />
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
 
-                {order.status !== 'CANCELLED' && (
-                  <CardContent className="pt-4">
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {LIFECYCLE_STEPS.map((step, index) => {
-                        const completed =
-                          order.status === 'DELIVERED' ||
-                          (currentStepIndex >= 0 && index <= currentStepIndex)
-                        return (
-                          <div
-                            key={step.key}
-                            className={`rounded-lg border px-3 py-2 text-center text-xs font-semibold transition-colors ${
-                              completed
-                                ? 'border-primary/40 bg-secondary text-primary'
-                                : 'border-border bg-muted/30 text-muted-foreground'
-                            }`}
-                          >
-                            {step.label}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </CardContent>
-                )}
+                <CardContent className="pt-4">
+                  <OrderLifecycleTimeline status={order.status} />
+                </CardContent>
               </Card>
 
               <Card className="border-border/80 shadow-sm">
@@ -425,18 +412,50 @@ export function SellerOrderDetailPage() {
                     </div>
                   ) : order.status === 'PROCESSING' ? (
                     <form
-                      onSubmit={shipForm.handleSubmit((vals) => shipMutation.mutate(vals))}
+                      onSubmit={shipForm.handleSubmit((vals) => {
+                        if (shipMutation.isPending) return
+                        shipMutation.mutate(vals)
+                      })}
                       className="space-y-3"
                       noValidate
                     >
-                      <div className="space-y-1">
-                        <Label htmlFor="providerId">Đơn vị vận chuyển (ID, tùy chọn)</Label>
-                        <Input
-                          id="providerId"
-                          placeholder="Ví dụ: 1"
-                          aria-invalid={Boolean(shipForm.formState.errors.providerId)}
-                          {...shipForm.register('providerId')}
-                        />
+                      <div className="space-y-1.5">
+                        <Label htmlFor="providerId">Đơn vị vận chuyển (tùy chọn)</Label>
+                        {providersQuery.isLoading ? (
+                          <Skeleton className="h-10 w-full rounded-lg" />
+                        ) : (
+                          <select
+                            id="providerId"
+                            disabled={isMutating}
+                            aria-invalid={Boolean(shipForm.formState.errors.providerId)}
+                            className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+                            {...shipForm.register('providerId')}
+                          >
+                            <option value="">-- Không chọn đơn vị vận chuyển --</option>
+                            {(providersQuery.data || []).map((provider) => (
+                              <option key={provider.id} value={String(provider.id)}>
+                                {provider.name} ({provider.code})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {providersQuery.isError ? (
+                          <div className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                            <span>Không tải được danh sách ĐVVC. Vẫn có thể gửi không chọn ĐVVC.</span>
+                            <button
+                              type="button"
+                              onClick={() => providersQuery.refetch()}
+                              className="shrink-0 cursor-pointer font-semibold underline hover:text-amber-950"
+                            >
+                              Thử lại
+                            </button>
+                          </div>
+                        ) : !providersQuery.isLoading &&
+                          (providersQuery.data || []).length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            Chưa có đơn vị vận chuyển đang hoạt động. Bạn vẫn có thể bàn giao không chọn ĐVVC.
+                          </p>
+                        ) : null}
                         {shipForm.formState.errors.providerId && (
                           <p className="text-xs text-destructive">
                             {shipForm.formState.errors.providerId.message}
@@ -530,10 +549,14 @@ export function SellerOrderDetailPage() {
                             {shipmentQuery.data.providerName || 'Tự giao / Chưa chọn'}
                           </dd>
                         </div>
-                        <div className="flex justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <dt className="text-muted-foreground">Mã vận đơn</dt>
-                          <dd className="font-mono font-medium text-foreground">
-                            {shipmentQuery.data.trackingCode || 'Không có'}
+                          <dd className="font-medium text-foreground">
+                            {shipmentQuery.data.trackingCode ? (
+                              <TrackingCodeBadge trackingCode={shipmentQuery.data.trackingCode} />
+                            ) : (
+                              'Không có'
+                            )}
                           </dd>
                         </div>
                         <div className="flex justify-between gap-2">
@@ -561,36 +584,17 @@ export function SellerOrderDetailPage() {
                 </Card>
               )}
 
-              <Card className="border-border/80 shadow-sm">
-                <CardHeader className="border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="size-4 text-primary" aria-hidden="true" />
-                    <CardTitle className="text-base">Người nhận & Giao hàng</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-2.5 pt-4 text-sm">
-                  <div>
-                    <p className="font-semibold text-foreground">{order.recipientName}</p>
-                    <p className="text-muted-foreground">{order.recipientPhone}</p>
-                  </div>
-                  <p className="text-muted-foreground">
-                    {[
-                      order.shippingAddress,
-                      order.shippingWard,
-                      order.shippingDistrict,
-                      order.shippingProvince,
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </p>
-                  {order.customerNote && (
-                    <div className="rounded-md bg-muted/40 p-2.5 text-xs">
-                      <span className="font-semibold text-foreground">Ghi chú khách: </span>
-                      <span className="text-muted-foreground">{order.customerNote}</span>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+              <RecipientInfoCard
+                title="Người nhận & Giao hàng"
+                recipientName={order.recipientName}
+                recipientPhone={order.recipientPhone}
+                shippingAddress={order.shippingAddress}
+                shippingWard={order.shippingWard}
+                shippingDistrict={order.shippingDistrict}
+                shippingProvince={order.shippingProvince}
+                customerNote={order.customerNote}
+                noteLabel="Ghi chú khách"
+              />
 
               <Card className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60 pb-3">
@@ -604,31 +608,14 @@ export function SellerOrderDetailPage() {
                     )}
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-2 pt-4 text-sm">
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Tạm tính</span>
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatCurrency(order.subtotal)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Phí vận chuyển</span>
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatCurrency(order.shippingFee)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Giảm giá</span>
-                    <span className="font-medium text-foreground tabular-nums">
-                      {formatCurrency(order.discountAmount)}
-                    </span>
-                  </div>
-                  <div className="flex items-baseline justify-between border-t border-border/60 pt-3">
-                    <span className="font-semibold text-foreground">Tổng đơn</span>
-                    <span className="text-xl font-bold text-primary tabular-nums">
-                      {formatCurrency(order.totalAmount)}
-                    </span>
-                  </div>
+                <CardContent className="pt-4">
+                  <OrderAmountSummary
+                    subtotal={order.subtotal}
+                    shippingFee={order.shippingFee}
+                    discountAmount={order.discountAmount}
+                    totalAmount={order.totalAmount}
+                    totalLabel="Tổng đơn"
+                  />
                 </CardContent>
               </Card>
             </div>

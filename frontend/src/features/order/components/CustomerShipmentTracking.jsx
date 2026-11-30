@@ -1,9 +1,6 @@
-import { useState } from 'react'
 import {
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   MapPin,
   Package,
   PackageCheck,
@@ -11,8 +8,8 @@ import {
   Truck,
   XCircle,
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { ShipmentStatusBadge } from '@/features/order/components/OrderStatusBadge'
+import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 const NORMAL_TIMELINE_STEPS = [
@@ -41,8 +38,6 @@ const EXCEPTION_STATUS_META = {
 }
 
 export function CustomerShipmentTracking({ shipment }) {
-  const [copied, setCopied] = useState(false)
-
   if (!shipment) {
     return (
       <div className="py-3.5">
@@ -102,17 +97,6 @@ export function CustomerShipmentTracking({ shipment }) {
         }
       : null,
   ].filter(Boolean)
-
-  const handleCopyTracking = async () => {
-    if (!shipment.trackingCode || !navigator?.clipboard) return
-    try {
-      await navigator.clipboard.writeText(shipment.trackingCode)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Ignore clipboard permission errors silently
-    }
-  }
 
   return (
     <div className="space-y-4 py-4">
@@ -244,25 +228,12 @@ export function CustomerShipmentTracking({ shipment }) {
             <div key={item.key} className="min-w-0 space-y-0.5">
               <dt className="text-muted-foreground">{item.label}</dt>
               <dd className="flex items-center gap-1.5 font-medium text-foreground">
-                <span className={item.isMono ? 'font-mono break-all' : 'break-words'}>
-                  {item.value}
-                </span>
-                {item.copyable && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleCopyTracking}
-                    aria-label="Sao chép mã vận đơn"
-                    title={copied ? 'Đã sao chép' : 'Sao chép mã vận đơn'}
-                    className="size-6 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                  >
-                    {copied ? (
-                      <Check className="size-3.5 text-emerald-600" aria-hidden="true" />
-                    ) : (
-                      <Copy className="size-3.5" aria-hidden="true" />
-                    )}
-                  </Button>
+                {item.copyable ? (
+                  <TrackingCodeBadge trackingCode={item.value} />
+                ) : (
+                  <span className={item.isMono ? 'font-mono break-all' : 'break-words'}>
+                    {item.value}
+                  </span>
                 )}
               </dd>
             </div>

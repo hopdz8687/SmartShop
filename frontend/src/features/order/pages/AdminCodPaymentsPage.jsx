@@ -284,14 +284,19 @@ export function AdminCodPaymentsPage() {
     <AppShell>
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">
-              Quản lý thu tiền COD (Admin)
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Danh sách các khoản thanh toán COD chờ thu tiền từ đơn hàng đã giao thành
-              công (DELIVERED).
-            </p>
+          <div className="flex items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+              <Banknote className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                Quản lý thu tiền COD (Admin)
+              </h1>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                Danh sách các khoản thanh toán COD chờ thu tiền từ đơn hàng đã giao thành
+                công (DELIVERED).
+              </p>
+            </div>
           </div>
           <Button
             type="button"

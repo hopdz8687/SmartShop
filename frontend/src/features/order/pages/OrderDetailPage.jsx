@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   Banknote,
   CheckCircle2,
-  MapPin,
   Package,
   Store,
   Ticket,
@@ -28,10 +27,12 @@ import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import { CustomerShipmentTracking } from '@/features/order/components/CustomerShipmentTracking'
+import { OrderAmountSummary } from '@/features/order/components/OrderAmountSummary'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
+import { RecipientInfoCard } from '@/features/order/components/RecipientInfoCard'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 export function OrderDetailPage() {
@@ -157,46 +158,18 @@ export function OrderDetailPage() {
             </Card>
 
             {/* Recipient & Address Snapshot */}
-            <Card className="border-border/80 shadow-sm">
-              <CardHeader className="border-b border-border/60 pb-3">
-                <div className="flex items-center gap-2">
-                  <MapPin className="size-4 text-primary" aria-hidden="true" />
-                  <CardTitle className="text-base">
-                    Thông tin người nhận & Địa chỉ giao hàng
-                  </CardTitle>
-                </div>
-              </CardHeader>
-              <CardContent className="grid gap-4 pt-4 text-sm sm:grid-cols-2">
-                <div>
-                  <p className="text-xs text-muted-foreground">Người nhận</p>
-                  <p className="mt-0.5 font-semibold text-foreground">
-                    {order.recipientName}
-                  </p>
-                  <p className="text-muted-foreground">{order.recipientPhone}</p>
-                </div>
-
-                <div>
-                  <p className="text-xs text-muted-foreground">Địa chỉ nhận hàng</p>
-                  <p className="mt-0.5 font-medium text-foreground">
-                    {[
-                      order.shippingAddress,
-                      order.shippingWard,
-                      order.shippingDistrict,
-                      order.shippingProvince,
-                    ]
-                      .filter(Boolean)
-                      .join(', ')}
-                  </p>
-                </div>
-
-                {order.customerNote && (
-                  <div className="sm:col-span-2">
-                    <p className="text-xs text-muted-foreground">Ghi chú của bạn</p>
-                    <p className="mt-0.5 text-foreground">{order.customerNote}</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <RecipientInfoCard
+              title="Thông tin người nhận & Địa chỉ giao hàng"
+              recipientName={order.recipientName}
+              recipientPhone={order.recipientPhone}
+              shippingAddress={order.shippingAddress}
+              shippingWard={order.shippingWard}
+              shippingDistrict={order.shippingDistrict}
+              shippingProvince={order.shippingProvince}
+              customerNote={order.customerNote}
+              noteLabel="Ghi chú của bạn"
+              columns={2}
+            />
 
             {/* Seller Orders */}
             <div className="space-y-4">
@@ -299,33 +272,15 @@ export function OrderDetailPage() {
                         </span>
                       </div>
 
-                      <div className="space-y-1 text-xs sm:min-w-[220px]">
-                        <div className="flex items-center justify-between gap-4 text-muted-foreground">
-                          <span>Tạm tính</span>
-                          <span className="font-medium text-foreground tabular-nums">
-                            {formatCurrency(so.subtotal)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-4 text-muted-foreground">
-                          <span>Phí vận chuyển</span>
-                          <span className="font-medium text-foreground tabular-nums">
-                            {formatCurrency(so.shippingFee)}
-                          </span>
-                        </div>
-                        {Number(so.discountAmount || 0) > 0 && (
-                          <div className="flex items-center justify-between gap-4 text-muted-foreground">
-                            <span>Giảm giá</span>
-                            <span className="font-medium text-emerald-700 tabular-nums">
-                              -{formatCurrency(so.discountAmount)}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between gap-4 border-t border-border/50 pt-1 text-sm font-bold">
-                          <span className="text-foreground">Tổng đơn cửa hàng</span>
-                          <span className="text-primary tabular-nums">
-                            {formatCurrency(so.totalAmount)}
-                          </span>
-                        </div>
+                      <div className="sm:min-w-[240px]">
+                        <OrderAmountSummary
+                          subtotal={so.subtotal}
+                          shippingFee={so.shippingFee}
+                          discountAmount={so.discountAmount}
+                          totalAmount={so.totalAmount}
+                          totalLabel="Tổng đơn cửa hàng"
+                          compact
+                        />
                       </div>
                     </div>
                   </CardContent>
