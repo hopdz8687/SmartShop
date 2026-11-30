@@ -297,15 +297,37 @@ public class VnPayService {
         String txnRef = trimToNull(params.get("vnp_TxnRef"));
         String tmnCode = trimToNull(params.get("vnp_TmnCode"));
         String amountStr = trimToNull(params.get("vnp_Amount"));
+        String bankCode = trimToNull(params.get("vnp_BankCode"));
+        String orderInfo = trimToNull(params.get("vnp_OrderInfo"));
+        String transactionNo = trimToNull(params.get("vnp_TransactionNo"));
         String responseCode = trimToNull(params.get("vnp_ResponseCode"));
         String transactionStatus = trimToNull(params.get("vnp_TransactionStatus"));
 
-        if (txnRef == null || tmnCode == null || amountStr == null || responseCode == null || transactionStatus == null) {
+        if (txnRef == null
+            || tmnCode == null
+            || amountStr == null
+            || bankCode == null
+            || orderInfo == null
+            || transactionNo == null
+            || responseCode == null
+            || transactionStatus == null) {
             return new VnPayIpnResponse("99", "Missing Required Parameters");
         }
         if (!vnPayProperties.getTmnCode().equals(tmnCode)) {
             log.warn("VNPay IPN merchant mismatch for txnRef={}", txnRef);
             return new VnPayIpnResponse("99", "Invalid Merchant");
+        }
+        if (!transactionNo.matches("^\\d{1,15}$")) {
+            log.warn("VNPay IPN invalid vnp_TransactionNo format for txnRef={}", txnRef);
+            return new VnPayIpnResponse("99", "Invalid TransactionNo");
+        }
+        if (!bankCode.matches("^[A-Za-z0-9]{3,20}$")) {
+            log.warn("VNPay IPN invalid vnp_BankCode format for txnRef={}", txnRef);
+            return new VnPayIpnResponse("99", "Invalid BankCode");
+        }
+        if (orderInfo.length() > 255) {
+            log.warn("VNPay IPN invalid vnp_OrderInfo length for txnRef={}", txnRef);
+            return new VnPayIpnResponse("99", "Invalid OrderInfo");
         }
 
         String currCode = trimToNull(params.get("vnp_CurrCode"));
@@ -314,6 +336,9 @@ public class VnPayService {
             return new VnPayIpnResponse("99", "Invalid Currency");
         }
 
+        if (!amountStr.matches("^\\d+$")) {
+            return new VnPayIpnResponse("04", "Invalid Amount");
+        }
         long receivedVnpAmount;
         try {
             receivedVnpAmount = Long.parseLong(amountStr);
@@ -346,9 +371,8 @@ public class VnPayService {
             return new VnPayIpnResponse("04", "Invalid Amount");
         }
 
-        String gatewayTxNo = truncate(trimToNull(params.get("vnp_TransactionNo")), 100);
+        String gatewayTxNo = truncate(transactionNo, 100);
         String gatewayRespCode = truncate(responseCode, 20);
-        String bankCode = truncate(trimToNull(params.get("vnp_BankCode")), 30);
         String payDate = truncate(trimToNull(params.get("vnp_PayDate")), 20);
         boolean gatewaySuccess = "00".equals(responseCode) && "00".equals(transactionStatus);
         LocalDateTime now = LocalDateTime.now(APP_ZONE);

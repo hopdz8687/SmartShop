@@ -106,7 +106,7 @@ class VnPayIpnAndReturnIntegrationTest {
             15000000L,
             "00",
             "00",
-            "VNP123"
+            "14099001"
         );
         badSigParams.put("vnp_SecureHash", "0000deadbeef");
         performSignedGet("/api/v1/payments/vnpay/ipn", badSigParams)
@@ -115,7 +115,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // 2. Wrong merchant code (valid signature) -> 99
         Map<String, String> wrongMerchant = baseParams(
-            fixture.tx().getTxnRef(), 15000000L, "00", "00", "VNP123"
+            fixture.tx().getTxnRef(), 15000000L, "00", "00", "14099001"
         );
         wrongMerchant.put("vnp_TmnCode", "OTHER_TMN");
         signParams(wrongMerchant);
@@ -125,7 +125,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // 3. Wrong currency (valid signature) -> 99
         Map<String, String> wrongCurrency = baseParams(
-            fixture.tx().getTxnRef(), 15000000L, "00", "00", "VNP123"
+            fixture.tx().getTxnRef(), 15000000L, "00", "00", "14099001"
         );
         wrongCurrency.put("vnp_CurrCode", "USD");
         signParams(wrongCurrency);
@@ -135,7 +135,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // 4. Missing required parameter (valid signature) -> 99
         Map<String, String> missingParam = baseParams(
-            fixture.tx().getTxnRef(), 15000000L, "00", "00", "VNP123"
+            fixture.tx().getTxnRef(), 15000000L, "00", "00", "14099001"
         );
         missingParam.remove("vnp_TransactionStatus");
         signParams(missingParam);
@@ -149,7 +149,7 @@ class VnPayIpnAndReturnIntegrationTest {
             15000000L,
             "00",
             "00",
-            "VNP123"
+            "14099001"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", unknownTxn)
             .andExpect(status().isOk())
@@ -161,7 +161,7 @@ class VnPayIpnAndReturnIntegrationTest {
             14900000L,
             "00",
             "00",
-            "VNP123"
+            "14099001"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", wrongAmount)
             .andExpect(status().isOk())
@@ -173,6 +173,110 @@ class VnPayIpnAndReturnIntegrationTest {
             .isEqualTo(PaymentStatus.PENDING);
         assertThat(paymentRepository.findById(fixture.p2().getId()).orElseThrow().getPaymentStatus())
             .isEqualTo(PaymentStatus.PENDING);
+    }
+
+    @Test
+    void shouldRejectIpnWhenRequiredPayApiParamsMissingOrInvalidFormatWithoutMutatingState() throws Exception {
+        Fixture fixture = createMultiStoreFixture(
+            new BigDecimal("100000.00"),
+            new BigDecimal("50000.00"),
+            PaymentTransactionStatus.PENDING,
+            LocalDateTime.now(VnPayService.APP_ZONE).plusMinutes(15)
+        );
+        String txnRef = fixture.tx().getTxnRef();
+
+        // 1. Missing vnp_BankCode (and whitespace-only)
+        Map<String, String> missingBankCode = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        missingBankCode.remove("vnp_BankCode");
+        signParams(missingBankCode);
+        performSignedGet("/api/v1/payments/vnpay/ipn", missingBankCode)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        Map<String, String> blankBankCode = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        blankBankCode.put("vnp_BankCode", "   ");
+        signParams(blankBankCode);
+        performSignedGet("/api/v1/payments/vnpay/ipn", blankBankCode)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // 2. Missing vnp_TransactionNo
+        Map<String, String> missingTxNo = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        missingTxNo.remove("vnp_TransactionNo");
+        signParams(missingTxNo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", missingTxNo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // 3. Missing vnp_OrderInfo (and whitespace-only)
+        Map<String, String> missingOrderInfo = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        missingOrderInfo.remove("vnp_OrderInfo");
+        signParams(missingOrderInfo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", missingOrderInfo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        Map<String, String> blankOrderInfo = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        blankOrderInfo.put("vnp_OrderInfo", "   ");
+        signParams(blankOrderInfo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", blankOrderInfo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // 4. vnp_TransactionNo non-numeric
+        Map<String, String> nonNumericTxNo = baseParams(txnRef, 15000000L, "00", "00", "14099ABC");
+        signParams(nonNumericTxNo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", nonNumericTxNo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // 5. vnp_TransactionNo > 15 digits
+        Map<String, String> tooLongTxNo = baseParams(txnRef, 15000000L, "00", "00", "1234567890123456");
+        signParams(tooLongTxNo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", tooLongTxNo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // 6. vnp_BankCode invalid format (too short, special char, too long)
+        for (String badBank : List.of("NC", "NCB_1", "ABCDEFGHIJKLMNOPQRSTU")) {
+            Map<String, String> badBankParams = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+            badBankParams.put("vnp_BankCode", badBank);
+            signParams(badBankParams);
+            performSignedGet("/api/v1/payments/vnpay/ipn", badBankParams)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.RspCode").value("99"));
+        }
+
+        // 7. vnp_OrderInfo > 255 characters
+        Map<String, String> longOrderInfo = baseParams(txnRef, 15000000L, "00", "00", "14099010");
+        longOrderInfo.put("vnp_OrderInfo", "A".repeat(256));
+        signParams(longOrderInfo);
+        performSignedGet("/api/v1/payments/vnpay/ipn", longOrderInfo)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("99"));
+
+        // Verify no DB state changed
+        assertThat(transactionRepository.findById(fixture.tx().getId()).orElseThrow().getStatus())
+            .isEqualTo(PaymentTransactionStatus.PENDING);
+        assertThat(paymentRepository.findById(fixture.p1().getId()).orElseThrow().getPaymentStatus())
+            .isEqualTo(PaymentStatus.PENDING);
+        assertThat(paymentRepository.findById(fixture.p2().getId()).orElseThrow().getPaymentStatus())
+            .isEqualTo(PaymentStatus.PENDING);
+        assertThat(sellerOrderRepository.findById(fixture.so1().getId()).orElseThrow().getStatus())
+            .isEqualTo(SellerOrderStatus.PENDING);
+        assertThat(sellerOrderRepository.findById(fixture.so2().getId()).orElseThrow().getStatus())
+            .isEqualTo(SellerOrderStatus.PENDING);
+
+        // 8. Optional vnp_CurrCode & vnp_PayDate omitted on valid IPN -> still succeeds
+        Map<String, String> withoutOptionalParams = baseParams(txnRef, 15000000L, "00", "00", "14099011");
+        withoutOptionalParams.remove("vnp_CurrCode");
+        withoutOptionalParams.remove("vnp_PayDate");
+        signParams(withoutOptionalParams);
+        performSignedGet("/api/v1/payments/vnpay/ipn", withoutOptionalParams)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.RspCode").value("00"));
+        assertThat(transactionRepository.findById(fixture.tx().getId()).orElseThrow().getStatus())
+            .isEqualTo(PaymentTransactionStatus.SUCCEEDED);
     }
 
     @Test
@@ -269,14 +373,14 @@ class VnPayIpnAndReturnIntegrationTest {
 
         performSignedGet(
             "/api/v1/payments/vnpay/ipn",
-            buildSignedParams(cancelledFixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_CANCELLED")
+            buildSignedParams(cancelledFixture.tx().getTxnRef(), 15000000L, "00", "00", "14099002")
         )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.RspCode").value("00"));
 
         PaymentTransaction txA = transactionRepository.findById(cancelledFixture.tx().getId()).orElseThrow();
         assertThat(txA.getStatus()).isEqualTo(PaymentTransactionStatus.RECONCILIATION_REQUIRED);
-        assertThat(txA.getGatewayTransactionNo()).isEqualTo("TX_CANCELLED");
+        assertThat(txA.getGatewayTransactionNo()).isEqualTo("14099002");
         assertThat(paymentRepository.findById(cancelledFixture.p1().getId()).orElseThrow().getPaymentStatus())
             .isEqualTo(PaymentStatus.PENDING);
         assertThat(paymentRepository.findById(cancelledFixture.p2().getId()).orElseThrow().getPaymentStatus())
@@ -294,7 +398,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         performSignedGet(
             "/api/v1/payments/vnpay/ipn",
-            buildSignedParams(invalidPaymentFixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_BAD_PAY")
+            buildSignedParams(invalidPaymentFixture.tx().getTxnRef(), 15000000L, "00", "00", "14099003")
         )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.RspCode").value("00"));
@@ -316,14 +420,14 @@ class VnPayIpnAndReturnIntegrationTest {
 
         performSignedGet(
             "/api/v1/payments/vnpay/ipn",
-            buildSignedParams(expiredFixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_EXPIRED_LATE")
+            buildSignedParams(expiredFixture.tx().getTxnRef(), 15000000L, "00", "00", "14099004")
         )
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.RspCode").value("00"));
 
         PaymentTransaction txC = transactionRepository.findById(expiredFixture.tx().getId()).orElseThrow();
         assertThat(txC.getStatus()).isEqualTo(PaymentTransactionStatus.RECONCILIATION_REQUIRED);
-        assertThat(txC.getGatewayTransactionNo()).isEqualTo("TX_EXPIRED_LATE");
+        assertThat(txC.getGatewayTransactionNo()).isEqualTo("14099004");
         assertThat(paymentRepository.findById(expiredFixture.p1().getId()).orElseThrow().getPaymentStatus())
             .isEqualTo(PaymentStatus.PENDING);
         assertThat(paymentRepository.findById(expiredFixture.p2().getId()).orElseThrow().getPaymentStatus())
@@ -341,7 +445,7 @@ class VnPayIpnAndReturnIntegrationTest {
         );
 
         Map<String, String> okParams = buildSignedParams(
-            successFixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_IDEM_1"
+            successFixture.tx().getTxnRef(), 15000000L, "00", "00", "14099005"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", okParams)
             .andExpect(status().isOk())
@@ -359,7 +463,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // Conflicting failed IPN after SUCCEEDED -> 02, remains SUCCEEDED & PAID
         Map<String, String> conflictingFail = buildSignedParams(
-            successFixture.tx().getTxnRef(), 15000000L, "24", "02", "TX_IDEM_FAIL"
+            successFixture.tx().getTxnRef(), 15000000L, "24", "02", "14099006"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", conflictingFail)
             .andExpect(status().isOk())
@@ -377,7 +481,7 @@ class VnPayIpnAndReturnIntegrationTest {
             LocalDateTime.now(VnPayService.APP_ZONE).plusMinutes(15)
         );
         Map<String, String> failParams = buildSignedParams(
-            failFixture.tx().getTxnRef(), 15000000L, "24", "02", "TX_FAIL_1"
+            failFixture.tx().getTxnRef(), 15000000L, "24", "02", "14099007"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", failParams)
             .andExpect(status().isOk())
@@ -388,7 +492,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // Conflicting success IPN after FAILED -> RECONCILIATION_REQUIRED, Payment stays PENDING
         Map<String, String> conflictingSuccess = buildSignedParams(
-            failFixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_CONFLICT_OK"
+            failFixture.tx().getTxnRef(), 15000000L, "00", "00", "14099008"
         );
         performSignedGet("/api/v1/payments/vnpay/ipn", conflictingSuccess)
             .andExpect(status().isOk())
@@ -411,7 +515,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         try {
             Map<String, String> ipnParams = buildSignedParams(
-                fixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_CONCURRENT_1"
+                fixture.tx().getTxnRef(), 15000000L, "00", "00", "14099009"
             );
 
             CountDownLatch ready = new CountDownLatch(2);
@@ -478,7 +582,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // Signed return params claiming vnp_ResponseCode=00 while DB is still PENDING (no IPN yet)
         Map<String, String> returnParams = buildSignedParams(
-            fixture.tx().getTxnRef(), 15000000L, "00", "00", "TX_RETURN_1"
+            fixture.tx().getTxnRef(), 15000000L, "00", "00", "14099012"
         );
 
         // 1. Unauthenticated -> 401
@@ -501,7 +605,7 @@ class VnPayIpnAndReturnIntegrationTest {
 
         // 4. Unknown txnRef -> 404
         Map<String, String> unknownReturn = buildSignedParams(
-            "VNP_NOT_FOUND_" + UUID.randomUUID().toString().substring(0, 6), 15000000L, "00", "00", "TX_404"
+            "VNP_NOT_FOUND_" + UUID.randomUUID().toString().substring(0, 6), 15000000L, "00", "00", "14099013"
         );
         MockHttpServletRequestBuilder unknownReq = get("/api/v1/payments/vnpay/return-verify")
             .header("Authorization", "Bearer " + customerToken);
