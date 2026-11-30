@@ -911,4 +911,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho tạo/sửa/bật-tắt, tìm kiếm/lọc/phân trang và responsive trên `/seller/vouchers`.
 - **Bước tiếp theo**:
-  - Task 13.4.3: Triển khai Admin Voucher Management (`PLATFORM` & `SHIPPING`) trên Frontend.
+  - Task 13.4.3: Đã hoàn thành.
+
+### Task 13.4.3 – Admin Voucher Management (Frontend)
+
+- **Mục tiêu**: Xây dựng trang quản lý Voucher hệ thống (`/admin/vouchers`) dành riêng cho `ADMIN`, hỗ trợ tạo và quản lý `PLATFORM` (toàn sàn) và `SHIPPING` (vận chuyển) qua Admin Voucher API.
+- **Thay đổi**:
+  - `frontend/src/features/voucher/api/voucherApi.js`, `hooks/useVouchers.js`, `schemas/adminVoucherSchema.js`: Bổ sung Admin API (`GET/POST/PUT/PATCH /api/v1/admin/vouchers`), TanStack Query hooks (`useAdminVouchersQuery`, `useAdminVoucherDetailQuery`, `useCreateAdminVoucherMutation`, `useUpdateAdminVoucherMutation`, `useUpdateAdminVoucherStatusMutation`) và Zod schema (`createAdminVoucherSchema`) chỉ cho phép `scopeType` thuộc `PLATFORM` hoặc `SHIPPING` (không gửi `storeId`, kiểm tra `usageLimit >= usedCount`).
+  - `frontend/src/features/voucher/components/AdminVoucherFormDialog.jsx`, `AdminVoucherDetailDialog.jsx`: Form tạo/cập nhật voucher hệ thống (chọn `PLATFORM`/`SHIPPING`, `useWatch` cho `discountType`, tự xóa `maxDiscountAmount` khi chọn `FIXED_AMOUNT`, focus trap + `Escape` + trả focus) và dialog chi tiết hiển thị badge phân loại, số lượt đã dùng/giới hạn và hành động Sửa/Bật-Tắt.
+  - `frontend/src/features/voucher/pages/AdminVouchersPage.jsx`, `routes/AppRouter.jsx`, `components/layout/AppShell.jsx`: Trang `/admin/vouchers` tái sử dụng `SellerVoucherStatusBadge` và `SellerVoucherStatusDialog`, hỗ trợ tìm kiếm theo mã/tên, lọc `scopeType` (`Tất cả`/`PLATFORM`/`SHIPPING`), lọc `status` (`Tất cả`/`ACTIVE`/`INACTIVE`), phân trang, bảng desktop + card mobile, thông báo rõ `SHIPPING` voucher chưa được hỗ trợ áp dụng trong Checkout hiện tại; bảo vệ route dưới `ProtectedRoute allowedRoles={['ADMIN']}` và thêm mục `Voucher` trong thanh điều hướng Admin.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **PASS** (0 errors, 3 warnings có sẵn trên 95 files).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **PASS** (3238 modules, `1.83s`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy kiểm thử trình duyệt E2E trên UI thực tế với Backend đang chạy cho `/admin/vouchers`; người dùng sẽ tự kiểm thử thủ công trên trình duyệt.
+  - Luồng Checkout (`CheckoutService`) trên `main` vẫn từ chối áp dụng `SHIPPING` voucher theo đúng phạm vi Task 13.4.3.

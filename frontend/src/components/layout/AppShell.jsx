@@ -142,6 +142,10 @@ export function AppShell({ children }) {
                   <Banknote className="size-4" aria-hidden="true" />
                   Thu COD
                 </NavLink>
+                <NavLink to="/admin/vouchers" className={navLinkClass}>
+                  <Ticket className="size-4" aria-hidden="true" />
+                  Voucher
+                </NavLink>
               </>
             )}
           </nav>
