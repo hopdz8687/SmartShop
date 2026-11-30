@@ -1089,3 +1089,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 141, Failures: 0, Errors: 0, Skipped: 1** (`VnPayExpirationJobIntegrationTest`: 2/2 PASS; `VnPayRetryIntegrationTest`: 5/5 PASS; `VnPayIpnAndReturnIntegrationTest`: 8/8 PASS; `VnPayInitiationIntegrationTest`: 4/4 PASS; `VnPaySignerTest`: 2/2 PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
 - **Chưa xác minh / Lưu ý**:
   - Đúng phạm vi Task 16.2.2c: chưa triển khai Job tự động hủy `Order`/`SellerOrder` sau 30 phút (hoàn kho/hoàn voucher), Admin Reconciliation API/UI, Frontend VNPay, hoặc Refund API. Không thêm Flyway migration mới.
+
+### Task 16.2.2d – VNPay Order Expiration: Auto Cancel Unpaid SellerOrders (Backend)
+
+- **Mục tiêu**: Triển khai Scheduled Job tự động hủy các `SellerOrder` VNPay `PENDING` khi `Order` cha vượt quá `order_payment_deadline` (`Order.createdAt + 30 phút`), hoàn tồn kho, hủy `Payment` `PENDING`, giải phóng voucher `STORE`/`PLATFORM` và đồng bộ trạng thái `Order` cha.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/order/repository/OrderRepository.java`: Bổ sung `findExpiredVnPayOrderIds` lọc `Order` VNPay quá hạn có `SellerOrder` `PENDING` và `Payment` `VNPAY`/`PENDING` (không động tới `COD`).
+  - `backend/src/main/java/com/smartshop/modules/order/service/OrderService.java`: Bổ sung `cancelExpiredUnpaidSellerOrders()` tái sử dụng logic hoàn tồn kho tăng dần theo `variantId`, `paymentRepository.cancelPendingPayment`, `releaseVoucherUsages` (`STORE` theo từng `SellerOrder`, `PLATFORM` chỉ khi toàn bộ `SellerOrder` đã `CANCELLED`) và `recalculateParentOrderStatus`.
+  - `backend/src/main/java/com/smartshop/modules/payment/job/VnPayOrderExpirationJob.java`, `application.properties`, `src/test/resources/application.properties`: Job độc lập chạy theo `Clock` (`Asia/Ho_Chi_Minh`), xử lý từng `Order` trong `TransactionTemplate` riêng theo thứ tự khóa `Order → PaymentTransaction → SellerOrder/Payment`, đóng `PENDING` đã quá `expiresAt` sang `EXPIRED` trước khi kiểm tra chặn (`PENDING` còn hạn, `SUCCEEDED`, `RECONCILIATION_REQUIRED`, `RECONCILED/SETTLED_MANUALLY`, `Payment PAID`).
+  - `backend/src/test/java/com/smartshop/modules/payment/VnPayOrderExpirationJobIntegrationTest.java`: 5 integration tests bao phủ 20 kịch bản (quá hạn 30p, chưa quá hạn, bỏ qua COD, chặn `SUCCEEDED`/`RECONCILIATION_REQUIRED`/`SETTLED_MANUALLY`/`PENDING` còn hạn/`Payment PAID`, cho phép sau `REFUNDED_TO_CUSTOMER`/`DUPLICATE_OR_INVALID`, đóng `PENDING` quá hạn + IPN trễ vào `RECONCILIATION_REQUIRED`, hủy một phần `SellerOrder`, giải phóng voucher `STORE` & `PLATFORM` đúng 1 lần, hoàn kho 1 lần, 2 worker đồng thời và cô lập lỗi batch).
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 146, Failures: 0, Errors: 0, Skipped: 1** (`VnPayOrderExpirationJobIntegrationTest`: 5/5 PASS; toàn bộ test VNPay, Order, Voucher, Return đều PASS; 1 test skipped có sẵn tại `UserRoleIntegrationTest`).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa triển khai Admin Reconciliation API/UI, Frontend VNPay, Refund API hoặc kết nối VNPay Sandbox thực. Không thêm Flyway migration mới.

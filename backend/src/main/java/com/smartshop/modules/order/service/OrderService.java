@@ -14,6 +14,7 @@ import com.smartshop.modules.order.entity.Order;
 import com.smartshop.modules.order.entity.OrderItem;
 import com.smartshop.modules.order.entity.OrderStatus;
 import com.smartshop.modules.order.entity.Payment;
+import com.smartshop.modules.order.entity.PaymentMethod;
 import com.smartshop.modules.order.entity.PaymentStatus;
 import com.smartshop.modules.order.entity.SellerOrder;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
@@ -433,6 +434,79 @@ public class OrderService {
                 voucherRepository.decrementUsedCountIfPositive(usage.getVoucher().getId(), now);
             }
         }
+    }
+
+    /**
+     * Cancels eligible PENDING SellerOrders of an expired unpaid VNPay Order,
+     * restoring variant stock, cancelling PENDING VNPay payments, releasing STORE/PLATFORM vouchers,
+     * and recalculating the parent Order status. Caller must hold the Order FOR UPDATE lock.
+     */
+    @Transactional
+    public int cancelExpiredUnpaidSellerOrders(Long orderId, LocalDateTime now, String reason) {
+        List<SellerOrder> sellerOrders = sellerOrderRepository.findByOrderId(orderId).stream()
+            .sorted(java.util.Comparator.comparing(SellerOrder::getId))
+            .toList();
+
+        int cancelledCount = 0;
+        for (SellerOrder so : sellerOrders) {
+            if (so.getStatus() != SellerOrderStatus.PENDING) {
+                continue;
+            }
+            Long sellerOrderId = so.getId();
+            Payment payment = paymentRepository.findBySellerOrderId(sellerOrderId).orElse(null);
+            if (payment == null
+                || payment.getPaymentMethod() != PaymentMethod.VNPAY
+                || payment.getPaymentStatus() != PaymentStatus.PENDING) {
+                continue;
+            }
+
+            int updated = sellerOrderRepository.cancelIfStatusIn(
+                sellerOrderId,
+                List.of(SellerOrderStatus.PENDING),
+                null,
+                now,
+                reason
+            );
+            if (updated == 0) {
+                continue;
+            }
+
+            List<OrderItem> items = orderItemRepository.findBySellerOrderIdOrderByIdAsc(sellerOrderId);
+            Map<Long, Integer> qtyByVariantAsc = new TreeMap<>();
+            for (OrderItem item : items) {
+                qtyByVariantAsc.merge(item.getVariant().getId(), item.getQuantity(), Integer::sum);
+            }
+            for (Map.Entry<Long, Integer> entry : qtyByVariantAsc.entrySet()) {
+                variantRepository.incrementStock(entry.getKey(), entry.getValue());
+            }
+
+            int paymentUpdated = paymentRepository.cancelPendingPayment(sellerOrderId, now);
+            if (paymentUpdated != 1) {
+                throw new IllegalStateException(
+                    "Failed to cancel PENDING VNPay payment for expired sellerOrderId=" + sellerOrderId
+                );
+            }
+
+            releaseVoucherUsages(
+                voucherUsageRepository.findBySellerOrderIdAndStatus(sellerOrderId, VoucherUsageStatus.APPLIED),
+                now
+            );
+            cancelledCount++;
+        }
+
+        if (cancelledCount > 0) {
+            OrderStatus derivedStatus = recalculateParentOrderStatus(orderId);
+            if (derivedStatus == OrderStatus.CANCELLED) {
+                releaseVoucherUsages(
+                    voucherUsageRepository.findByOrderIdAndSellerOrderIdIsNullAndStatus(
+                        orderId,
+                        VoucherUsageStatus.APPLIED
+                    ),
+                    now
+                );
+            }
+        }
+        return cancelledCount;
     }
 
     private SellerOrderManageResponse transitionSellerOrderStatus(
