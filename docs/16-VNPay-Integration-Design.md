@@ -197,6 +197,8 @@ erDiagram
 | `SUCCEEDED` / `RECONCILIATION_REQUIRED` / `RECONCILED` | IPN gửi lặp lại | *(Không đổi)* | Không đổi; trả `{ "RspCode": "02", "Message": "Order already confirmed" }` |
 | `RECONCILIATION_REQUIRED` | Admin đối soát `SETTLED_MANUALLY` (toàn bộ `SellerOrder` & `Payment` còn `PENDING`) | `RECONCILED` | Trong cùng transaction: cập nhật có điều kiện các `Payment` liên quan `PENDING → PAID` (`paidAt = now`, `collectedBy = 'VNPAY'`); `SellerOrder` giữ `PENDING` để Seller xác nhận bình thường; không sửa snapshot tiền hay bằng chứng IPN ban đầu |
 | `RECONCILIATION_REQUIRED` | Admin đối soát `REFUNDED_TO_CUSTOMER` hoặc `DUPLICATE_OR_INVALID` | `RECONCILED` | Không cập nhật `Payment` thành `PAID`, không sửa snapshot tài chính hay bằng chứng IPN ban đầu; ghi nhận người xử lý, thời điểm, kết quả, số tiền/mã tham chiếu hoàn (nếu có) và ghi chú |
+| `RECONCILED` (`SETTLED_MANUALLY`) | Scheduled Job quét đơn quá hạn | *(Không đổi)* | `Payment` đã `PAID`; **chặn** Scheduled Job hủy đơn, `SellerOrder` tiếp tục quy trình Seller bình thường |
+| `RECONCILED` (`REFUNDED_TO_CUSTOMER` / `DUPLICATE_OR_INVALID`) | Scheduled Job quét sau `order_payment_deadline` (mọi giao dịch khác không thuộc nhóm chặn) | *(Không đổi)* | Cho phép Job hủy `SellerOrder` còn `PENDING` (`PENDING → CANCELLED`), chuyển `Payment` chưa `PAID` (`PENDING → CANCELLED`), hoàn kho & hoàn voucher 1 lần |
 
 ---
 
@@ -259,8 +261,14 @@ erDiagram
    - Chạy định kỳ (VD: mỗi 1–2 phút), lấy danh sách `orderId` ứng viên (read-only) rồi xử lý **từng `Order` trong một `TransactionTemplate` độc lập** để lỗi ở một đơn không ảnh hưởng đơn khác:
      - **Bước 1**: Khóa `Order` trước (`SELECT id FROM orders WHERE id = :orderId FOR UPDATE`).
      - **Bước 2**: Đóng các `PaymentTransaction` quá hạn của `Order` đó bằng conditional update: `UPDATE payment_transactions SET status = 'EXPIRED' WHERE order_id = :orderId AND status = 'PENDING' AND expires_at <= :now`.
-     - **Bước 3**: Nếu `Order` đã quá `order_payment_deadline` và không còn `PaymentTransaction` nào ở trạng thái `SUCCEEDED`, `RECONCILIATION_REQUIRED`, `RECONCILED` hoặc `PENDING` còn hạn → chuyển từng `SellerOrder` còn `PENDING` bằng conditional update (`WHERE id = :id AND status = 'PENDING'`) sang `CANCELLED` (lý do `"Payment expired"`).
-     - **Bước 4**: Chỉ khi conditional update `SellerOrder` trả về `affectedRows == 1`, Job mới hoàn kho (`incrementStock` theo `variantId` tăng dần), chuyển `Payment` (`PENDING → CANCELLED`), giải phóng `VoucherUsage` (`APPLIED → RELEASED`, giảm `used_count`) và đồng bộ `recalculateParentOrderStatus(orderId)`. Nếu bất kỳ bước nào ném lỗi, toàn bộ transaction của `Order` đó rollback sạch sẽ (không hoàn kho/voucher một nửa) và có thể chạy lại an toàn ở lần quét kế tiếp.
+     - **Bước 3 (Kiểm tra toàn bộ giao dịch & điều kiện hủy)**: Chỉ cho phép hủy khi `Order` đã quá `order_payment_deadline`, **không** có `Payment` nào của `Order` ở trạng thái `PAID`, **và toàn bộ `PaymentTransaction` của `Order` đều không rơi vào bất kỳ trường hợp chặn nào dưới đây** (nếu một `Order` có nhiều `PaymentTransaction`, chỉ cần **1** giao dịch thuộc nhóm chặn thì vẫn không được hủy):
+       - **Chặn hủy** nếu tồn tại giao dịch có:
+         - `status == 'PENDING'` (còn hạn `expires_at > now`).
+         - `status == 'SUCCEEDED'`.
+         - `status == 'RECONCIATION_REQUIRED'` (chờ Admin xử lý).
+         - `status == 'RECONCILED'` với `reconciliation_outcome == 'SETTLED_MANUALLY'` (đã xác nhận thanh toán thủ công, đơn tiếp tục quy trình Seller).
+       - **Cho phép hủy** khi mọi giao dịch của `Order` đều chỉ ở các trạng thái `FAILED`, `EXPIRED`, `CANCELLED`, hoặc `RECONCILED` với `reconciliation_outcome IN ('REFUNDED_TO_CUSTOMER', 'DUPLICATE_OR_INVALID')`.
+     - **Bước 4 (Hủy có điều kiện & giải phóng tài nguyên)**: Chuyển từng `SellerOrder` còn `PENDING` bằng conditional update (`WHERE id = :id AND status = 'PENDING'`) sang `CANCELLED` (lý do `"Payment expired"` hoặc `"Payment closed after reconciliation"`). Chỉ khi `affectedRows == 1`, Job mới hoàn kho (`incrementStock` theo `variantId` tăng dần), chuyển `Payment` (`PENDING → CANCELLED`), giải phóng `VoucherUsage` (`APPLIED → RELEASED`, giảm `used_count`) và đồng bộ `recalculateParentOrderStatus(orderId)`, giữ nguyên snapshot tài chính. Nếu có lỗi, toàn bộ transaction của `Order` đó rollback sạch sẽ để lần quét sau chạy lại an toàn mà không hoàn kho/voucher 2 lần.
 9. **Return & Refund sau khi thanh toán VNPay**: `ReturnService.confirmRefundByAdmin` giữ nguyên quy trình thủ công qua Admin & VNPay Merchant Portal (`PaymentStatus.PAID → REFUNDED`), không tích hợp Refund API trong MVP.
 
 ---
