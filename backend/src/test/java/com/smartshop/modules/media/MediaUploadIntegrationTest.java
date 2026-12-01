@@ -29,9 +29,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -41,6 +43,7 @@ import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -74,7 +77,7 @@ class MediaUploadIntegrationTest {
     @Autowired
     private MediaFileRepository mediaFileRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private MediaDeleteOutboxRepository outboxRepository;
 
     @Autowired
@@ -313,6 +316,38 @@ class MediaUploadIntegrationTest {
         assertThat(saved.getDeletedAt()).isNotNull();
         MediaDeleteOutbox outbox = outboxRepository.findByMediaId(saved.getId()).orElseThrow();
         assertThat(outbox.getStatus()).isEqualTo(MediaDeleteOutboxStatus.DONE);
+    }
+
+    @Test
+    void rollsBackCleanupClaimWhenOutboxPersistenceFailsAndNeverCallsR2Delete() throws Exception {
+        byte[] jpegBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x09, 0x0A};
+        AtomicReference<String> capturedKey = new AtomicReference<>();
+
+        doAnswer(inv -> {
+            StoragePutRequest req = inv.getArgument(0);
+            capturedKey.set(req.getStorageKey());
+            throw new MediaStorageException(HttpStatus.BAD_GATEWAY, "MEDIA_STORAGE_UPLOAD_FAILED", "Simulated R2 failure");
+        }).when(storageProvider).putObject(any(StoragePutRequest.class));
+
+        doThrow(new DataAccessResourceFailureException("Simulated outbox persistence failure"))
+            .when(outboxRepository).save(any(MediaDeleteOutbox.class));
+
+        mockMvc.perform(multipart("/api/v1/media/upload")
+                .file(new MockMultipartFile("file", "rollback.jpg", "image/jpeg", jpegBytes))
+                .param("purpose", MediaPurpose.USER_AVATAR.name())
+                .header("Authorization", bearerToken))
+            .andExpect(status().isBadGateway())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_STORAGE_UPLOAD_FAILED"));
+
+        verify(outboxRepository).save(any(MediaDeleteOutbox.class));
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+
+        String storageKey = capturedKey.get();
+        assertThat(storageKey).isNotBlank();
+        MediaFile persisted = mediaFileRepository.findByStorageKey(storageKey).orElseThrow();
+        assertThat(persisted.getStatus()).isEqualTo(MediaStatus.UPLOADING);
+        assertThat(persisted.getUploadToken()).isNotBlank();
+        assertThat(outboxRepository.existsByMediaId(persisted.getId())).isFalse();
     }
 
     @Test
