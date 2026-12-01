@@ -1280,3 +1280,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 26, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 4/4, `MediaServiceCleanupFailSafeTest`: 4/4, `MediaUploadIntegrationTest`: 9/9).
 - **Trạng thái task tiếp theo**: Không phát hiện lỗi ở production cleanup logic. Chờ review **MEDIA-03D1-FIX4** trước khi triển khai **MEDIA-03D2 / MEDIA-03E**.
+
+### MEDIA-03D2-B – Core Media Attach/Detach Service (01/12/2026)
+
+- **Mục tiêu**: Triển khai internal service `MediaLinkService` cho attach/detach media dùng chung dựa trên kết quả audit `MEDIA-03D2-A`, hỗ trợ `USER`, `STORE`, `PRODUCT`, `RETURN_REQUEST`, khóa entity trước rồi khóa `media_files` theo ID tăng dần, không đồng bộ cột/bảng legacy và không gọi R2 delete trong DB transaction.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/{store/repository/StoreRepository,catalog/repository/ProductRepository,returns/repository/ReturnRequestRepository}.java`: Bổ sung `lockByIdForUpdate` (`SELECT ... FOR UPDATE`, native query).
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaLinkRepository.java`: Bổ sung `findByEntityTypeAndEntityIdAndMediaIdIn` và `countByEntityAndPurposeAndMediaType`.
+  - `backend/src/main/java/com/smartshop/modules/media/dto/MediaAttachItem.java` & `service/MediaLinkService.java`:
+    - `attachMedia`: Chỉ cho phép `PENDING_ATTACH`, kiểm tra `ownerUserId`, tương thích `purpose`–`entityType` (từ chối `PRODUCT_REVIEW`/`STORE_REVIEW`), quyền sở hữu entity, giới hạn số lượng theo `purpose`, chống trùng `mediaId` & tái sử dụng; khóa entity trước rồi khóa `media_files` theo ID tăng dần, tạo `MediaLink` và chuyển `PENDING_ATTACH -> ATTACHED` (`expires_at = NULL`).
+    - `detachMedia`: Xác minh quyền entity, khóa entity trước rồi `media_files` theo ID tăng dần, xóa `MediaLink`; nếu còn link khác -> giữ `ATTACHED`, nếu hết link và `snapshot_protected = true` -> `RETAINED`, ngược lại -> `PENDING_DELETE` + tạo `MediaDeleteOutbox(PENDING)` trong cùng transaction (không gọi `StorageProvider.deleteObject`).
+  - `backend/src/test/java/com/smartshop/modules/media/MediaLinkServiceIntegrationTest.java`: 9 integration tests trên `smartshop_test` bao phủ toàn bộ các kịch bản attach/detach, phân quyền, trạng thái, `RETAINED`, giữ `ATTACHED` khi còn link khác, tạo outbox cùng TX, rollback khi lỗi `MediaLink`/`Outbox`, và không tương tác `StorageProvider`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 35, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 4/4, `MediaServiceCleanupFailSafeTest`: 4/4, `MediaUploadIntegrationTest`: 9/9, `MediaLinkServiceIntegrationTest`: 9/9).
+- **Chưa xác minh / Lưu ý**:
+  - Đúng phạm vi `MEDIA-03D2-B`: chưa tích hợp đồng bộ vào `UserService`/`StoreService`/`ProductService`/`ReturnService`, chưa hỗ trợ `PRODUCT_REVIEW`/`STORE_REVIEW`, chưa triển khai outbox worker hay scheduled cleanup job.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D2-B** trước khi triển khai **MEDIA-03E** (Cleanup & Delete Outbox Workers / Private Signed URL endpoint).

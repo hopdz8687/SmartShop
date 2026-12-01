@@ -19,6 +19,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @EntityGraph(attributePaths = {"store", "category"})
     Optional<Product> findWithDetailsByIdAndDeletedAtIsNull(Long id);
 
+    @Query(value = "SELECT * FROM products WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Product> lockByIdForUpdate(@Param("id") Long id);
+
     @EntityGraph(attributePaths = {"store", "category"})
     @Query("""
         SELECT p FROM Product p
