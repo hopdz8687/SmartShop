@@ -1354,3 +1354,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 54, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E2-FIX1** trước khi sang bước tích hợp / Frontend.
+
+### MEDIA-03E3 – Tích hợp Media vào tạo yêu cầu trả hàng (01/12/2026)
+
+- **Mục tiêu**: Bổ sung tùy chọn `mediaIds` vào `CreateReturnRequest` và gắn media bằng chứng trả hàng qua `MediaLinkService.attachMedia()` trong cùng transaction tạo `ReturnRequest`, giữ nguyên tương thích `evidenceUrls` cũ.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/returns/dto/CreateReturnRequest.java`: Bổ sung trường tùy chọn `List<Long> mediaIds` (giữ nguyên `evidenceUrls`).
+  - `backend/src/main/java/com/smartshop/modules/returns/service/ReturnService.java`: Inject `MediaLinkService`; trong `@Transactional createReturnRequest(...)`, sau khi lưu `ReturnRequest`, nếu `mediaIds` không rỗng thì chuyển sang `List<MediaAttachItem>` và gọi `mediaLinkService.attachMedia(customerId, MediaEntityType.RETURN_REQUEST, saved.getId(), attachItems)`. Nếu attach lỗi, toàn bộ transaction tạo `ReturnRequest` rollback.
+  - `backend/src/test/java/com/smartshop/modules/returns/ReturnMediaIntegrationTest.java` *(tạo mới)*: 3 integration tests (11 kịch bản) trên `smartshop_test` với MockMvc + `@MockitoBean StorageProvider` (không media + giữ `evidenceUrls`, gắn ảnh+video hợp lệ, và rollback `ReturnRequest` khi sai chủ sở hữu / sai purpose / `UPLOADING` / `ATTACHED` / trùng ID / vượt giới hạn 5 ảnh + 1 video).
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest,ReturnMediaIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 57, Failures: 0, Errors: 0, Skipped: 0**.
+- **Chưa xác minh / Lưu ý**:
+  - Đúng phạm vi `MEDIA-03E3`: `ReturnRequestResponse` chưa tự động trả danh sách `mediaIds`/signed URLs mới gắn, chưa chuyển đổi dữ liệu `evidence_urls` cũ, chưa sửa frontend.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E3** trước khi sang bước tích hợp tiếp theo.

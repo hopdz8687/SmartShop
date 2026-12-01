@@ -10,6 +10,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -26,6 +28,8 @@ public class CreateReturnRequest {
 
     @Size(max = 2000, message = "Evidence URLs must not exceed 2000 characters")
     private String evidenceUrls;
+
+    private List<Long> mediaIds;
 
     @Size(max = 150, message = "Refund bank name must not exceed 150 characters")
     private String refundBankName;

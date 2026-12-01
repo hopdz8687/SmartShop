@@ -4,6 +4,9 @@ import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.DuplicateResourceException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.order.entity.OrderItem;
 import com.smartshop.modules.order.entity.Payment;
 import com.smartshop.modules.order.entity.PaymentStatus;
@@ -44,6 +47,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -83,6 +87,7 @@ public class ReturnService {
     private final ProductVariantRepository variantRepository;
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
+    private final MediaLinkService mediaLinkService;
 
     public ReturnService(
         ReturnRequestRepository returnRequestRepository,
@@ -93,7 +98,8 @@ public class ReturnService {
         ShippingProviderRepository providerRepository,
         ProductVariantRepository variantRepository,
         StoreRepository storeRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        MediaLinkService mediaLinkService
     ) {
         this.returnRequestRepository = returnRequestRepository;
         this.sellerOrderRepository = sellerOrderRepository;
@@ -104,6 +110,7 @@ public class ReturnService {
         this.variantRepository = variantRepository;
         this.storeRepository = storeRepository;
         this.userRepository = userRepository;
+        this.mediaLinkService = mediaLinkService;
     }
 
     @Transactional
@@ -187,6 +194,21 @@ public class ReturnService {
             .build();
 
         ReturnRequest saved = returnRequestRepository.saveAndFlush(entity);
+
+        List<Long> mediaIds = request.getMediaIds();
+        if (mediaIds != null && !mediaIds.isEmpty()) {
+            List<MediaAttachItem> attachItems = new ArrayList<>(mediaIds.size());
+            for (int i = 0; i < mediaIds.size(); i++) {
+                attachItems.add(new MediaAttachItem(mediaIds.get(i), i));
+            }
+            mediaLinkService.attachMedia(
+                customerId,
+                MediaEntityType.RETURN_REQUEST,
+                saved.getId(),
+                attachItems
+            );
+        }
+
         ReturnRequest reloaded = returnRequestRepository.findWithDetailsById(saved.getId())
             .orElseThrow(() -> new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found"));
         return ReturnRequestResponse.from(reloaded, true);
