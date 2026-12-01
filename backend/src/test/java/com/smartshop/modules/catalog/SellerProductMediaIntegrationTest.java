@@ -533,7 +533,7 @@ class SellerProductMediaIntegrationTest {
             .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false));
 
         // Public listing (toSummaryPageFromIds) returns primaryImageUrl from Media
-        mockMvc.perform(get("/api/v1/products")
+        mockMvc.perform(get("/api/v1/products/search")
                 .param("categoryId", String.valueOf(category.getId())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[0].id").value(productId))
@@ -606,7 +606,7 @@ class SellerProductMediaIntegrationTest {
             .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(false))
             .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false));
 
-        mockMvc.perform(get("/api/v1/products").param("categoryId", String.valueOf(category.getId())))
+        mockMvc.perform(get("/api/v1/products/search").param("categoryId", String.valueOf(category.getId())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value("https://legacy.example.com/old-primary.jpg"));
 
@@ -626,7 +626,7 @@ class SellerProductMediaIntegrationTest {
             .andExpect(jsonPath("$.data.mediaImages[0].mediaId").value(m2.getId()))
             .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(true));
 
-        mockMvc.perform(get("/api/v1/products").param("categoryId", String.valueOf(category.getId())))
+        mockMvc.perform(get("/api/v1/products/search").param("categoryId", String.valueOf(category.getId())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value(expectedMediaUrl));
     }
@@ -706,5 +706,75 @@ class SellerProductMediaIntegrationTest {
         var items = orderItemRepository.findBySellerOrderIdOrderByIdAsc(sellerOrderId);
         assertThat(items).hasSize(1);
         assertThat(items.get(0).getProductImage()).isEqualTo(expectedSnapshotUrl);
+    }
+
+    @Test
+    void createProductWithLegacyPrimaryAndPrimaryMediaId_clearsLegacyPrimaryAndKeepsSoleMediaPrimary() throws Exception {
+        User seller = createSeller("create-mixed");
+        Category category = createCategory();
+        String token = tokenFor(seller);
+        MediaFile m1 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+        MediaFile m2 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+
+        String body = """
+            {
+              "categoryId": %d,
+              "name": "Create Mixed Primary %s",
+              "status": "ACTIVE",
+              "variants": [
+                {
+                  "sku": "SKU-CMIX-%s",
+                  "variantName": "Default",
+                  "price": 190000,
+                  "stockQuantity": 7,
+                  "isDefault": true,
+                  "status": "ACTIVE"
+                }
+              ],
+              "images": [
+                {
+                  "imageUrl": "https://legacy.example.com/initial-primary.jpg",
+                  "isPrimary": true,
+                  "displayOrder": 0
+                }
+              ],
+              "mediaIds": [%d, %d],
+              "primaryMediaId": %d
+            }
+            """.formatted(category.getId(), UUID.randomUUID(), UUID.randomUUID(), m1.getId(), m2.getId(), m2.getId());
+
+        String expectedMediaUrl = "https://cdn.smartshop.test/" + m2.getStorageKey();
+
+        MvcResult createRes = mockMvc.perform(post("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.images.length()").value(1))
+            .andExpect(jsonPath("$.data.images[0].imageUrl").value("https://legacy.example.com/initial-primary.jpg"))
+            .andExpect(jsonPath("$.data.images[0].isPrimary").value(false))
+            .andExpect(jsonPath("$.data.mediaImages.length()").value(2))
+            .andExpect(jsonPath("$.data.mediaImages[0].mediaId").value(m2.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(true))
+            .andExpect(jsonPath("$.data.mediaImages[1].mediaId").value(m1.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false))
+            .andReturn();
+
+        long productId = objectMapper.readTree(createRes.getResponse().getContentAsString())
+            .path("data").path("id").asLong();
+
+        mockMvc.perform(get("/api/v1/products/{id}", productId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.images.length()").value(1))
+            .andExpect(jsonPath("$.data.images[0].isPrimary").value(false))
+            .andExpect(jsonPath("$.data.mediaImages[0].mediaId").value(m2.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(true))
+            .andExpect(jsonPath("$.data.mediaImages[0].url").value(expectedMediaUrl))
+            .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false));
+
+        mockMvc.perform(get("/api/v1/products/search").param("categoryId", String.valueOf(category.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].id").value(productId))
+            .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value(expectedMediaUrl));
     }
 }
