@@ -105,10 +105,16 @@ public class MediaAccessService {
     }
 
     private int resolveAndValidateTtl(Integer requestedTtlSeconds) {
-        int ttl = requestedTtlSeconds != null
-            ? requestedTtlSeconds
-            : r2Properties.getSignedUrlTtlSeconds();
+        int configuredTtl = r2Properties.getSignedUrlTtlSeconds();
+        if (configuredTtl <= 0 || configuredTtl > MAX_SIGNED_URL_TTL_SECONDS) {
+            throw new BusinessException(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                "MEDIA_INVALID_TTL_CONFIG",
+                "Configured signed URL TTL must be between 1 and " + MAX_SIGNED_URL_TTL_SECONDS + " seconds"
+            );
+        }
 
+        int ttl = requestedTtlSeconds != null ? requestedTtlSeconds : configuredTtl;
         if (ttl <= 0 || ttl > MAX_SIGNED_URL_TTL_SECONDS) {
             throw new BusinessException(
                 HttpStatus.BAD_REQUEST,
@@ -126,6 +132,9 @@ public class MediaAccessService {
 
             if (media.getVisibility() != MediaVisibility.PRIVATE
                 || media.getPurpose() != MediaPurpose.RETURN_EVIDENCE) {
+                if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
+                    throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+                }
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_ACCESS_URL_NOT_SUPPORTED",
@@ -134,6 +143,9 @@ public class MediaAccessService {
             }
 
             if (media.getStatus() != MediaStatus.ATTACHED) {
+                if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
+                    throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+                }
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_INVALID_STATUS",
@@ -146,6 +158,9 @@ public class MediaAccessService {
                 MediaEntityType.RETURN_REQUEST
             );
             if (links.isEmpty()) {
+                if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
+                    throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+                }
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_NOT_LINKED_TO_RETURN",
@@ -153,6 +168,9 @@ public class MediaAccessService {
                 );
             }
             if (links.size() > 1) {
+                if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
+                    throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+                }
                 throw new BusinessException(
                     HttpStatus.CONFLICT,
                     "MEDIA_AMBIGUOUS_LINK",
@@ -162,15 +180,11 @@ public class MediaAccessService {
 
             Long returnRequestId = links.getFirst().getEntityId();
             ReturnRequest returnRequest = returnRequestRepository.findAccessScopeById(returnRequestId)
-                .orElseThrow(() -> new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
 
             Long customerId = returnRequest.getCustomer().getId();
             if (!media.getOwner().getId().equals(customerId)) {
-                throw new BusinessException(
-                    HttpStatus.FORBIDDEN,
-                    "ACCESS_DENIED",
-                    "You do not have permission to access this media"
-                );
+                throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
             }
 
             boolean isCustomerOwner = customerId.equals(actorUserId);
@@ -179,11 +193,7 @@ public class MediaAccessService {
                 && returnRequest.getStore().getUser().getId().equals(actorUserId);
 
             if (!isAdmin && !isCustomerOwner && !isSellerOwner) {
-                throw new BusinessException(
-                    HttpStatus.FORBIDDEN,
-                    "ACCESS_DENIED",
-                    "You do not have permission to access this media"
-                );
+                throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
             }
 
             return new VerifiedPrivateMedia(media.getVisibility(), media.getStorageKey());

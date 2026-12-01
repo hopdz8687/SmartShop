@@ -1,5 +1,6 @@
 package com.smartshop.modules.media;
 
+import com.smartshop.modules.media.config.MediaR2Properties;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaLink;
@@ -96,6 +97,9 @@ class MediaAccessUrlIntegrationTest {
 
     @Autowired
     private MediaLinkRepository mediaLinkRepository;
+
+    @Autowired
+    private MediaR2Properties mediaR2Properties;
 
     @Autowired
     private JwtService jwtService;
@@ -237,19 +241,27 @@ class MediaAccessUrlIntegrationTest {
     }
 
     @Test
-    void rejectsUnauthorizedActorsAndUnauthenticatedRequestsWithoutCallingStorageProvider() throws Exception {
+    void rejectsUnauthorizedActorsWithUnified404AndUnauthenticatedWith401WithoutCallingStorageProvider() throws Exception {
         mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", validEvidence.getId()))
             .andExpect(status().isUnauthorized());
 
+        mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", 99999999L)
+                .header("Authorization", otherCustomerToken))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_NOT_FOUND"))
+            .andExpect(jsonPath("$.message").value("Media not found"));
+
         mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", validEvidence.getId())
                 .header("Authorization", otherCustomerToken))
-            .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_NOT_FOUND"))
+            .andExpect(jsonPath("$.message").value("Media not found"));
 
         mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", validEvidence.getId())
                 .header("Authorization", otherSellerToken))
-            .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_NOT_FOUND"))
+            .andExpect(jsonPath("$.message").value("Media not found"));
 
         verify(storageProvider, never()).generatePresignedGetUrl(any(), anyString(), any());
     }
@@ -295,10 +307,28 @@ class MediaAccessUrlIntegrationTest {
             .build());
         mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", mismatchedOwner.getId())
                 .header("Authorization", adminToken))
-            .andExpect(status().isForbidden())
-            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_NOT_FOUND"));
 
         verify(storageProvider, never()).generatePresignedGetUrl(any(), anyString(), any());
+    }
+
+    @Test
+    void rejectsInvalidConfiguredTtlEvenWhenClientPassesValidTtl() throws Exception {
+        int originalTtl = mediaR2Properties.getSignedUrlTtlSeconds();
+        try {
+            for (int badConfigTtl : new int[]{0, -5, 601}) {
+                mediaR2Properties.setSignedUrlTtlSeconds(badConfigTtl);
+                mockMvc.perform(get("/api/v1/media/{mediaId}/access-url", validEvidence.getId())
+                        .param("ttlSeconds", "120")
+                        .header("Authorization", customerToken))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(jsonPath("$.errorCode").value("MEDIA_INVALID_TTL_CONFIG"));
+            }
+            verify(storageProvider, never()).generatePresignedGetUrl(any(), anyString(), any());
+        } finally {
+            mediaR2Properties.setSignedUrlTtlSeconds(originalTtl);
+        }
     }
 
     @Test

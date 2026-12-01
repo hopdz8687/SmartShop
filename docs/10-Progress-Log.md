@@ -1342,3 +1342,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - `StorageProvider` được mock trong test (chưa test ký URL thật trên Cloudflare R2); chưa tích hợp attach `MediaLink` vào API tạo `ReturnRequest` (vẫn giữ nguyên `evidence_urls` cũ theo phạm vi).
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E2** trước khi sang bước tích hợp / Frontend.
+
+### MEDIA-03E2-FIX1 – Hoàn thiện kiểm tra TTL và chống dò Media ID (01/12/2026)
+
+- **Mục tiêu**: Khắc phục 2 điểm review từ `MEDIA-03E2`: luôn kiểm tra cấu hình `MediaR2Properties.signedUrlTtlSeconds` (1–600s) kể cả khi client truyền `ttlSeconds`, và trả `404 MEDIA_NOT_FOUND` thống nhất khi người dùng đã đăng nhập nhưng không có quyền truy cập để tránh dò Media ID.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaAccessService.java`:
+    - `resolveAndValidateTtl`: luôn validate `r2Properties.getSignedUrlTtlSeconds()` trong khoảng `1..600` (lỗi cấu hình trả `500 MEDIA_INVALID_TTL_CONFIG` trước khi gọi `StorageProvider`), sau đó validate `ttlSeconds` từ client (`1..600`, lỗi trả `400 MEDIA_INVALID_TTL`).
+    - `verifyAccessInReadOnlyTx`: trả `404 MEDIA_NOT_FOUND` ("Media not found") thống nhất khi người dùng không phải `ADMIN` và không có quyền truy cập (hoặc không khớp owner `ReturnRequest`), không tiết lộ sự tồn tại của `mediaId` và không gọi `StorageProvider`.
+  - `backend/src/test/java/com/smartshop/modules/media/MediaAccessUrlIntegrationTest.java`: Bổ sung test `rejectsInvalidConfiguredTtlEvenWhenClientPassesValidTtl` (`0`, `-5`, `601` khi client truyền `ttlSeconds=120`) và cập nhật kiểm tra `otherCustomer` / `otherSeller` nhận cùng phản hồi `404 MEDIA_NOT_FOUND` như `mediaId` không tồn tại.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 54, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E2-FIX1** trước khi sang bước tích hợp / Frontend.
