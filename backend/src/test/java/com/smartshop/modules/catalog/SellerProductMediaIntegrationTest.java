@@ -14,6 +14,7 @@ import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.order.repository.OrderItemRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -94,6 +95,9 @@ class SellerProductMediaIntegrationTest {
 
     @Autowired
     private com.smartshop.modules.media.repository.MediaDeleteOutboxRepository outboxRepository;
+
+    @Autowired
+    private OrderItemRepository orderItemRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -461,5 +465,246 @@ class SellerProductMediaIntegrationTest {
             .andReturn();
         return objectMapper.readTree(res.getResponse().getContentAsString())
             .path("data").path("id").asLong();
+    }
+
+    private User createCustomer(String prefix) {
+        Role customerRole = roleRepository.findByName("CUSTOMER").orElseThrow();
+        User user = userRepository.save(User.builder()
+            .email(prefix + "-" + UUID.randomUUID() + "@test.com")
+            .passwordHash(passwordEncoder.encode("Pass@1234"))
+            .fullName("Customer " + prefix)
+            .status(UserStatus.ACTIVE)
+            .build());
+        userRoleRepository.save(UserRole.builder()
+            .id(new UserRoleId(user.getId(), customerRole.getId()))
+            .user(user)
+            .role(customerRole)
+            .build());
+        return user;
+    }
+
+    @Test
+    void publicProductDetailAndListing_returnMediaImagesAndPrimaryImageUrl() throws Exception {
+        User seller = createSeller("pubmedia");
+        Category category = createCategory();
+        String token = tokenFor(seller);
+        String uniqueName = "Public Media Product " + UUID.randomUUID();
+        MediaFile m1 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+        MediaFile m2 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+
+        String body = """
+            {
+              "categoryId": %d,
+              "name": "%s",
+              "status": "ACTIVE",
+              "variants": [
+                {
+                  "sku": "SKU-PUB-%s",
+                  "variantName": "Default",
+                  "price": 200000,
+                  "stockQuantity": 8,
+                  "isDefault": true,
+                  "status": "ACTIVE"
+                }
+              ],
+              "mediaIds": [%d, %d],
+              "primaryMediaId": %d
+            }
+            """.formatted(category.getId(), uniqueName, UUID.randomUUID(), m1.getId(), m2.getId(), m2.getId());
+
+        MvcResult createRes = mockMvc.perform(post("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long productId = objectMapper.readTree(createRes.getResponse().getContentAsString())
+            .path("data").path("id").asLong();
+        String expectedPrimaryUrl = "https://cdn.smartshop.test/" + m2.getStorageKey();
+
+        // Public detail returns mediaImages
+        mockMvc.perform(get("/api/v1/products/{id}", productId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.mediaImages.length()").value(2))
+            .andExpect(jsonPath("$.data.mediaImages[0].mediaId").value(m2.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(true))
+            .andExpect(jsonPath("$.data.mediaImages[0].url").value(expectedPrimaryUrl))
+            .andExpect(jsonPath("$.data.mediaImages[1].mediaId").value(m1.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false));
+
+        // Public listing (toSummaryPageFromIds) returns primaryImageUrl from Media
+        mockMvc.perform(get("/api/v1/products")
+                .param("categoryId", String.valueOf(category.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].id").value(productId))
+            .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value(expectedPrimaryUrl));
+
+        // Seller listing (toSummaryPage) returns primaryImageUrl from Media
+        mockMvc.perform(get("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].id").value(productId))
+            .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value(expectedPrimaryUrl));
+    }
+
+    @Test
+    void mixedLegacyAndMedia_keepsSinglePrimaryImageConsistent() throws Exception {
+        User seller = createSeller("mixed");
+        Category category = createCategory();
+        String token = tokenFor(seller);
+        String uniqueName = "Mixed Primary Product " + UUID.randomUUID();
+
+        String createBody = """
+            {
+              "categoryId": %d,
+              "name": "%s",
+              "status": "ACTIVE",
+              "variants": [
+                {
+                  "sku": "SKU-MIX-%s",
+                  "variantName": "Default",
+                  "price": 180000,
+                  "stockQuantity": 10,
+                  "isDefault": true,
+                  "status": "ACTIVE"
+                }
+              ],
+              "images": [
+                {
+                  "imageUrl": "https://legacy.example.com/old-primary.jpg",
+                  "isPrimary": true,
+                  "displayOrder": 0
+                }
+              ]
+            }
+            """.formatted(category.getId(), uniqueName, UUID.randomUUID());
+
+        MvcResult createRes = mockMvc.perform(post("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(createBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long productId = objectMapper.readTree(createRes.getResponse().getContentAsString())
+            .path("data").path("id").asLong();
+
+        MediaFile m1 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+        MediaFile m2 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+
+        // Attach Media without setting primaryMediaId -> legacy image remains primary, all mediaImages have isPrimary=false
+        mockMvc.perform(post("/api/v1/seller/products/{id}/media", productId)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mediaIds\": [%d, %d]}".formatted(m1.getId(), m2.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].isPrimary").value(false))
+            .andExpect(jsonPath("$.data[1].isPrimary").value(false));
+
+        mockMvc.perform(get("/api/v1/products/{id}", productId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.images[0].isPrimary").value(true))
+            .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(false))
+            .andExpect(jsonPath("$.data.mediaImages[1].isPrimary").value(false));
+
+        mockMvc.perform(get("/api/v1/products").param("categoryId", String.valueOf(category.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value("https://legacy.example.com/old-primary.jpg"));
+
+        // Explicitly set m2 as primary -> legacy primary cleared (not deleted), m2 becomes sole primary
+        String expectedMediaUrl = "https://cdn.smartshop.test/" + m2.getStorageKey();
+        mockMvc.perform(put("/api/v1/seller/products/{id}/media/{mediaId}/primary", productId, m2.getId())
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].mediaId").value(m2.getId()))
+            .andExpect(jsonPath("$.data[0].isPrimary").value(true))
+            .andExpect(jsonPath("$.data[1].isPrimary").value(false));
+
+        mockMvc.perform(get("/api/v1/products/{id}", productId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.images.length()").value(1))
+            .andExpect(jsonPath("$.data.images[0].isPrimary").value(false))
+            .andExpect(jsonPath("$.data.mediaImages[0].mediaId").value(m2.getId()))
+            .andExpect(jsonPath("$.data.mediaImages[0].isPrimary").value(true));
+
+        mockMvc.perform(get("/api/v1/products").param("categoryId", String.valueOf(category.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].primaryImageUrl").value(expectedMediaUrl));
+    }
+
+    @Test
+    void checkoutWithMediaOnlyProduct_savesUrlSnapshotInOrderItem() throws Exception {
+        User seller = createSeller("checkout-media");
+        User customer = createCustomer("buyer-media");
+        Category category = createCategory();
+        String sellerToken = tokenFor(seller);
+        String customerToken = jwtService.generateToken(customer.getId(), customer.getEmail(), List.of("CUSTOMER"));
+
+        MediaFile m1 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+        MediaFile m2 = createMediaFile(seller, MediaPurpose.PRODUCT_IMAGE, MediaVisibility.PUBLIC, MediaStatus.PENDING_ATTACH, false);
+
+        String productBody = """
+            {
+              "categoryId": %d,
+              "name": "Checkout Media Product %s",
+              "status": "ACTIVE",
+              "variants": [
+                {
+                  "sku": "SKU-CHK-%s",
+                  "variantName": "Default",
+                  "price": 250000,
+                  "stockQuantity": 10,
+                  "isDefault": true,
+                  "status": "ACTIVE"
+                }
+              ],
+              "mediaIds": [%d, %d],
+              "primaryMediaId": %d
+            }
+            """.formatted(category.getId(), UUID.randomUUID(), UUID.randomUUID(), m1.getId(), m2.getId(), m2.getId());
+
+        MvcResult productRes = mockMvc.perform(post("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(productBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long variantId = objectMapper.readTree(productRes.getResponse().getContentAsString())
+            .path("data").path("variants").get(0).path("id").asLong();
+
+        MvcResult cartRes = mockMvc.perform(post("/api/v1/cart/items")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"variantId\": %d, \"quantity\": 2}".formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long cartItemId = objectMapper.readTree(cartRes.getResponse().getContentAsString())
+            .path("data").path("items").get(0).path("id").asLong();
+
+        String expectedSnapshotUrl = "https://cdn.smartshop.test/" + m2.getStorageKey();
+        String checkoutBody = """
+            {
+              "cartItemIds": [%d],
+              "recipientName": "Tran Van B",
+              "recipientPhone": "0909123456",
+              "shippingProvince": "Ho Chi Minh",
+              "shippingDistrict": "Quan 1",
+              "shippingWard": "Ben Nghe",
+              "shippingAddress": "456 Nguyen Hue"
+            }
+            """.formatted(cartItemId);
+
+        MvcResult orderRes = mockMvc.perform(post("/api/v1/orders")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(checkoutBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.sellerOrders[0].items[0].productImage").value(expectedSnapshotUrl))
+            .andReturn();
+
+        long sellerOrderId = objectMapper.readTree(orderRes.getResponse().getContentAsString())
+            .path("data").path("sellerOrders").get(0).path("id").asLong();
+        var items = orderItemRepository.findBySellerOrderIdOrderByIdAsc(sellerOrderId);
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).getProductImage()).isEqualTo(expectedSnapshotUrl);
     }
 }

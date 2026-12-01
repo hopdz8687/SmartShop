@@ -80,5 +80,23 @@ public interface MediaLinkRepository extends JpaRepository<MediaLink, Long> {
         @Param("status") MediaStatus status
     );
 
+    @Query("""
+        SELECT ml FROM MediaLink ml
+        JOIN FETCH ml.media m
+        WHERE ml.entityType = :entityType
+          AND ml.entityId IN :entityIds
+          AND m.visibility = :visibility
+          AND m.purpose = :purpose
+          AND m.status = :status
+        ORDER BY ml.entityId ASC, ml.displayOrder ASC, ml.id ASC
+        """)
+    List<MediaLink> findEntityMediaLinksByEntityIds(
+        @Param("entityType") MediaEntityType entityType,
+        @Param("entityIds") Collection<Long> entityIds,
+        @Param("visibility") MediaVisibility visibility,
+        @Param("purpose") MediaPurpose purpose,
+        @Param("status") MediaStatus status
+    );
+
     boolean existsByMediaId(Long mediaId);
 }

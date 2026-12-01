@@ -1443,3 +1443,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Chưa kiểm thử E2E trực tiếp trên trình duyệt với Cloudflare R2 thật; các integration test Backend mock `StorageProvider`.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-04B**.
+
+### MEDIA-04B-FIX1 – Public Product Media Integration & Primary Image Consistency (02/12/2026)
+
+- **Mục tiêu**: Khắc phục hiển thị ảnh Media ở Public Product Detail, Public/Seller Product Listing, đảm bảo tính nhất quán ảnh chính khi có đồng thời ảnh legacy `product_images` và `media_links`, và đảm bảo `CheckoutService` lưu URL snapshot vào `order_items.product_image` cho sản phẩm dùng Media.
+- **Các lỗi đã sửa**:
+  1. **Public Product Detail**: `ProductService.getPublicProductDetail()` bổ sung tải `mediaImages` (`entityType = PRODUCT`, `visibility = PUBLIC`, `purpose = PRODUCT_IMAGE`, `status = ATTACHED`) vào `ProductDetailResponse`, giữ nguyên `images` legacy.
+  2. **Public & Seller Product Listing**: Thêm batch query `MediaLinkRepository.findEntityMediaLinksByEntityIds()` (`JOIN FETCH ml.media` theo `entityId ASC, displayOrder ASC, id ASC`) và helper `ProductService.resolvePrimaryImageUrls()` dùng chung cho `toSummaryPageFromIds()` và `toSummaryPage()`, lấy URL Media chính làm `primaryImageUrl` khi sản phẩm không có ảnh chính legacy (tránh N+1 query).
+  3. **Primary Image Consistency**: Đảm bảo sản phẩm có đồng thời `product_images` và `media_links` chỉ có tối đa 1 ảnh chính: nếu đã có ảnh chính legacy thì `mediaImages` trả `isPrimary = false`; khi Seller đặt ảnh Media làm ảnh chính (`setPrimaryProductMedia` hoặc `attachProductMedia` có `primaryMediaId`), gọi `clearPrimaryImageFlag()` trên `product_images` mà không xóa dữ liệu legacy.
+  4. **Order Item Snapshot**: `CheckoutService` batch-lookup `MediaLinkRepository.findEntityMediaLinksByEntityIds()` cho các sản phẩm chưa có ảnh chính legacy và lưu URL đầy đủ qua `StorageProvider.buildPublicUrl()` vào `order_items.product_image` tại thời điểm đặt hàng (không lưu `mediaId`, không sửa snapshot đơn hàng cũ).
+- **Kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest,CartAndCheckoutIntegrationTest,CheckoutVoucherIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 38, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái**: Chờ review **MEDIA-04B-FIX1** (chưa commit/push).

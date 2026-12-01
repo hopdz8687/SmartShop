@@ -142,7 +142,12 @@ public class ProductService {
             .map(ProductImageResponse::from)
             .toList();
 
-        return ProductDetailResponse.of(product, variants, images);
+        List<ProductMediaResponse> mediaImages = loadProductMediaResponses(
+            productId,
+            hasLegacyPrimary(images)
+        );
+
+        return ProductDetailResponse.of(product, variants, images, mediaImages);
     }
 
     // ─── Admin Queries & Actions ────────────────────────────────────────────────
@@ -547,10 +552,14 @@ public class ProductService {
         mediaLinkService.attachMedia(sellerUserId, MediaEntityType.PRODUCT, product.getId(), items);
 
         if (request.getPrimaryMediaId() != null) {
+            clearPrimaryImageFlag(product.getId());
             reorderPrimaryMedia(product.getId(), request.getPrimaryMediaId());
         }
 
-        return loadProductMediaResponses(product.getId());
+        boolean hasLegacyPrimary = !imageRepository
+            .findByProductIdInAndIsPrimaryTrue(List.of(product.getId()))
+            .isEmpty();
+        return loadProductMediaResponses(product.getId(), hasLegacyPrimary);
     }
 
     @Transactional
@@ -561,8 +570,9 @@ public class ProductService {
     ) {
         Store store = resolveSellerStore(sellerUserId);
         Product product = findLockedOwnedProduct(productId, store.getId());
+        clearPrimaryImageFlag(product.getId());
         reorderPrimaryMedia(product.getId(), mediaId);
-        return loadProductMediaResponses(product.getId());
+        return loadProductMediaResponses(product.getId(), false);
     }
 
     @Transactional
@@ -735,7 +745,10 @@ public class ProductService {
             .map(ProductImageResponse::from)
             .toList();
 
-        List<ProductMediaResponse> mediaImages = loadProductMediaResponses(product.getId());
+        List<ProductMediaResponse> mediaImages = loadProductMediaResponses(
+            product.getId(),
+            hasLegacyPrimary(images)
+        );
 
         return ProductDetailResponse.of(product, variants, images, mediaImages);
     }
@@ -808,7 +821,11 @@ public class ProductService {
         mediaLinkRepository.saveAll(links);
     }
 
-    private List<ProductMediaResponse> loadProductMediaResponses(Long productId) {
+    private boolean hasLegacyPrimary(List<ProductImageResponse> images) {
+        return images.stream().anyMatch(img -> Boolean.TRUE.equals(img.getIsPrimary()));
+    }
+
+    private List<ProductMediaResponse> loadProductMediaResponses(Long productId, boolean hasLegacyPrimary) {
         List<MediaLink> links = mediaLinkRepository.findEntityMediaLinks(
             MediaEntityType.PRODUCT,
             productId,
@@ -823,7 +840,7 @@ public class ProductService {
         for (int i = 0; i < links.size(); i++) {
             MediaLink link = links.get(i);
             String publicUrl = storageProvider.buildPublicUrl(link.getMedia().getStorageKey());
-            responses.add(ProductMediaResponse.from(link, publicUrl, i == 0));
+            responses.add(ProductMediaResponse.from(link, publicUrl, !hasLegacyPrimary && i == 0));
         }
         return responses;
     }
@@ -847,10 +864,7 @@ public class ProductService {
             maxPrices.merge(pid, v.getPrice(), BigDecimal::max);
         }
 
-        Map<Long, String> primaryImages = new HashMap<>();
-        for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(ids)) {
-            primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
-        }
+        Map<Long, String> primaryImages = resolvePrimaryImageUrls(ids);
 
         return idPage.map(id -> {
             Product p = productMap.get(id);
@@ -877,10 +891,7 @@ public class ProductService {
             maxPrices.merge(pid, v.getPrice(), BigDecimal::max);
         }
 
-        Map<Long, String> primaryImages = new HashMap<>();
-        for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
-            primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
-        }
+        Map<Long, String> primaryImages = resolvePrimaryImageUrls(productIds);
 
         return page.map(p -> ProductSummaryResponse.of(
             p,
@@ -888,6 +899,35 @@ public class ProductService {
             maxPrices.get(p.getId()),
             primaryImages.get(p.getId())
         ));
+    }
+
+    private Map<Long, String> resolvePrimaryImageUrls(List<Long> productIds) {
+        Map<Long, String> primaryImages = new HashMap<>();
+        if (productIds.isEmpty()) {
+            return primaryImages;
+        }
+        for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
+            primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
+        }
+        List<Long> missingIds = productIds.stream()
+            .filter(id -> !primaryImages.containsKey(id))
+            .toList();
+        if (!missingIds.isEmpty()) {
+            List<MediaLink> mediaLinks = mediaLinkRepository.findEntityMediaLinksByEntityIds(
+                MediaEntityType.PRODUCT,
+                missingIds,
+                MediaVisibility.PUBLIC,
+                MediaPurpose.PRODUCT_IMAGE,
+                MediaStatus.ATTACHED
+            );
+            for (MediaLink link : mediaLinks) {
+                primaryImages.computeIfAbsent(
+                    link.getEntityId(),
+                    ignored -> storageProvider.buildPublicUrl(link.getMedia().getStorageKey())
+                );
+            }
+        }
+        return primaryImages;
     }
 
     private String trimToNull(String value) {

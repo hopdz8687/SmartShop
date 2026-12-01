@@ -12,6 +12,13 @@ import com.smartshop.modules.catalog.entity.ProductVariant;
 import com.smartshop.modules.catalog.entity.VariantStatus;
 import com.smartshop.modules.catalog.repository.ProductImageRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.order.dto.AppliedVoucherResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewItemResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewRequest;
@@ -80,6 +87,8 @@ public class CheckoutService {
     private final VoucherRepository voucherRepository;
     private final VoucherUsageRepository voucherUsageRepository;
     private final VoucherService voucherService;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final StorageProvider storageProvider;
 
     public CheckoutService(
         CartItemRepository cartItemRepository,
@@ -94,7 +103,9 @@ public class CheckoutService {
         ShippingFeeService shippingFeeService,
         VoucherRepository voucherRepository,
         VoucherUsageRepository voucherUsageRepository,
-        VoucherService voucherService
+        VoucherService voucherService,
+        MediaLinkRepository mediaLinkRepository,
+        StorageProvider storageProvider
     ) {
         this.cartItemRepository = cartItemRepository;
         this.variantRepository = variantRepository;
@@ -109,6 +120,8 @@ public class CheckoutService {
         this.voucherRepository = voucherRepository;
         this.voucherUsageRepository = voucherUsageRepository;
         this.voucherService = voucherService;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.storageProvider = storageProvider;
     }
 
     private record CheckoutLineSnapshot(
@@ -397,6 +410,23 @@ public class CheckoutService {
         if (!productIds.isEmpty()) {
             for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
                 primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
+            }
+            List<Long> missingIds = productIds.stream()
+                .filter(id -> !primaryImages.containsKey(id))
+                .toList();
+            if (!missingIds.isEmpty()) {
+                for (MediaLink link : mediaLinkRepository.findEntityMediaLinksByEntityIds(
+                    MediaEntityType.PRODUCT,
+                    missingIds,
+                    MediaVisibility.PUBLIC,
+                    MediaPurpose.PRODUCT_IMAGE,
+                    MediaStatus.ATTACHED
+                )) {
+                    primaryImages.computeIfAbsent(
+                        link.getEntityId(),
+                        ignored -> storageProvider.buildPublicUrl(link.getMedia().getStorageKey())
+                    );
+                }
             }
         }
 
