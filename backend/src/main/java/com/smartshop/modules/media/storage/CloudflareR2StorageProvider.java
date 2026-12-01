@@ -12,6 +12,8 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
@@ -224,6 +226,41 @@ public class CloudflareR2StorageProvider implements StorageProvider {
                 HttpStatus.BAD_GATEWAY,
                 "MEDIA_STORAGE_HEAD_FAILED",
                 "Failed to inspect media object in storage",
+                ex
+            );
+        }
+    }
+
+    @Override
+    public StorageListPage listObjects(MediaVisibility visibility, String continuationToken, int maxKeys) {
+        String bucket = resolveBucket(visibility);
+        int boundedMaxKeys = Math.max(1, Math.min(1000, maxKeys));
+        try {
+            ListObjectsV2Request.Builder builder = ListObjectsV2Request.builder()
+                .bucket(bucket)
+                .maxKeys(boundedMaxKeys);
+            if (continuationToken != null && !continuationToken.isBlank()) {
+                builder.continuationToken(continuationToken);
+            }
+            ListObjectsV2Response response = s3Client.listObjectsV2(builder.build());
+            java.util.List<StorageObjectSummary> items = response.contents().stream()
+                .map(obj -> new StorageObjectSummary(
+                    obj.key(),
+                    obj.lastModified(),
+                    obj.size() != null ? obj.size() : 0L
+                ))
+                .toList();
+            return new StorageListPage(
+                items,
+                response.nextContinuationToken(),
+                Boolean.TRUE.equals(response.isTruncated())
+            );
+        } catch (SdkException ex) {
+            log.error("Failed to list objects in R2 bucket={}", bucket, ex);
+            throw new MediaStorageException(
+                HttpStatus.BAD_GATEWAY,
+                "MEDIA_STORAGE_LIST_FAILED",
+                "Failed to list media objects from storage",
                 ex
             );
         }

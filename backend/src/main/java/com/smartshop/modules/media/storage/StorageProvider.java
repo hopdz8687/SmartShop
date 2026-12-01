@@ -16,4 +16,6 @@ public interface StorageProvider {
     String buildPublicUrl(String storageKey);
 
     Optional<StorageObjectMetadata> headObject(MediaVisibility visibility, String storageKey);
+
+    StorageListPage listObjects(MediaVisibility visibility, String continuationToken, int maxKeys);
 }

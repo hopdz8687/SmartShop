@@ -2,6 +2,7 @@ package com.smartshop.modules.media.repository;
 
 import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -104,4 +105,39 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
         @Param("id") Long id,
         @Param("now") LocalDateTime now
     );
+
+    @Query("""
+        SELECT m.id FROM MediaFile m
+        WHERE m.status = :status
+          AND m.expiresAt IS NOT NULL
+          AND m.expiresAt <= :cutoff
+        ORDER BY m.expiresAt ASC, m.id ASC
+        """)
+    List<Long> findExpiredIdsByStatus(
+        @Param("status") MediaStatus status,
+        @Param("cutoff") LocalDateTime cutoff,
+        Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_files
+        SET status = 'PENDING_DELETE',
+            upload_token = NULL,
+            expires_at = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = :expectedStatus
+          AND expires_at IS NOT NULL
+          AND expires_at <= :cutoff
+        """, nativeQuery = true)
+    int markPendingDeleteIfExpired(
+        @Param("id") Long id,
+        @Param("expectedStatus") String expectedStatus,
+        @Param("cutoff") LocalDateTime cutoff,
+        @Param("now") LocalDateTime now
+    );
+
+    @Query("SELECT m.storageKey FROM MediaFile m WHERE m.storageKey IN :storageKeys")
+    List<String> findExistingStorageKeysIn(@Param("storageKeys") Collection<String> storageKeys);
 }

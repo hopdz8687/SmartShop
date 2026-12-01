@@ -14,7 +14,10 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
@@ -197,5 +200,27 @@ class CloudflareR2StorageProviderTest {
             .build()))
             .isInstanceOf(MediaStorageException.class)
             .hasFieldOrPropertyWithValue("errorCode", "MEDIA_STORAGE_UPLOAD_FAILED");
+    }
+
+    @Test
+    void listObjectsPaginatesAndTranslatesErrors() {
+        java.time.Instant modified = java.time.Instant.parse("2026-11-30T10:00:00Z");
+        when(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+            .thenReturn(ListObjectsV2Response.builder()
+                .contents(S3Object.builder().key("public/a.jpg").lastModified(modified).size(120L).build())
+                .nextContinuationToken("tok-2")
+                .isTruncated(true)
+                .build());
+
+        StorageListPage page = provider.listObjects(MediaVisibility.PUBLIC, "tok-1", 100);
+        assertThat(page.truncated()).isTrue();
+        assertThat(page.nextContinuationToken()).isEqualTo("tok-2");
+        assertThat(page.objects()).containsExactly(new StorageObjectSummary("public/a.jpg", modified, 120L));
+
+        when(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+            .thenThrow(SdkClientException.builder().message("list timeout").build());
+        assertThatThrownBy(() -> provider.listObjects(MediaVisibility.PRIVATE, null, 100))
+            .isInstanceOf(MediaStorageException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_STORAGE_LIST_FAILED");
     }
 }

@@ -58,4 +58,102 @@ public interface MediaDeleteOutboxRepository extends JpaRepository<MediaDeleteOu
         @Param("lastError") String lastError,
         @Param("now") LocalDateTime now
     );
+    @Query("""
+        SELECT o.id FROM MediaDeleteOutbox o
+        WHERE o.status = 'PROCESSING'
+          AND o.lockedUntil IS NOT NULL
+          AND o.lockedUntil < :now
+        ORDER BY o.lockedUntil ASC, o.id ASC
+        """)
+    List<Long> findExpiredProcessingIds(
+        @Param("now") LocalDateTime now,
+        Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'PROCESSING',
+            claim_token = :claimToken,
+            locked_until = :lockedUntil,
+            locked_by = :lockedBy,
+            updated_at = :now
+        WHERE id = :id
+          AND (
+            (status = 'PENDING' AND next_retry_at <= :now)
+            OR (status = 'PROCESSING' AND locked_until IS NOT NULL AND locked_until < :now)
+          )
+        """, nativeQuery = true)
+    int claimForProcessing(
+        @Param("id") Long id,
+        @Param("claimToken") String claimToken,
+        @Param("lockedUntil") LocalDateTime lockedUntil,
+        @Param("lockedBy") String lockedBy,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'DONE',
+            claim_token = NULL,
+            locked_until = NULL,
+            locked_by = NULL,
+            last_error = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PROCESSING'
+          AND claim_token = :claimToken
+        """, nativeQuery = true)
+    int markDoneIfClaimed(
+        @Param("id") Long id,
+        @Param("claimToken") String claimToken,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'PENDING',
+            retry_count = :retryCount,
+            next_retry_at = :nextRetryAt,
+            claim_token = NULL,
+            locked_until = NULL,
+            locked_by = NULL,
+            last_error = :lastError,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PROCESSING'
+          AND claim_token = :claimToken
+        """, nativeQuery = true)
+    int releaseForRetryIfClaimed(
+        @Param("id") Long id,
+        @Param("claimToken") String claimToken,
+        @Param("retryCount") int retryCount,
+        @Param("nextRetryAt") LocalDateTime nextRetryAt,
+        @Param("lastError") String lastError,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'FAILED',
+            retry_count = :retryCount,
+            claim_token = NULL,
+            locked_until = NULL,
+            locked_by = NULL,
+            last_error = :lastError,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PROCESSING'
+          AND claim_token = :claimToken
+        """, nativeQuery = true)
+    int markFailedIfClaimed(
+        @Param("id") Long id,
+        @Param("claimToken") String claimToken,
+        @Param("retryCount") int retryCount,
+        @Param("lastError") String lastError,
+        @Param("now") LocalDateTime now
+    );
 }

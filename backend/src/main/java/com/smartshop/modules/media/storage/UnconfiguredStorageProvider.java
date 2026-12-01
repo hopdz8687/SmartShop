@@ -40,4 +40,9 @@ public class UnconfiguredStorageProvider implements StorageProvider {
     public Optional<StorageObjectMetadata> headObject(MediaVisibility visibility, String storageKey) {
         throw notConfigured();
     }
+
+    @Override
+    public StorageListPage listObjects(MediaVisibility visibility, String continuationToken, int maxKeys) {
+        throw notConfigured();
+    }
 }

@@ -1296,3 +1296,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Đúng phạm vi `MEDIA-03D2-B`: chưa tích hợp đồng bộ vào `UserService`/`StoreService`/`ProductService`/`ReturnService`, chưa hỗ trợ `PRODUCT_REVIEW`/`STORE_REVIEW`, chưa triển khai outbox worker hay scheduled cleanup job.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D2-B** trước khi triển khai **MEDIA-03E** (Cleanup & Delete Outbox Workers / Private Signed URL endpoint).
+
+### MEDIA-03E1 – Scheduled Cleanup, R2 Delete Outbox Worker & Bucket Reconciliation (01/12/2026)
+
+- **Mục tiêu**: Triển khai background cleanup cho `UPLOADING` (TTL 15p + grace 2p) và `PENDING_ATTACH` (TTL 24h), worker xử lý `MediaDeleteOutbox` với `claim_token` fencing, lease 5 phút, tối đa 10 lần retry, và cơ chế đối soát bucket R2 cho object cũ hơn 24 giờ.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/storage/{StorageProvider,StorageListPage,StorageObjectSummary,CloudflareR2StorageProvider,UnconfiguredStorageProvider}.java`: Mở rộng `listObjects(visibility, continuationToken, maxKeys)` phân trang qua `ListObjectsV2Request` mà không lộ AWS SDK ra tầng nghiệp vụ.
+  - `backend/src/main/java/com/smartshop/modules/media/config/{MediaCleanupProperties,MediaSchedulingConfig}.java`, `application.properties`, `src/test/resources/application.properties`: Cấu hình `app.media.cleanup.*` (tắt auto-tick trong test profile).
+  - `backend/src/main/java/com/smartshop/modules/media/repository/{MediaFileRepository,MediaDeleteOutboxRepository}.java`: Bổ sung `findExpiredIdsByStatus`, `markPendingDeleteIfExpired`, `findExistingStorageKeysIn`, `findExpiredProcessingIds`, `claimForProcessing`, `markDoneIfClaimed`, `releaseForRetryIfClaimed`, `markFailedIfClaimed`.
+  - `backend/src/main/java/com/smartshop/modules/media/service/{MediaCleanupService,MediaDeleteOutboxService,MediaBucketReconciliationService}.java` & `job/{MediaCleanupJob,MediaDeleteOutboxJob,MediaReconciliationJob}.java`:
+    - `MediaCleanupService`: Chuyển `UPLOADING` quá `expires_at + 2m` và `PENDING_ATTACH` quá `expires_at` sang `PENDING_DELETE` + `MediaDeleteOutbox(PENDING)` trong cùng TX; không chạm `ATTACHED`/`RETAINED`/`DELETED`.
+    - `MediaDeleteOutboxService`: Claim nguyên tử với `claim_token` + lease 5p (`locked_until`, `locked_by`), gọi `StorageProvider.deleteObject` ngoài DB TX; finalize `DONE` + `DELETED` theo `claim_token` fencing; hồi phục idempotent khi `MediaFile` đã `DELETED`; retry với bounded exponential backoff tới tối đa 10 lần rồi chuyển `FAILED`; fail-closed khi lỗi DB.
+    - `MediaBucketReconciliationService`: Quét phân trang cả 2 bucket Public/Private, chỉ xóa object > 24h không có bản ghi trong `media_files`; abort fail-closed khi lỗi list R2 hoặc lỗi DB.
+  - `backend/src/test/java/com/smartshop/modules/media/{MediaCleanupAndOutboxIntegrationTest,service/MediaBucketReconciliationTest,storage/CloudflareR2StorageProviderTest}.java`: Bổ sung tests cho expired/grace/protected cleanup, outbox success/retry/max-retry, lease reclaim, stale `claim_token` fencing, idempotent `DELETED` recovery, DB failure fail-closed, concurrent worker claims, bucket reconciliation & pagination/partial listing failure.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 43, Failures: 0, Errors: 0, Skipped: 0**.
+- **Chưa xác minh / Lưu ý**:
+  - `StorageProvider` được mock trong test (chưa test kết nối Cloudflare R2 thật); chưa triển khai endpoint Private Signed URL trong task này.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E1** trước khi triển khai Private Signed URL endpoint / tích hợp module nghiệp vụ.
