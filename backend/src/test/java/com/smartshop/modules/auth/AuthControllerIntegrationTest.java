@@ -265,6 +265,40 @@ class AuthControllerIntegrationTest {
             .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
     }
 
+    @Test
+    void shouldAllowCorsLoginFromNgrokAndLocalhostAndRejectUnknownOrigin() throws Exception {
+        String email = "cors." + UUID.randomUUID() + "@smartshop.com";
+        createTestUser(email, "Password@123", UserStatus.ACTIVE, null, "CUSTOMER");
+        String loginPayload = """
+            {
+              "email": "%s",
+              "password": "Password@123"
+            }
+            """.formatted(email);
+
+        for (String allowedOrigin : List.of(
+            "https://slacking-hangout-reset.ngrok-free.dev",
+            "http://localhost:5173"
+        )) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                    .header("Origin", allowedOrigin)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(loginPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                    .string("Access-Control-Allow-Origin", allowedOrigin))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                    .string("Access-Control-Allow-Credentials", "true"));
+        }
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                .header("Origin", "https://evil.example.com")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginPayload))
+            .andExpect(status().isForbidden());
+    }
+
     private User createTestUser(
         String email,
         String rawPassword,

@@ -13,6 +13,7 @@ export default defineConfig({
   },
   server: {
     host: true,
+    allowedHosts: ['slacking-hangout-reset.ngrok-free.dev'],
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
