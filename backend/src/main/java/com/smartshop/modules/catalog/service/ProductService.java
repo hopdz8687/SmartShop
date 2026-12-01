@@ -264,9 +264,7 @@ public class ProductService {
             }
             List<MediaAttachItem> items = buildAttachItems(request.getMediaIds(), request.getPrimaryMediaId(), 0);
             mediaLinkService.attachMedia(sellerUserId, MediaEntityType.PRODUCT, savedProduct.getId(), items);
-            if (request.getPrimaryMediaId() != null) {
-                clearPrimaryImageFlag(savedProduct.getId());
-            }
+            clearPrimaryImageFlag(savedProduct.getId());
         }
 
         return buildDetailResponse(savedProduct);

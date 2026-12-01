@@ -1455,3 +1455,13 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest,CartAndCheckoutIntegrationTest,CheckoutVoucherIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 39, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái**: Chờ review **MEDIA-04B-FIX1** (chưa commit/push).
+
+### MEDIA-04B-FIX3 – Primary Image Consistency (02/12/2026)
+
+- **Nguyên nhân**: Trong `ProductService.createProduct()`, `clearPrimaryImageFlag(savedProduct.getId())` chỉ chạy khi `request.getPrimaryMediaId() != null`. Khi request có cả legacy image `isPrimary = true` và `mediaIds` không rỗng nhưng `primaryMediaId = null`, legacy image vẫn giữ `isPrimary = true` trong khi Media đầu tiên được gắn ở `displayOrder = 0`.
+- **Cách sửa**:
+  - `backend/src/main/java/com/smartshop/modules/catalog/service/ProductService.java`: Trong `createProduct()`, gọi `clearPrimaryImageFlag(savedProduct.getId())` ngay sau `mediaLinkService.attachMedia(...)` bất kể `primaryMediaId` có được truyền hay không (không xóa ảnh legacy; giữ nguyên hành vi khi `mediaIds` rỗng).
+  - `backend/src/test/java/com/smartshop/modules/catalog/SellerProductMediaIntegrationTest.java`: Bổ sung `createProductWithLegacyPrimaryAndMediaIdsWithoutPrimaryMediaId_usesFirstMediaAsPrimary`.
+- **Kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest,CartAndCheckoutIntegrationTest,CheckoutVoucherIntegrationTest"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 40, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái**: Chờ review **MEDIA-04B-FIX3** (chưa commit/push).
