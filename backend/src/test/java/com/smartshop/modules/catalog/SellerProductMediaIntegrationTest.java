@@ -681,6 +681,19 @@ class SellerProductMediaIntegrationTest {
             .path("data").path("items").get(0).path("id").asLong();
 
         String expectedSnapshotUrl = "https://cdn.smartshop.test/" + m2.getStorageKey();
+
+        mockMvc.perform(get("/api/v1/cart")
+                .header("Authorization", "Bearer " + customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.items[0].primaryImageUrl").value(expectedSnapshotUrl));
+
+        mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"cartItemIds\": [%d], \"shippingProvince\": \"Ho Chi Minh\"}".formatted(cartItemId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.stores[0].items[0].productImage").value(expectedSnapshotUrl));
+
         String checkoutBody = """
             {
               "cartItemIds": [%d],
@@ -706,6 +719,86 @@ class SellerProductMediaIntegrationTest {
         var items = orderItemRepository.findBySellerOrderIdOrderByIdAsc(sellerOrderId);
         assertThat(items).hasSize(1);
         assertThat(items.get(0).getProductImage()).isEqualTo(expectedSnapshotUrl);
+    }
+
+    @Test
+    void cartAndCheckoutWithLegacyImageProduct_keepsLegacyImageUrl() throws Exception {
+        User seller = createSeller("checkout-legacy");
+        User customer = createCustomer("buyer-legacy");
+        Category category = createCategory();
+        String sellerToken = tokenFor(seller);
+        String customerToken = jwtService.generateToken(customer.getId(), customer.getEmail(), List.of("CUSTOMER"));
+        String legacyUrl = "https://legacy.example.com/item-main.jpg";
+
+        String productBody = """
+            {
+              "categoryId": %d,
+              "name": "Checkout Legacy Product %s",
+              "status": "ACTIVE",
+              "variants": [
+                {
+                  "sku": "SKU-LGC-%s",
+                  "variantName": "Default",
+                  "price": 175000,
+                  "stockQuantity": 10,
+                  "isDefault": true,
+                  "status": "ACTIVE"
+                }
+              ],
+              "images": [
+                {
+                  "imageUrl": "%s",
+                  "isPrimary": true,
+                  "displayOrder": 0
+                }
+              ]
+            }
+            """.formatted(category.getId(), UUID.randomUUID(), UUID.randomUUID(), legacyUrl);
+
+        MvcResult productRes = mockMvc.perform(post("/api/v1/seller/products")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(productBody))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long variantId = objectMapper.readTree(productRes.getResponse().getContentAsString())
+            .path("data").path("variants").get(0).path("id").asLong();
+
+        MvcResult cartRes = mockMvc.perform(post("/api/v1/cart/items")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"variantId\": %d, \"quantity\": 1}".formatted(variantId)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.items[0].primaryImageUrl").value(legacyUrl))
+            .andReturn();
+        long cartItemId = objectMapper.readTree(cartRes.getResponse().getContentAsString())
+            .path("data").path("items").get(0).path("id").asLong();
+
+        mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"cartItemIds\": [%d], \"shippingProvince\": \"Ho Chi Minh\"}".formatted(cartItemId)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.stores[0].items[0].productImage").value(legacyUrl));
+
+        String checkoutBody = """
+            {
+              "cartItemIds": [%d],
+              "recipientName": "Nguyen Van C",
+              "recipientPhone": "0909123456",
+              "shippingProvince": "Ho Chi Minh",
+              "shippingDistrict": "Quan 1",
+              "shippingWard": "Ben Nghe",
+              "shippingAddress": "789 Hai Ba Trung"
+            }
+            """.formatted(cartItemId);
+
+        mockMvc.perform(post("/api/v1/orders")
+                .header("Authorization", "Bearer " + customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(checkoutBody))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.sellerOrders[0].items[0].productImage").value(legacyUrl));
     }
 
     @Test

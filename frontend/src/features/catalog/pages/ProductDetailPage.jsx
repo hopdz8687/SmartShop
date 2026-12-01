@@ -25,6 +25,7 @@ import { cartApi } from '@/features/cart/api/cartApi'
 import { CART_QUERY_KEY } from '@/features/cart/hooks/useCart'
 import { catalogApi } from '@/features/catalog/api/catalogApi'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
+import { getProductGalleryImages } from '@/features/catalog/utils/productMedia'
 import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
 import { useAuth } from '@/hooks/useAuth'
 
@@ -36,7 +37,7 @@ export function ProductDetailPage() {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const [selectedVariantId, setSelectedVariantId] = useState(null)
-  const [selectedImageUrl, setSelectedImageUrl] = useState(null)
+  const [selectedImageState, setSelectedImageState] = useState({ productId: id, url: null })
   const [quantity, setQuantity] = useState(1)
   const [cartFeedback, setCartFeedback] = useState(null)
   const openConversationMutation = useOpenConversationMutation()
@@ -60,12 +61,10 @@ export function ProductDetailPage() {
     variants[0] ||
     null
 
-  const images = product?.images || []
-  const activeImageUrl =
-    selectedImageUrl ||
-    images.find((img) => img.isPrimary)?.imageUrl ||
-    images[0]?.imageUrl ||
-    null
+  const { galleryImages, primaryImageUrl } = getProductGalleryImages(product)
+  const selectedImageUrl =
+    selectedImageState.productId === id ? selectedImageState.url : null
+  const activeImageUrl = selectedImageUrl || primaryImageUrl
 
   const maxStock = selectedVariant?.stockQuantity ?? 0
   const isOutOfStock = !selectedVariant || maxStock <= 0
@@ -201,16 +200,16 @@ export function ProductDetailPage() {
                 </div>
               </Card>
 
-              {images.length > 1 && (
+              {galleryImages.length > 1 && (
                 <div className="flex flex-wrap gap-2">
-                  {images.map((img) => {
-                    const active = activeImageUrl === img.imageUrl
+                  {galleryImages.map((img) => {
+                    const active = activeImageUrl === img.url
                     return (
                       <button
-                        key={img.id}
+                        key={img.key}
                         type="button"
-                        onClick={() => setSelectedImageUrl(img.imageUrl)}
-                        aria-label={img.altText || 'Xem ảnh sản phẩm'}
+                        onClick={() => setSelectedImageState({ productId: id, url: img.url })}
+                        aria-label={img.alt || 'Xem ảnh sản phẩm'}
                         className={`size-16 cursor-pointer overflow-hidden rounded-lg border-2 transition-all ${
                           active
                             ? 'border-primary ring-2 ring-primary/30'
@@ -218,8 +217,8 @@ export function ProductDetailPage() {
                         }`}
                       >
                         <img
-                          src={img.imageUrl}
-                          alt={img.altText || product.name}
+                          src={img.url}
+                          alt={img.alt || product.name}
                           className="h-full w-full object-cover"
                         />
                       </button>

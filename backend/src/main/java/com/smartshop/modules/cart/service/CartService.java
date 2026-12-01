@@ -18,6 +18,13 @@ import com.smartshop.modules.catalog.entity.ProductVariant;
 import com.smartshop.modules.catalog.entity.VariantStatus;
 import com.smartshop.modules.catalog.repository.ProductImageRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -38,19 +45,25 @@ public class CartService {
     private final ProductVariantRepository variantRepository;
     private final ProductImageRepository imageRepository;
     private final UserRepository userRepository;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final StorageProvider storageProvider;
 
     public CartService(
         CartRepository cartRepository,
         CartItemRepository cartItemRepository,
         ProductVariantRepository variantRepository,
         ProductImageRepository imageRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        MediaLinkRepository mediaLinkRepository,
+        StorageProvider storageProvider
     ) {
         this.cartRepository = cartRepository;
         this.cartItemRepository = cartItemRepository;
         this.variantRepository = variantRepository;
         this.imageRepository = imageRepository;
         this.userRepository = userRepository;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.storageProvider = storageProvider;
     }
 
     @Transactional
@@ -179,6 +192,23 @@ public class CartService {
         if (!productIds.isEmpty()) {
             for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
                 primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
+            }
+            List<Long> missingIds = productIds.stream()
+                .filter(id -> !primaryImages.containsKey(id))
+                .toList();
+            if (!missingIds.isEmpty()) {
+                for (MediaLink link : mediaLinkRepository.findEntityMediaLinksByEntityIds(
+                    MediaEntityType.PRODUCT,
+                    missingIds,
+                    MediaVisibility.PUBLIC,
+                    MediaPurpose.PRODUCT_IMAGE,
+                    MediaStatus.ATTACHED
+                )) {
+                    primaryImages.computeIfAbsent(
+                        link.getEntityId(),
+                        ignored -> storageProvider.buildPublicUrl(link.getMedia().getStorageKey())
+                    );
+                }
             }
         }
 

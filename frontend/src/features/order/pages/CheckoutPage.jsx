@@ -236,6 +236,17 @@ export function CheckoutPage() {
   })
 
   const preview = previewQuery.data || null
+  const previewImageByCartItemId = useMemo(() => {
+    const map = new Map()
+    for (const store of preview?.stores || []) {
+      for (const pItem of store.items || []) {
+        if (pItem.cartItemId != null && pItem.productImage) {
+          map.set(pItem.cartItemId, pItem.productImage)
+        }
+      }
+    }
+    return map
+  }, [preview])
   const isPreviewReady =
     Boolean(preview) &&
     !isAddressSyncing &&
@@ -1000,39 +1011,43 @@ export function CheckoutPage() {
                         </span>
                       </CardHeader>
                       <CardContent className="divide-y divide-border/50 py-1">
-                        {group.items.map((item) => (
-                          <div
-                            key={item.id}
-                            className="flex items-center justify-between gap-3 py-3 text-sm"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <div className="size-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
-                                {item.primaryImageUrl ? (
-                                  <img
-                                    src={item.primaryImageUrl}
-                                    alt={item.productName}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
-                                    <Package className="size-4" aria-hidden="true" />
-                                  </div>
-                                )}
+                        {group.items.map((item) => {
+                          const itemImageUrl =
+                            previewImageByCartItemId.get(item.id) || item.primaryImageUrl
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-3 py-3 text-sm"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <div className="size-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+                                  {itemImageUrl ? (
+                                    <img
+                                      src={itemImageUrl}
+                                      alt={item.productName}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+                                      <Package className="size-4" aria-hidden="true" />
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium text-foreground">
+                                    {item.productName}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {item.variantName || item.sku} × {item.quantity}
+                                  </p>
+                                </div>
                               </div>
-                              <div className="min-w-0">
-                                <p className="truncate font-medium text-foreground">
-                                  {item.productName}
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  {item.variantName || item.sku} × {item.quantity}
-                                </p>
-                              </div>
+                              <span className="shrink-0 font-semibold text-foreground tabular-nums">
+                                {formatCurrency(item.subtotal)}
+                              </span>
                             </div>
-                            <span className="shrink-0 font-semibold text-foreground tabular-nums">
-                              {formatCurrency(item.subtotal)}
-                            </span>
-                          </div>
-                        ))}
+                          )
+                        })}
 
                         {/* Shop Voucher Bar */}
                         <div className="flex flex-wrap items-center justify-between gap-2 py-3">

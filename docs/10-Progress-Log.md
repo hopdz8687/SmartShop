@@ -1465,3 +1465,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest,CartAndCheckoutIntegrationTest,CheckoutVoucherIntegrationTest"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 40, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái**: Chờ review **MEDIA-04B-FIX3** (chưa commit/push).
+
+### MEDIA-04B-FIX4 – Media Image Integration Across Shopping Flow (02/12/2026)
+
+- **Nguyên nhân theo từng màn hình**:
+  1. **Product Detail (`ProductDetailPage.jsx`)**: Chỉ đọc `product.images` (legacy), bỏ qua `product.mediaImages` mà Backend đã trả về.
+  2. **Cart (`CartService.java` & `CartPage.jsx`)**: `CartService.buildCartResponse()` chỉ truy vấn `product_images` nên `CartItemResponse.primaryImageUrl` trả về `null` với sản phẩm chỉ dùng Media mới.
+  3. **Checkout (`CheckoutPage.jsx`)**: `storeGroups` dựng từ `selectedItems` của Cart (`item.primaryImageUrl`), nên khi Cart trả `null`, Checkout UI hiển thị placeholder dù `CheckoutService.previewCheckout()` và `checkout()` đã hỗ trợ Media.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/cart/service/CartService.java`: Bổ sung batch lookup `MediaLinkRepository.findEntityMediaLinksByEntityIds()` + `StorageProvider.buildPublicUrl()` cho các sản phẩm chưa có ảnh chính legacy trong `buildCartResponse()`.
+  - `frontend/src/features/catalog/utils/productMedia.js` *(tạo mới)* & `pages/ProductDetailPage.jsx`: Gộp `images` legacy và `mediaImages` qua `getProductGalleryImages(product)` (ảnh chính đứng đầu, loại trùng URL), reset ảnh đang chọn khi đổi `id` sản phẩm.
+  - `frontend/src/features/order/pages/CheckoutPage.jsx`: Ưu tiên `previewImageByCartItemId.get(item.id) || item.primaryImageUrl` khi render sản phẩm trên trang Checkout.
+  - `backend/src/test/java/com/smartshop/modules/catalog/SellerProductMediaIntegrationTest.java`: Bổ sung kiểm tra `GET /api/v1/cart` + `POST /api/v1/orders/checkout-preview` cho sản phẩm Media và test `cartAndCheckoutWithLegacyImageProduct_keepsLegacyImageUrl`.
+- **Kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest,CartAndCheckoutIntegrationTest,CheckoutVoucherIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 41, Failures: 0, Errors: 0, Skipped: 0**.
+  - Node assertion test trên `productMedia.js`: **PASS** (`PRODUCT_MEDIA_HELPER_TESTS_PASS`).
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác.
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 2.00s).
+- **Trạng thái**: Chờ review **MEDIA-04B-FIX4** (chưa commit/push).
