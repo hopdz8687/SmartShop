@@ -322,18 +322,29 @@ public class MediaService {
         String outboxError,
         RuntimeException parentEx
     ) {
-        if (!claimPendingDeleteFailClosed(mediaId, uploadToken, parentEx)) {
+        CleanupIntent intent = claimCleanupIntentFailClosed(
+            mediaId,
+            uploadToken,
+            visibility,
+            storageKey,
+            outboxError,
+            parentEx
+        );
+        if (!intent.eligible() || intent.outboxId() == null) {
             return;
         }
 
         boolean deletedFromStorage = false;
+        String deleteFailureReason = null;
         try {
             storageProvider.deleteObject(visibility, storageKey);
             deletedFromStorage = true;
         } catch (RuntimeException deleteEx) {
+            deleteFailureReason = truncateError(deleteEx.getMessage(), outboxError);
             log.error(
-                "Best-effort R2 delete failed for mediaId={}, key={}",
+                "Best-effort R2 delete failed for mediaId={}, outboxId={}, key={}",
                 mediaId,
+                intent.outboxId(),
                 storageKey,
                 deleteEx
             );
@@ -343,35 +354,33 @@ public class MediaService {
         }
 
         if (deletedFromStorage) {
-            finalizeDeletedAfterStorageCleanup(mediaId, visibility, storageKey, parentEx);
+            finalizeDeletedAfterStorageCleanup(mediaId, intent.outboxId(), visibility, storageKey, parentEx);
         } else {
-            markPendingDeleteAndEnqueueOutbox(
-                mediaId,
-                uploadToken,
-                visibility,
-                storageKey,
-                outboxError,
-                parentEx
-            );
+            recordOutboxAttemptFailure(intent.outboxId(), deleteFailureReason, parentEx);
         }
     }
 
-    private boolean claimPendingDeleteFailClosed(
+    private CleanupIntent claimCleanupIntentFailClosed(
         Long mediaId,
         String uploadToken,
+        MediaVisibility visibility,
+        String storageKey,
+        String initialReason,
         RuntimeException parentEx
     ) {
         try {
-            Boolean eligible = transactionTemplate.execute(status -> {
+            CleanupIntent result = transactionTemplate.execute(status -> {
                 LocalDateTime now = LocalDateTime.now(clock);
                 int claimed = mediaFileRepository.markPendingDeleteIfUploading(mediaId, uploadToken, now);
                 if (claimed > 0) {
-                    return true;
+                    Long outboxId = persistOutboxIfAbsent(mediaId, visibility, storageKey, initialReason, now);
+                    return new CleanupIntent(outboxId != null, outboxId);
                 }
+
                 MediaFile current = mediaFileRepository.findById(mediaId).orElse(null);
                 if (current == null) {
                     log.warn("Fail-closed cleanup skipped: mediaId={} not found", mediaId);
-                    return false;
+                    return CleanupIntent.ineligible();
                 }
                 if (current.getStatus() == MediaStatus.ATTACHED || current.getStatus() == MediaStatus.RETAINED) {
                     log.info(
@@ -379,34 +388,70 @@ public class MediaService {
                         mediaId,
                         current.getStatus()
                     );
-                    return false;
+                    return CleanupIntent.ineligible();
                 }
-                if (current.getStatus() == MediaStatus.PENDING_DELETE && !outboxRepository.existsByMediaId(mediaId)) {
-                    return true;
+                if (current.getStatus() == MediaStatus.PENDING_DELETE) {
+                    if (!outboxRepository.existsByMediaId(mediaId)) {
+                        Long repairedOutboxId = persistOutboxIfAbsent(
+                            mediaId,
+                            visibility,
+                            storageKey,
+                            "Repaired missing outbox for PENDING_DELETE media",
+                            now
+                        );
+                        return new CleanupIntent(repairedOutboxId != null, repairedOutboxId);
+                    }
+                    log.info("Cleanup skipped for mediaId={}: outbox entry already exists", mediaId);
+                    return CleanupIntent.ineligible();
                 }
+
                 log.info(
                     "Fail-closed cleanup skipped for mediaId={} with status={}",
                     mediaId,
                     current.getStatus()
                 );
-                return false;
+                return CleanupIntent.ineligible();
             });
-            return Boolean.TRUE.equals(eligible);
+            return result != null ? result : CleanupIntent.ineligible();
         } catch (RuntimeException dbEx) {
             log.error(
-                "Fail-closed: could not verify/claim cleanup state for mediaId={}; skipping R2 delete for worker recovery",
+                "Fail-closed: could not claim cleanup or persist outbox for mediaId={}; skipping R2 delete for worker recovery",
                 mediaId,
                 dbEx
             );
             if (parentEx != null) {
                 parentEx.addSuppressed(dbEx);
             }
-            return false;
+            return CleanupIntent.ineligible();
         }
+    }
+
+    private Long persistOutboxIfAbsent(
+        Long mediaId,
+        MediaVisibility visibility,
+        String storageKey,
+        String lastError,
+        LocalDateTime now
+    ) {
+        if (outboxRepository.existsByMediaId(mediaId)) {
+            return outboxRepository.findByMediaId(mediaId).map(MediaDeleteOutbox::getId).orElse(null);
+        }
+        MediaFile ref = mediaFileRepository.getReferenceById(mediaId);
+        MediaDeleteOutbox saved = outboxRepository.save(MediaDeleteOutbox.builder()
+            .media(ref)
+            .visibility(visibility)
+            .storageKey(storageKey)
+            .status(MediaDeleteOutboxStatus.PENDING)
+            .retryCount(0)
+            .nextRetryAt(now)
+            .lastError(truncateError(lastError, null))
+            .build());
+        return saved.getId();
     }
 
     private void finalizeDeletedAfterStorageCleanup(
         Long mediaId,
+        Long outboxId,
         MediaVisibility visibility,
         String storageKey,
         RuntimeException parentEx
@@ -421,10 +466,12 @@ public class MediaService {
                         mediaId
                     );
                 }
+                outboxRepository.markDoneIfPending(outboxId, now);
             });
         } catch (RuntimeException cleanupEx) {
             log.error(
-                "Recovery required: R2 delete succeeded for mediaId={}, visibility={}, key={}, but DB update PENDING_DELETE -> DELETED failed. Cleanup worker must reconcile.",
+                "Recovery preserved via outboxId={}: R2 delete succeeded for mediaId={}, visibility={}, key={}, but DB finalization failed.",
+                outboxId,
                 mediaId,
                 visibility,
                 storageKey,
@@ -436,43 +483,44 @@ public class MediaService {
         }
     }
 
-    private void markPendingDeleteAndEnqueueOutbox(
-        Long mediaId,
-        String uploadToken,
-        MediaVisibility visibility,
-        String storageKey,
+    private void recordOutboxAttemptFailure(
+        Long outboxId,
         String lastError,
         RuntimeException parentEx
     ) {
         try {
             transactionTemplate.executeWithoutResult(status -> {
                 LocalDateTime now = LocalDateTime.now(clock);
-                mediaFileRepository.markPendingDeleteIfUploading(mediaId, uploadToken, now);
-                if (!outboxRepository.existsByMediaId(mediaId)) {
-                    MediaFile current = mediaFileRepository.findById(mediaId).orElse(null);
-                    if (current != null && current.getStatus() == MediaStatus.PENDING_DELETE) {
-                        outboxRepository.save(MediaDeleteOutbox.builder()
-                            .media(current)
-                            .visibility(visibility)
-                            .storageKey(storageKey)
-                            .status(MediaDeleteOutboxStatus.PENDING)
-                            .retryCount(0)
-                            .nextRetryAt(now)
-                            .lastError(lastError)
-                            .build());
-                    }
-                }
+                outboxRepository.recordFailureIfPending(
+                    outboxId,
+                    now.plusSeconds(30),
+                    truncateError(lastError, "R2 delete failed"),
+                    now
+                );
             });
-        } catch (RuntimeException cleanupEx) {
-            log.error(
-                "Failed to enqueue delete outbox for mediaId={}, key={}; MediaCleanupJob must recover",
-                mediaId,
-                storageKey,
-                cleanupEx
+        } catch (RuntimeException dbEx) {
+            log.warn(
+                "Failed to update retry metadata for outboxId={}; persisted PENDING outbox remains recoverable",
+                outboxId,
+                dbEx
             );
             if (parentEx != null) {
-                parentEx.addSuppressed(cleanupEx);
+                parentEx.addSuppressed(dbEx);
             }
+        }
+    }
+
+    private static String truncateError(String message, String fallback) {
+        String value = (message == null || message.isBlank()) ? fallback : message;
+        if (value == null) {
+            return null;
+        }
+        return value.length() > 500 ? value.substring(0, 500) : value;
+    }
+
+    private record CleanupIntent(boolean eligible, Long outboxId) {
+        static CleanupIntent ineligible() {
+            return new CleanupIntent(false, null);
         }
     }
 

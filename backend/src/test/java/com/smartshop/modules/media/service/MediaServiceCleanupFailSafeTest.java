@@ -1,6 +1,8 @@
 package com.smartshop.modules.media.service;
 
 import com.smartshop.modules.media.config.MediaUploadProperties;
+import com.smartshop.modules.media.entity.MediaDeleteOutbox;
+import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
 import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaPurpose;
 import com.smartshop.modules.media.entity.MediaStatus;
@@ -17,6 +19,7 @@ import com.smartshop.modules.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -30,17 +33,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -96,7 +96,32 @@ class MediaServiceCleanupFailSafeTest {
     }
 
     @Test
-    void skipsR2DeleteFailClosedWhenCleanupDbVerificationFails() {
+    void persistsOutboxBeforeCallingR2DeleteSoCrashBeforeR2IsRecoverable() {
+        when(storageProvider.putObject(any(StoragePutRequest.class)))
+            .thenThrow(new MediaStorageException(HttpStatus.BAD_GATEWAY, "MEDIA_STORAGE_UPLOAD_FAILED", "R2 timeout"));
+        when(mediaFileRepository.markPendingDeleteIfUploading(anyLong(), anyString(), any())).thenReturn(1);
+        when(mediaFileRepository.getReferenceById(42L)).thenReturn(MediaFile.builder().id(42L).build());
+        when(outboxRepository.existsByMediaId(42L)).thenReturn(false);
+        when(outboxRepository.save(any(MediaDeleteOutbox.class))).thenAnswer(inv -> {
+            MediaDeleteOutbox ob = inv.getArgument(0);
+            assertThat(ob.getStatus()).isEqualTo(MediaDeleteOutboxStatus.PENDING);
+            ob.setId(77L);
+            return ob;
+        });
+
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", jpegBytes);
+        assertThatThrownBy(() -> mediaService.uploadMedia(1L, file, MediaPurpose.PRODUCT_IMAGE))
+            .isInstanceOf(MediaStorageException.class);
+
+        InOrder order = inOrder(mediaFileRepository, outboxRepository, storageProvider);
+        order.verify(mediaFileRepository).markPendingDeleteIfUploading(anyLong(), anyString(), any());
+        order.verify(outboxRepository).save(any(MediaDeleteOutbox.class));
+        order.verify(storageProvider).deleteObject(any(), anyString());
+        order.verify(outboxRepository).markDoneIfPending(anyLong(), any());
+    }
+
+    @Test
+    void skipsR2DeleteFailClosedWhenClaimOrOutboxPersistenceFails() {
         when(storageProvider.putObject(any(StoragePutRequest.class))).thenAnswer(inv -> {
             StoragePutRequest req = inv.getArgument(0);
             req.getInputStream().readAllBytes();
@@ -104,8 +129,11 @@ class MediaServiceCleanupFailSafeTest {
         });
         when(mediaFileRepository.markPendingAttachIfUploading(anyLong(), anyString(), anyString(), anyLong(), anyString(), any(), any()))
             .thenThrow(new DataAccessResourceFailureException("DB down in Phase 2"));
-        when(mediaFileRepository.markPendingDeleteIfUploading(anyLong(), anyString(), any()))
-            .thenThrow(new DataAccessResourceFailureException("DB still down during cleanup claim"));
+        when(mediaFileRepository.markPendingDeleteIfUploading(anyLong(), anyString(), any())).thenReturn(1);
+        when(mediaFileRepository.getReferenceById(42L)).thenReturn(MediaFile.builder().id(42L).build());
+        when(outboxRepository.existsByMediaId(42L)).thenReturn(false);
+        when(outboxRepository.save(any(MediaDeleteOutbox.class)))
+            .thenThrow(new DataAccessResourceFailureException("Outbox insert failed"));
 
         MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", jpegBytes);
         assertThatThrownBy(() -> mediaService.uploadMedia(1L, file, MediaPurpose.PRODUCT_IMAGE))
@@ -145,7 +173,7 @@ class MediaServiceCleanupFailSafeTest {
     }
 
     @Test
-    void doesNotFakeDeletedStateWhenDbUpdateFailsAfterSuccessfulR2Delete() {
+    void leavesRecoverablePendingOutboxWhenDbFinalizationFailsAfterSuccessfulR2Delete() {
         when(storageProvider.putObject(any(StoragePutRequest.class))).thenAnswer(inv -> {
             StoragePutRequest req = inv.getArgument(0);
             req.getInputStream().readAllBytes();
@@ -154,6 +182,13 @@ class MediaServiceCleanupFailSafeTest {
         when(mediaFileRepository.markPendingAttachIfUploading(anyLong(), anyString(), anyString(), anyLong(), anyString(), any(), any()))
             .thenReturn(0);
         when(mediaFileRepository.markPendingDeleteIfUploading(anyLong(), anyString(), any())).thenReturn(1);
+        when(mediaFileRepository.getReferenceById(42L)).thenReturn(MediaFile.builder().id(42L).build());
+        when(outboxRepository.existsByMediaId(42L)).thenReturn(false);
+        when(outboxRepository.save(any(MediaDeleteOutbox.class))).thenAnswer(inv -> {
+            MediaDeleteOutbox ob = inv.getArgument(0);
+            ob.setId(88L);
+            return ob;
+        });
         when(mediaFileRepository.markDeletedIfPendingDelete(anyLong(), any()))
             .thenThrow(new DataAccessResourceFailureException("DB write failed after R2 delete"));
 
@@ -165,8 +200,9 @@ class MediaServiceCleanupFailSafeTest {
                 assertThat(ex.getSuppressed()[0]).isInstanceOf(DataAccessResourceFailureException.class);
             });
 
+        verify(outboxRepository).save(any(MediaDeleteOutbox.class));
         verify(storageProvider).deleteObject(any(), anyString());
-        verify(outboxRepository, never()).save(any());
+        verify(outboxRepository, never()).markDoneIfPending(anyLong(), any());
     }
 
     private static final class InlineTransactionTemplate extends TransactionTemplate {

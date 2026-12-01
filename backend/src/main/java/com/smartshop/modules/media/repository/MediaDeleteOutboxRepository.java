@@ -4,6 +4,7 @@ import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,5 +27,35 @@ public interface MediaDeleteOutboxRepository extends JpaRepository<MediaDeleteOu
         @Param("status") MediaDeleteOutboxStatus status,
         @Param("now") LocalDateTime now,
         Pageable pageable
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'DONE',
+            last_error = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PENDING'
+        """, nativeQuery = true)
+    int markDoneIfPending(
+        @Param("id") Long id,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET next_retry_at = :nextRetryAt,
+            last_error = :lastError,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PENDING'
+        """, nativeQuery = true)
+    int recordFailureIfPending(
+        @Param("id") Long id,
+        @Param("nextRetryAt") LocalDateTime nextRetryAt,
+        @Param("lastError") String lastError,
+        @Param("now") LocalDateTime now
     );
 }

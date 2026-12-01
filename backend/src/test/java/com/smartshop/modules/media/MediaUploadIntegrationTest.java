@@ -311,7 +311,8 @@ class MediaUploadIntegrationTest {
             .orElseThrow();
         assertThat(saved.getStatus()).isEqualTo(MediaStatus.DELETED);
         assertThat(saved.getDeletedAt()).isNotNull();
-        assertThat(outboxRepository.existsByMediaId(saved.getId())).isFalse();
+        MediaDeleteOutbox outbox = outboxRepository.findByMediaId(saved.getId()).orElseThrow();
+        assertThat(outbox.getStatus()).isEqualTo(MediaDeleteOutboxStatus.DONE);
     }
 
     @Test

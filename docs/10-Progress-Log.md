@@ -1257,3 +1257,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 24, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 4/4, `MediaServiceCleanupFailSafeTest`: 3/3, `MediaUploadIntegrationTest`: 8/8).
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D1-FIX2** trước khi triển khai **MEDIA-03D2 / MEDIA-03E**.
+
+### MEDIA-03D1-FIX3 – Persist Cleanup Intent Before R2 Delete (01/12/2026)
+
+- **Mục tiêu**: Đóng khoảng trống crash-recovery trong `MediaService`: gộp claim `UPLOADING -> PENDING_DELETE` và tạo `MediaDeleteOutbox(PENDING)` vào cùng một DB transaction trước khi gọi `storageProvider.deleteObject(...)`, tự động vá nếu gặp `PENDING_DELETE` thiếu outbox, và cập nhật outbox nhất quán theo kết quả R2.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaDeleteOutboxRepository.java`: Bổ sung `markDoneIfPending` và `recordFailureIfPending` (conditional update theo `id` và `status = 'PENDING'`).
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaService.java`:
+    - `claimCleanupIntentFailClosed()`: trong cùng 1 transaction, claim `UPLOADING` (khớp `upload_token`) -> `PENDING_DELETE` và lưu `MediaDeleteOutbox(PENDING)` trước khi gọi R2; sửa `PENDING_DELETE` thiếu outbox; fail-closed khi DB lỗi; bảo vệ `ATTACHED`/`RETAINED` và `DELETED`.
+    - `finalizeDeletedAfterStorageCleanup()`: khi R2 delete thành công, đánh dấu `MediaFile -> DELETED` và `MediaDeleteOutbox -> DONE`; nếu bước DB finalization lỗi thì outbox `PENDING` vẫn còn để worker đối soát idempotent.
+    - `recordOutboxAttemptFailure()`: khi R2 delete lỗi, cập nhật `next_retry_at` và `last_error` trên outbox `PENDING` đã persist.
+  - `backend/src/test/java/com/smartshop/modules/media/service/MediaServiceCleanupFailSafeTest.java` & `MediaUploadIntegrationTest.java`: Bổ sung test chứng minh thứ tự `markPendingDeleteIfUploading -> outboxRepository.save -> storageProvider.deleteObject -> markDoneIfPending`, không gọi R2 khi persist outbox lỗi, bảo vệ `ATTACHED`/`RETAINED`, giữ outbox `PENDING` khi DB finalization lỗi sau R2 delete thành công, và outbox `DONE` khi R2 cleanup thành công.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 25, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 4/4, `MediaServiceCleanupFailSafeTest`: 4/4, `MediaUploadIntegrationTest`: 8/8).
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D1-FIX3** trước khi triển khai **MEDIA-03D2 / MEDIA-03E**.
