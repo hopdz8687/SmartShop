@@ -1,6 +1,7 @@
 package com.smartshop.modules.media.service;
 
 import com.smartshop.modules.media.config.MediaCleanupProperties;
+import com.smartshop.modules.media.entity.MediaStatus;
 import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.storage.StorageListPage;
@@ -24,6 +25,11 @@ public class MediaBucketReconciliationService {
 
     private static final Logger log = LoggerFactory.getLogger(MediaBucketReconciliationService.class);
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final List<MediaStatus> PROTECTED_STATUSES = List.of(
+        MediaStatus.ATTACHED,
+        MediaStatus.RETAINED,
+        MediaStatus.PENDING_ATTACH
+    );
 
     private final StorageProvider storageProvider;
     private final MediaFileRepository mediaFileRepository;
@@ -94,9 +100,11 @@ public class MediaBucketReconciliationService {
                 .toList();
 
             if (!oldKeys.isEmpty()) {
-                Set<String> existingKeys;
+                Set<String> protectedKeys;
                 try {
-                    existingKeys = new HashSet<>(mediaFileRepository.findExistingStorageKeysIn(oldKeys));
+                    protectedKeys = new HashSet<>(
+                        mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(oldKeys, PROTECTED_STATUSES)
+                    );
                 } catch (RuntimeException dbEx) {
                     log.error(
                         "Fail-closed: reconciliation aborted for visibility={} due to DB lookup failure",
@@ -107,7 +115,7 @@ public class MediaBucketReconciliationService {
                 }
 
                 for (String key : oldKeys) {
-                    if (existingKeys.contains(key)) {
+                    if (protectedKeys.contains(key)) {
                         continue;
                     }
                     try {

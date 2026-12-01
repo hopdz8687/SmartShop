@@ -138,6 +138,13 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
         @Param("now") LocalDateTime now
     );
 
-    @Query("SELECT m.storageKey FROM MediaFile m WHERE m.storageKey IN :storageKeys")
-    List<String> findExistingStorageKeysIn(@Param("storageKeys") Collection<String> storageKeys);
+    @Query("""
+        SELECT m.storageKey FROM MediaFile m
+        WHERE m.storageKey IN :storageKeys
+          AND m.status IN :statuses
+        """)
+    List<String> findStorageKeysByStorageKeyInAndStatusIn(
+        @Param("storageKeys") Collection<String> storageKeys,
+        @Param("statuses") Collection<MediaStatus> statuses
+    );
 }

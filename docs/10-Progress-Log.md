@@ -1314,3 +1314,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - `StorageProvider` được mock trong test (chưa test kết nối Cloudflare R2 thật); chưa triển khai endpoint Private Signed URL trong task này.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E1** trước khi triển khai Private Signed URL endpoint / tích hợp module nghiệp vụ.
+
+### MEDIA-03E1-FIX1 – Filter Valid Media States in Bucket Reconciliation (01/12/2026)
+
+- **Mục tiêu**: Điều chỉnh Bucket Reconciliation để chỉ coi các `MediaFile` ở 3 trạng thái bảo vệ (`ATTACHED`, `RETAINED`, `PENDING_ATTACH`) là hợp lệ; các key chỉ tồn tại ở `DELETED`, `PENDING_DELETE`, `UPLOADING` (> 24h) không được bảo vệ khỏi dọn orphan.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaFileRepository.java`: Thay `findExistingStorageKeysIn` bằng `findStorageKeysByStorageKeyInAndStatusIn(storageKeys, statuses)`.
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaBucketReconciliationService.java`: Chỉ truyền `PROTECTED_STATUSES = [ATTACHED, RETAINED, PENDING_ATTACH]` khi đối soát object > 24h; giữ nguyên ngưỡng 24h, phân trang 2 bucket Public/Private và cơ chế fail-closed khi lỗi DB hoặc lỗi list R2.
+  - `backend/src/test/java/com/smartshop/modules/media/service/MediaBucketReconciliationTest.java` & `MediaBucketReconciliationIntegrationTest.java` *(tạo mới)*: Unit tests và integration test trên `smartshop_test` chứng minh `ATTACHED`/`RETAINED`/`PENDING_ATTACH` được giữ lại, `DELETED`/`PENDING_DELETE`/`UPLOADING` (> 24h) bị xóa, lỗi DB/lỗi list từng phần abort an toàn không xóa.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 45, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E1-FIX1** trước khi triển khai bước tiếp theo.

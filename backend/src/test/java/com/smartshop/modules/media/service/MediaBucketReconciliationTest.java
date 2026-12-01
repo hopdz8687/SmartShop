@@ -1,6 +1,7 @@
 package com.smartshop.modules.media.service;
 
 import com.smartshop.modules.media.config.MediaCleanupProperties;
+import com.smartshop.modules.media.entity.MediaStatus;
 import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.storage.MediaStorageException;
@@ -32,6 +33,12 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MediaBucketReconciliationTest {
+
+    private static final List<MediaStatus> EXPECTED_PROTECTED_STATUSES = List.of(
+        MediaStatus.ATTACHED,
+        MediaStatus.RETAINED,
+        MediaStatus.PENDING_ATTACH
+    );
 
     @Mock
     private StorageProvider storageProvider;
@@ -87,12 +94,18 @@ class MediaBucketReconciliationTest {
                 false
             ));
 
-        when(mediaFileRepository.findExistingStorageKeysIn(List.of("public/attached.jpg")))
-            .thenReturn(List.of("public/attached.jpg"));
-        when(mediaFileRepository.findExistingStorageKeysIn(List.of("public/retained.jpg", "public/confirmed-orphan.jpg")))
-            .thenReturn(List.of("public/retained.jpg"));
-        when(mediaFileRepository.findExistingStorageKeysIn(List.of("private/pending-attach.mp4")))
-            .thenReturn(List.of("private/pending-attach.mp4"));
+        when(mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(
+            List.of("public/attached.jpg"),
+            EXPECTED_PROTECTED_STATUSES
+        )).thenReturn(List.of("public/attached.jpg"));
+        when(mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(
+            List.of("public/retained.jpg", "public/confirmed-orphan.jpg"),
+            EXPECTED_PROTECTED_STATUSES
+        )).thenReturn(List.of("public/retained.jpg"));
+        when(mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(
+            List.of("private/pending-attach.mp4"),
+            EXPECTED_PROTECTED_STATUSES
+        )).thenReturn(List.of("private/pending-attach.mp4"));
 
         int deleted = reconciliationService.reconcileAllBuckets(fixedClock);
         assertThat(deleted).isEqualTo(1);
@@ -114,11 +127,36 @@ class MediaBucketReconciliationTest {
                 "page-2",
                 true
             ));
-        when(mediaFileRepository.findExistingStorageKeysIn(any()))
+        when(mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(any(), any()))
             .thenThrow(new DataAccessResourceFailureException("DB lookup failed"));
 
         when(storageProvider.listObjects(eq(MediaVisibility.PRIVATE), isNull(), anyInt()))
             .thenThrow(new MediaStorageException(HttpStatus.BAD_GATEWAY, "MEDIA_STORAGE_LIST_FAILED", "R2 list error"));
+
+        int deleted = reconciliationService.reconcileAllBuckets(fixedClock);
+        assertThat(deleted).isZero();
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
+    @Test
+    void stopsPaginationOnPartialR2ListingFailureAfterFirstPage() {
+        Instant oldTime = Instant.parse("2026-11-30T10:00:00Z");
+
+        when(storageProvider.listObjects(eq(MediaVisibility.PUBLIC), isNull(), eq(2)))
+            .thenReturn(new StorageListPage(
+                List.of(new StorageObjectSummary("public/attached-page1.jpg", oldTime, 100L)),
+                "page-2",
+                true
+            ));
+        when(mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(
+            List.of("public/attached-page1.jpg"),
+            EXPECTED_PROTECTED_STATUSES
+        )).thenReturn(List.of("public/attached-page1.jpg"));
+        when(storageProvider.listObjects(eq(MediaVisibility.PUBLIC), eq("page-2"), eq(2)))
+            .thenThrow(new MediaStorageException(HttpStatus.BAD_GATEWAY, "MEDIA_STORAGE_LIST_FAILED", "Partial R2 failure"));
+
+        when(storageProvider.listObjects(eq(MediaVisibility.PRIVATE), isNull(), eq(2)))
+            .thenReturn(new StorageListPage(List.of(), null, false));
 
         int deleted = reconciliationService.reconcileAllBuckets(fixedClock);
         assertThat(deleted).isZero();
