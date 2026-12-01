@@ -1144,3 +1144,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.85s).
 - **Chưa xác minh / Lưu ý**:
   - Chưa chạy kiểm thử trình duyệt trực tiếp (Chrome remote debugging chưa bật) và chưa test chuyển hướng thanh toán thật với VNPay Sandbox qua Internet. Không sửa Backend hay API contract.
+
+### MEDIA-02 – Database Migration V6 (Media Management) (01/12/2026)
+
+- **Mục tiêu**: Tạo Flyway migration `V6__add_media_management.sql` triển khai 3 bảng `media_files`, `media_links`, `media_delete_outbox` theo thiết kế SQL V6 đã được phê duyệt của `MEDIA-01`, kiểm tra tương thích với `V1`–`V5` trên `smartshop_test` mà không tác động `smartshop_dev`.
+- **Thay đổi**:
+  - `backend/src/main/resources/db/migration/V6__add_media_management.sql` *(tạo mới)*: Tạo 3 bảng `InnoDB` (`media_files`, `media_links`, `media_delete_outbox`) kèm đầy đủ PK, FK (`fk_media_files_owner -> users(id)`, `fk_media_links_media -> media_files(id)`, `fk_media_outbox_media -> media_files(id)`), unique/composite indexes (`uk_media_files_storage_key`, `idx_media_files_status_expires`, `idx_media_files_owner_status_created`, `uk_media_links_target`, `idx_media_links_entity_order`, `uk_media_outbox_media`, `idx_media_outbox_pending`, `idx_media_outbox_processing_lease`) và `CHECK` constraints (`chk_media_files_size`, `chk_media_links_order`, `chk_media_outbox_retry`). Không dùng `CREATE DATABASE` hay `USE`.
+  - `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md` *(cập nhật)*: Ghi nhận trạng thái `MEDIA-01` và kết quả hoàn thành phần DB Migration V6 của `MEDIA-02` vào bảng nhật ký & checklist tiến độ.
+  - `docs/10-Progress-Log.md` *(cập nhật)*: Ghi nhận nhật ký thực hiện `MEDIA-02 – Database Migration V6`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 1, Failures: 0, Errors: 0, Skipped: 0**; Flyway `DbValidate` xác nhận 6 migrations hợp lệ, `DbMigrate` nâng `smartshop_test` từ v5 lên v6 (`6 - add media management`).
+  - `C:\xampp\mysql\bin\mysql.exe -u root smartshop_test -e "SELECT installed_rank, version, description, success ...; SHOW CREATE TABLE ...;"`: **PASS** — `flyway_schema_history` ghi nhận các rank `1`–`6` đều `success = 1`; `SHOW CREATE TABLE` xác nhận đủ cột, FK, index, `CHECK` constraints và `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci` trên cả 3 bảng.
+- **Chưa xác minh / Lưu ý**:
+  - Chỉ chạy `BackendApplicationTests` để xác minh Flyway V6 và khởi động Spring context; chưa chạy toàn bộ backend test suite và chưa đụng `smartshop_dev`.
+  - Đúng phạm vi DB-only của lượt này: chưa triển khai phần Java Backend Media của `MEDIA-02` (JPA entities, repositories, `StorageProvider` / Cloudflare R2 client, `MediaService`, controllers, cleanup/outbox jobs) và chưa sửa `V1`–`V5` hay thêm dependency.
+- **Trạng thái task tiếp theo**: Tiếp tục phần **Java Backend Media** của `MEDIA-02` (Entities, Repositories, R2 `StorageProvider`, `MediaService`, Controllers, Tests), sau đó chuyển sang `MEDIA-03` (Xóa an toàn và cleanup).
