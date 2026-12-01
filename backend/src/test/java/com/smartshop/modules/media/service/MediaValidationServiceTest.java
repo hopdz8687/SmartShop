@@ -116,4 +116,28 @@ class MediaValidationServiceTest {
             .isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("errorCode", "MEDIA_FILE_TOO_LARGE");
     }
+
+    @Test
+    void rejectsVideoForImageOnlyPurposesAndAllowsVideoForReviewAndReturn() {
+        byte[] mp4Bytes = new byte[]{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2'};
+        MockMultipartFile mp4 = new MockMultipartFile("file", "clip.mp4", "video/mp4", mp4Bytes);
+
+        for (MediaPurpose imageOnly : new MediaPurpose[]{
+            MediaPurpose.USER_AVATAR,
+            MediaPurpose.STORE_LOGO,
+            MediaPurpose.STORE_COVER,
+            MediaPurpose.PRODUCT_IMAGE
+        }) {
+            assertThatThrownBy(() -> validationService.validateForUpload(mp4, imageOnly))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", "MEDIA_PURPOSE_TYPE_MISMATCH");
+        }
+
+        assertThat(validationService.validateForUpload(mp4, MediaPurpose.PRODUCT_REVIEW).mediaType())
+            .isEqualTo(MediaType.VIDEO);
+        assertThat(validationService.validateForUpload(mp4, MediaPurpose.STORE_REVIEW).mediaType())
+            .isEqualTo(MediaType.VIDEO);
+        assertThat(validationService.validateForUpload(mp4, MediaPurpose.RETURN_EVIDENCE).mediaType())
+            .isEqualTo(MediaType.VIDEO);
+    }
 }

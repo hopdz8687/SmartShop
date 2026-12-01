@@ -273,10 +273,10 @@ public class MediaService {
     private void markUploadAbortedWithoutOutbox(Long mediaId, String uploadToken) {
         try {
             transactionTemplate.executeWithoutResult(status ->
-                mediaFileRepository.markPendingDeleteIfUploading(mediaId, uploadToken, LocalDateTime.now(clock))
+                mediaFileRepository.markDeletedIfUploading(mediaId, uploadToken, LocalDateTime.now(clock))
             );
         } catch (RuntimeException ex) {
-            log.warn("Failed to mark aborted upload as PENDING_DELETE for mediaId={}", mediaId, ex);
+            log.warn("Failed to mark aborted upload as DELETED for mediaId={}", mediaId, ex);
         }
     }
 
@@ -285,33 +285,27 @@ public class MediaService {
         String uploadToken,
         MediaVisibility visibility,
         String storageKey,
-        boolean deleteObjectFirst
+        boolean unusedDeleteFlag
     ) {
-        if (deleteObjectFirst) {
-            try {
-                storageProvider.deleteObject(visibility, storageKey);
-            } catch (RuntimeException ex) {
-                log.warn("Best-effort R2 delete after size mismatch failed for mediaId={}", mediaId, ex);
-            }
-        }
+        boolean deletedFromStorage = false;
         try {
-            transactionTemplate.executeWithoutResult(status -> {
-                LocalDateTime now = LocalDateTime.now(clock);
-                int updated = mediaFileRepository.markPendingDeleteIfUploading(mediaId, uploadToken, now);
-                if (updated > 0 && !outboxRepository.existsByMediaId(mediaId)) {
-                    MediaFile ref = mediaFileRepository.getReferenceById(mediaId);
-                    outboxRepository.save(MediaDeleteOutbox.builder()
-                        .media(ref)
-                        .visibility(visibility)
-                        .storageKey(storageKey)
-                        .status(MediaDeleteOutboxStatus.PENDING)
-                        .retryCount(0)
-                        .nextRetryAt(now)
-                        .build());
-                }
-            });
+            storageProvider.deleteObject(visibility, storageKey);
+            deletedFromStorage = true;
         } catch (RuntimeException ex) {
-            log.error("Failed to transition failed upload mediaId={} to PENDING_DELETE", mediaId, ex);
+            log.warn("Best-effort R2 delete after failed transfer failed for mediaId={}", mediaId, ex);
+        }
+
+        if (deletedFromStorage) {
+            finalizeDeletedAfterStorageCleanup(mediaId, uploadToken, null);
+        } else {
+            markPendingDeleteAndEnqueueOutbox(
+                mediaId,
+                uploadToken,
+                visibility,
+                storageKey,
+                "Best-effort delete failed after R2 transfer failure",
+                null
+            );
         }
     }
 
@@ -322,6 +316,10 @@ public class MediaService {
         String storageKey,
         RuntimeException phase2Ex
     ) {
+        if (isProtectedBusinessState(mediaId)) {
+            return;
+        }
+
         boolean deletedFromStorage = false;
         try {
             storageProvider.deleteObject(visibility, storageKey);
@@ -336,16 +334,70 @@ public class MediaService {
             phase2Ex.addSuppressed(deleteEx);
         }
 
-        final boolean storageDeleted = deletedFromStorage;
+        if (deletedFromStorage) {
+            finalizeDeletedAfterStorageCleanup(mediaId, uploadToken, phase2Ex);
+        } else {
+            markPendingDeleteAndEnqueueOutbox(
+                mediaId,
+                uploadToken,
+                visibility,
+                storageKey,
+                "Best-effort delete failed after Phase 2 DB failure",
+                phase2Ex
+            );
+        }
+    }
+
+    private boolean isProtectedBusinessState(Long mediaId) {
+        try {
+            Boolean protectedState = transactionTemplate.execute(status ->
+                mediaFileRepository.findById(mediaId)
+                    .map(m -> m.getStatus() == MediaStatus.ATTACHED || m.getStatus() == MediaStatus.RETAINED)
+                    .orElse(false)
+            );
+            return Boolean.TRUE.equals(protectedState);
+        } catch (RuntimeException ex) {
+            log.warn("Could not verify media status before Phase 2 cleanup for mediaId={}", mediaId, ex);
+            return false;
+        }
+    }
+
+    private void finalizeDeletedAfterStorageCleanup(
+        Long mediaId,
+        String uploadToken,
+        RuntimeException parentEx
+    ) {
+        try {
+            transactionTemplate.executeWithoutResult(status -> {
+                LocalDateTime now = LocalDateTime.now(clock);
+                int updated = mediaFileRepository.markDeletedIfUploading(mediaId, uploadToken, now);
+                if (updated == 0 && !outboxRepository.existsByMediaId(mediaId)) {
+                    mediaFileRepository.markDeletedIfPendingDelete(mediaId, now);
+                }
+            });
+        } catch (RuntimeException cleanupEx) {
+            log.error("Failed to mark mediaId={} as DELETED after storage cleanup", mediaId, cleanupEx);
+            if (parentEx != null) {
+                parentEx.addSuppressed(cleanupEx);
+            }
+        }
+    }
+
+    private void markPendingDeleteAndEnqueueOutbox(
+        Long mediaId,
+        String uploadToken,
+        MediaVisibility visibility,
+        String storageKey,
+        String lastError,
+        RuntimeException parentEx
+    ) {
         try {
             transactionTemplate.executeWithoutResult(status -> {
                 LocalDateTime now = LocalDateTime.now(clock);
                 mediaFileRepository.markPendingDeleteIfUploading(mediaId, uploadToken, now);
-                if (!storageDeleted && !outboxRepository.existsByMediaId(mediaId)) {
+                if (!outboxRepository.existsByMediaId(mediaId)) {
                     MediaFile current = mediaFileRepository.findById(mediaId).orElse(null);
-                    if (current != null
-                        && current.getStatus() != MediaStatus.ATTACHED
-                        && current.getStatus() != MediaStatus.RETAINED) {
+                    if (current != null && current.getStatus() == MediaStatus.PENDING_DELETE) {
                         outboxRepository.save(MediaDeleteOutbox.builder()
                             .media(current)
                             .visibility(visibility)
@@ -353,14 +405,16 @@ public class MediaService {
                             .status(MediaDeleteOutboxStatus.PENDING)
                             .retryCount(0)
                             .nextRetryAt(now)
-                            .lastError("Best-effort delete failed after Phase 2 DB failure")
+                            .lastError(lastError)
                             .build());
                     }
                 }
             });
         } catch (RuntimeException cleanupEx) {
-            log.error("Failed to record cleanup state after Phase 2 failure for mediaId={}", mediaId, cleanupEx);
-            phase2Ex.addSuppressed(cleanupEx);
+            log.error("Failed to enqueue delete outbox for mediaId={}", mediaId, cleanupEx);
+            if (parentEx != null) {
+                parentEx.addSuppressed(cleanupEx);
+            }
         }
     }
 

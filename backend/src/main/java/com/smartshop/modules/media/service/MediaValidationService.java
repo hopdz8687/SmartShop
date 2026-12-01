@@ -45,6 +45,7 @@ public class MediaValidationService {
         }
 
         validateDeclaredContentType(file.getContentType(), detected.mimeType());
+        validatePurposeCompatibility(purpose, detected.mediaType());
         validateSizeLimit(detected.mediaType(), file.getSize());
 
         MediaVisibility visibility = resolveVisibility(purpose);
@@ -163,6 +164,21 @@ public class MediaValidationService {
                 HttpStatus.BAD_REQUEST,
                 "MEDIA_MIME_MISMATCH",
                 "File content does not match declared MIME type"
+            );
+        }
+    }
+
+    private void validatePurposeCompatibility(MediaPurpose purpose, MediaType mediaType) {
+        boolean allowed = switch (purpose) {
+            case USER_AVATAR, STORE_LOGO, STORE_COVER, PRODUCT_IMAGE -> mediaType == MediaType.IMAGE;
+            case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE ->
+                mediaType == MediaType.IMAGE || mediaType == MediaType.VIDEO;
+        };
+        if (!allowed) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_PURPOSE_TYPE_MISMATCH",
+                "Media type " + mediaType + " is not allowed for purpose " + purpose
             );
         }
     }

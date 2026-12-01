@@ -291,6 +291,8 @@ class MediaUploadIntegrationTest {
             .andExpect(status().isBadGateway())
             .andExpect(jsonPath("$.errorCode").value("MEDIA_STORAGE_UPLOAD_FAILED"));
 
+        verify(storageProvider).deleteObject(eq(MediaVisibility.PUBLIC), anyString());
+
         long uploadingCount = mediaFileRepository.countByOwnerIdAndStatusIn(
             testUser.getId(),
             java.util.List.of(MediaStatus.UPLOADING)
@@ -301,7 +303,81 @@ class MediaUploadIntegrationTest {
             testUser.getId(),
             java.util.List.of(MediaStatus.PENDING_DELETE)
         );
-        assertThat(pendingDeleteCount).isEqualTo(1L);
+        assertThat(pendingDeleteCount).isZero();
+
+        MediaFile saved = mediaFileRepository.findAll().stream()
+            .filter(m -> m.getOwner().getId().equals(testUser.getId()))
+            .findFirst()
+            .orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(MediaStatus.DELETED);
+        assertThat(saved.getDeletedAt()).isNotNull();
+        assertThat(outboxRepository.existsByMediaId(saved.getId())).isFalse();
+    }
+
+    @Test
+    void rejectsVideoForImageOnlyPurposesAndInvalidOrMissingPurposeParamsWith400() throws Exception {
+        byte[] mp4Bytes = new byte[]{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0x01};
+        MockMultipartFile video = new MockMultipartFile("file", "clip.mp4", "video/mp4", mp4Bytes);
+
+        for (MediaPurpose imageOnly : new MediaPurpose[]{
+            MediaPurpose.USER_AVATAR,
+            MediaPurpose.STORE_LOGO,
+            MediaPurpose.PRODUCT_IMAGE
+        }) {
+            mockMvc.perform(multipart("/api/v1/media/upload")
+                    .file(video)
+                    .param("purpose", imageOnly.name())
+                    .header("Authorization", bearerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MEDIA_PURPOSE_TYPE_MISMATCH"));
+        }
+
+        mockMvc.perform(multipart("/api/v1/media/upload")
+                .file(video)
+                .param("purpose", "UNKNOWN_PURPOSE")
+                .header("Authorization", bearerToken))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_REQUEST_PARAMETER"));
+
+        mockMvc.perform(multipart("/api/v1/media/upload")
+                .file(video)
+                .header("Authorization", bearerToken))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MISSING_REQUEST_PARAMETER"));
+
+        verify(storageProvider, never()).putObject(any());
+    }
+
+    @Test
+    void doesNotDeleteAttachedOrRetainedMediaWhenPhase2EncountersBusinessState() throws Exception {
+        byte[] jpegBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x07, 0x08};
+
+        for (MediaStatus protectedStatus : new MediaStatus[]{MediaStatus.ATTACHED, MediaStatus.RETAINED}) {
+            doAnswer(inv -> {
+                StoragePutRequest req = inv.getArgument(0);
+                req.getInputStream().readAllBytes();
+                MediaFile record = mediaFileRepository.findByStorageKey(req.getStorageKey()).orElseThrow();
+                record.setStatus(protectedStatus);
+                record.setUploadToken(null);
+                mediaFileRepository.saveAndFlush(record);
+                return new StoragePutResult("smartshop-public", req.getStorageKey(), "\"etag-prot\"");
+            }).when(storageProvider).putObject(any(StoragePutRequest.class));
+
+            mockMvc.perform(multipart("/api/v1/media/upload")
+                    .file(new MockMultipartFile("file", "prot.jpg", "image/jpeg", jpegBytes))
+                    .param("purpose", MediaPurpose.PRODUCT_IMAGE.name())
+                    .header("Authorization", bearerToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("MEDIA_UPLOAD_STATE_CONFLICT"));
+
+            verify(storageProvider, never()).deleteObject(any(), anyString());
+
+            MediaFile saved = mediaFileRepository.findAll().stream()
+                .filter(m -> m.getOwner().getId().equals(testUser.getId()) && m.getStatus() == protectedStatus)
+                .findFirst()
+                .orElseThrow();
+            assertThat(outboxRepository.existsByMediaId(saved.getId())).isFalse();
+        }
     }
 
     @Test

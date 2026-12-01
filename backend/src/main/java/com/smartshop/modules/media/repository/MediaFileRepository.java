@@ -70,4 +70,38 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
         @Param("uploadToken") String uploadToken,
         @Param("now") LocalDateTime now
     );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_files
+        SET status = 'DELETED',
+            deleted_at = :now,
+            upload_token = NULL,
+            expires_at = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'UPLOADING'
+          AND upload_token = :uploadToken
+        """, nativeQuery = true)
+    int markDeletedIfUploading(
+        @Param("id") Long id,
+        @Param("uploadToken") String uploadToken,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_files
+        SET status = 'DELETED',
+            deleted_at = :now,
+            upload_token = NULL,
+            expires_at = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'PENDING_DELETE'
+        """, nativeQuery = true)
+    int markDeletedIfPendingDelete(
+        @Param("id") Long id,
+        @Param("now") LocalDateTime now
+    );
 }

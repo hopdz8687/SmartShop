@@ -1233,3 +1233,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chưa chạy toàn bộ backend test suite ngoài nhóm Media + `BackendApplicationTests`, và `StorageProvider` được mock trong test (chưa test upload thật lên Cloudflare R2).
   - Đúng phạm vi `MEDIA-03D1`: chưa triển khai attach/detach, private signed URL endpoint, cleanup/outbox scheduled jobs hay frontend UI.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D1** trước khi triển khai **MEDIA-03D2 / MEDIA-03E** (attach/detach, access-url, cleanup & delete outbox jobs).
+
+### MEDIA-03D1-FIX – Upload Core Review Fixes (01/12/2026)
+
+- **Mục tiêu**: Khắc phục 3 điểm từ code review `MEDIA-03D1`: kiểm tra tương thích `MediaPurpose` và `MediaType`, hoàn tất vòng đời cleanup `DELETED` / `PENDING_DELETE` + outbox (bảo vệ `ATTACHED`/`RETAINED`), và xử lý HTTP 400 cho lỗi tham số request.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaValidationService.java`: Bổ sung `validatePurposeCompatibility` (`USER_AVATAR`, `STORE_LOGO`, `STORE_COVER`, `PRODUCT_IMAGE` chỉ `IMAGE`; `PRODUCT_REVIEW`, `STORE_REVIEW`, `RETURN_EVIDENCE` cho phép `IMAGE` hoặc `VIDEO`; lỗi trả `400 MEDIA_PURPOSE_TYPE_MISMATCH`). Giữ nguyên quy tắc visibility.
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaFileRepository.java` & `service/MediaService.java`: Bổ sung `markDeletedIfUploading`, `markDeletedIfPendingDelete`; hoàn tất cleanup:
+    - Aborted trước R2 -> `DELETED` trực tiếp (`markUploadAbortedWithoutOutbox`).
+    - R2 transfer hoặc Phase 2 lỗi: bỏ qua cleanup nếu `MediaFile` đã là `ATTACHED` hoặc `RETAINED`; ngược lại best-effort `deleteObject` -> thành công thì chuyển `DELETED`, thất bại thì chuyển `PENDING_DELETE` và tạo `MediaDeleteOutbox(PENDING)` idempotent.
+  - `backend/src/main/java/com/smartshop/common/exception/GlobalExceptionHandler.java`: Bổ sung `@ExceptionHandler` cho `MissingServletRequestParameterException`, `MissingServletRequestPartException`, `MethodArgumentTypeMismatchException` trả HTTP `400 BAD_REQUEST` theo `ApiResponse`.
+  - `backend/src/test/java/com/smartshop/modules/media/service/MediaValidationServiceTest.java` & `MediaUploadIntegrationTest.java`: Bổ sung tests từ chối video cho avatar/store logo/product image, cho phép video cho review/return evidence, kiểm tra R2 delete thành công -> `DELETED`, R2 delete thất bại -> `PENDING_DELETE` + outbox `PENDING`, không xóa `ATTACHED`/`RETAINED`, và HTTP 400 khi thiếu/sai `purpose`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaUploadIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 21, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 4/4, `MediaUploadIntegrationTest`: 8/8).
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D1-FIX** trước khi triển khai **MEDIA-03D2 / MEDIA-03E**.
