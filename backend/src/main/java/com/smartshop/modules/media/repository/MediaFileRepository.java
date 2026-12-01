@@ -3,9 +3,11 @@ package com.smartshop.modules.media.repository;
 import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -26,5 +28,46 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
     long sumSizeBytesByOwnerIdAndStatusIn(
         @Param("ownerId") Long ownerId,
         @Param("statuses") Collection<MediaStatus> statuses
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_files
+        SET status = 'PENDING_ATTACH',
+            checksum_sha256 = :checksumSha256,
+            size_bytes = :sizeBytes,
+            mime_type = :mimeType,
+            expires_at = :expiresAt,
+            upload_token = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'UPLOADING'
+          AND upload_token = :uploadToken
+        """, nativeQuery = true)
+    int markPendingAttachIfUploading(
+        @Param("id") Long id,
+        @Param("uploadToken") String uploadToken,
+        @Param("checksumSha256") String checksumSha256,
+        @Param("sizeBytes") long sizeBytes,
+        @Param("mimeType") String mimeType,
+        @Param("expiresAt") LocalDateTime expiresAt,
+        @Param("now") LocalDateTime now
+    );
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_files
+        SET status = 'PENDING_DELETE',
+            upload_token = NULL,
+            expires_at = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'UPLOADING'
+          AND upload_token = :uploadToken
+        """, nativeQuery = true)
+    int markPendingDeleteIfUploading(
+        @Param("id") Long id,
+        @Param("uploadToken") String uploadToken,
+        @Param("now") LocalDateTime now
     );
 }

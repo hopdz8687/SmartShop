@@ -60,7 +60,7 @@ class CloudflareR2StorageProviderTest {
         properties.setPrivateBucket("smartshop-private");
         properties.setPublicBaseUrl("https://cdn.smartshop.vn/");
         properties.setUploadTimeoutSeconds(300);
-        properties.setSignedUrlTtlSeconds(300);
+        properties.setSignedUrlTtlSeconds(600);
 
         provider = new CloudflareR2StorageProvider(s3Client, s3Presigner, properties);
     }
@@ -156,7 +156,7 @@ class CloudflareR2StorageProviderTest {
 
         provider.generatePresignedGetUrl(MediaVisibility.PRIVATE, "returns/1.jpg", null);
         verify(s3Presigner, org.mockito.Mockito.times(2)).presignGetObject(captor.capture());
-        assertThat(captor.getValue().signatureDuration()).isEqualTo(Duration.ofSeconds(300));
+        assertThat(captor.getValue().signatureDuration()).isEqualTo(Duration.ofSeconds(600));
     }
 
     @Test

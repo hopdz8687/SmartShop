@@ -1206,3 +1206,30 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Test adapter chạy bằng Mockito mock `S3Client`/`S3Presigner`, chưa test kết nối trực tiếp tới Cloudflare R2 thật.
   - Đúng phạm vi `MEDIA-03C`: chưa tạo `MediaService`, `MediaController`, upload 2 pha, attach/detach hay cleanup/outbox jobs.
 - **Trạng thái task tiếp theo**: Chờ review `MEDIA-03C` trước khi triển khai **MEDIA-03D** (`MediaValidationService`, `MediaService`, `MediaController`, `SecurityConfig` & integration tests).
+
+### MEDIA-03C-FIX – Align Private Signed URL TTL (01/12/2026)
+
+- **Mục tiêu**: Đồng bộ TTL mặc định cho Private signed URL về `600` giây (10 phút) theo quyết định đã duyệt trong `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`, vẫn giữ khả năng truyền TTL tường minh từ caller.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/config/MediaR2Properties.java`: Đổi mặc định `signedUrlTtlSeconds` từ `300` thành `600`.
+  - `backend/src/main/resources/application.properties`: Đổi `app.media.r2.signed-url-ttl-seconds=${R2_SIGNED_URL_TTL_SECONDS:600}`. (`.env.example` hiện chưa khai báo nhóm biến `R2_*` nên không cần sửa).
+  - `backend/src/test/java/com/smartshop/modules/media/storage/CloudflareR2StorageProviderTest.java`: Cập nhật test xác nhận khi truyền `ttl = null`, `S3Presigner` sử dụng `Duration.ofSeconds(600)`, đồng thời vẫn kiểm tra trường hợp truyền TTL tường minh (`120s`).
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 9, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1 PASS; `MediaPersistenceIntegrationTest`: 2/2 PASS; `CloudflareR2StorageProviderTest`: 6/6 PASS).
+- **Trạng thái task tiếp theo**: Sẵn sàng chờ review để chuyển sang **MEDIA-03D**.
+
+### MEDIA-03D1 – Media Upload Core (01/12/2026)
+
+- **Mục tiêu**: Triển khai luồng upload ảnh/video dùng chung (`POST /api/v1/media/upload`) với validation magic bytes/MIME/size, sinh SHA-256 khi stream, khóa `users` kiểm tra quota tạm (20 file / 150 MB), và transaction hai pha (Phase 1 `UPLOADING` -> Upload R2 ngoài DB TX -> Phase 2 `PENDING_ATTACH` + xử lý lỗi/outbox).
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/user/repository/UserRepository.java`: Bổ sung `lockByIdForUpdate` (`SELECT * FROM users WHERE id = :id FOR UPDATE`).
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaFileRepository.java`: Bổ sung `markPendingAttachIfUploading` và `markPendingDeleteIfUploading` (conditional updates theo `id`, `status = 'UPLOADING'`, `upload_token`).
+  - `backend/src/main/java/com/smartshop/common/exception/GlobalExceptionHandler.java`: Bổ sung handler `MaxUploadSizeExceededException` (`413 CONTENT_TOO_LARGE`, mã `MEDIA_FILE_TOO_LARGE`).
+  - `backend/src/main/java/com/smartshop/modules/media/service/{MediaValidationService,CountingDigestInputStream,MediaService}.java` & `dto/MediaUploadResponse.java` & `controller/MediaController.java`: Triển khai kiểm tra magic bytes (JPG/PNG/WebP/MP4/WebM), đối chiếu MIME khai báo, giới hạn 5MB/50MB, sanitize tên file, sinh `storageKey` bằng UUID, Backend quyết định `visibility` theo `purpose`, stream qua `CountingDigestInputStream` tính SHA-256, lease guard `now < expiresAt - 5m`, two-phase transaction via `TransactionTemplate`, best-effort delete + outbox fallback khi R2 hoặc Phase 2 lỗi.
+  - `backend/src/test/java/com/smartshop/modules/media/service/MediaValidationServiceTest.java` & `MediaUploadIntegrationTest.java`: Unit & integration tests (MockMvc + `@MockitoBean StorageProvider` trên `smartshop_test`) bao phủ toàn bộ 11 kịch bản bắt buộc.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaUploadIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 18, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1, `MediaPersistenceIntegrationTest`: 2/2, `CloudflareR2StorageProviderTest`: 6/6, `MediaValidationServiceTest`: 3/3, `MediaUploadIntegrationTest`: 6/6).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa chạy toàn bộ backend test suite ngoài nhóm Media + `BackendApplicationTests`, và `StorageProvider` được mock trong test (chưa test upload thật lên Cloudflare R2).
+  - Đúng phạm vi `MEDIA-03D1`: chưa triển khai attach/detach, private signed URL endpoint, cleanup/outbox scheduled jobs hay frontend UI.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03D1** trước khi triển khai **MEDIA-03D2 / MEDIA-03E** (attach/detach, access-url, cleanup & delete outbox jobs).

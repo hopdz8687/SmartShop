@@ -21,7 +21,7 @@ public class MediaR2Properties {
     private String endpoint = "";
     private String region = "auto";
     private int uploadTimeoutSeconds = 300;
-    private int signedUrlTtlSeconds = 300;
+    private int signedUrlTtlSeconds = 600;
 
     @Override
     public String toString() {
