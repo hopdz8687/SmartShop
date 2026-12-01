@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -7,9 +7,9 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  ImagePlus,
   Loader2,
   Plus,
+  RefreshCw,
   Save,
   Star,
   Trash2,
@@ -29,11 +29,11 @@ import { Label } from '@/components/ui/label'
 import { catalogApi } from '@/features/catalog/api/catalogApi'
 import {
   createProductSchema,
-  productImageSchema,
   updateProductSchema,
   variantItemSchema,
 } from '@/features/catalog/schemas/catalogSchemas'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
+import { MediaUploader } from '@/features/media/components/MediaUploader'
 
 export function SellerProductFormPage() {
   const { id } = useParams()
@@ -42,6 +42,13 @@ export function SellerProductFormPage() {
   const queryClient = useQueryClient()
   const [feedback, setFeedback] = useState(null)
   const [editingVariant, setEditingVariant] = useState(null)
+  const [createUploadedMedia, setCreateUploadedMedia] = useState([])
+  const [createPrimaryMediaId, setCreatePrimaryMediaId] = useState(null)
+  const [createUploadState, setCreateUploadState] = useState({ isUploading: false, hasErrors: false })
+  const [pendingEditMedia, setPendingEditMedia] = useState([])
+  const [editUploadState, setEditUploadState] = useState({ isUploading: false, hasErrors: false })
+  const [editUploaderKey, setEditUploaderKey] = useState(0)
+  const [editAttachError, setEditAttachError] = useState(null)
 
   const categoriesQuery = useQuery({
     queryKey: ['public', 'categories'],
@@ -72,7 +79,6 @@ export function SellerProductFormPage() {
       brand: '',
       description: '',
       status: 'ACTIVE',
-      primaryImageUrl: '',
       variants: [
         {
           sku: '',
@@ -128,16 +134,6 @@ export function SellerProductFormPage() {
     },
   })
 
-  const imageForm = useForm({
-    resolver: zodResolver(productImageSchema),
-    defaultValues: {
-      imageUrl: '',
-      altText: '',
-      displayOrder: 0,
-      isPrimary: false,
-    },
-  })
-
   const invalidateProduct = () => {
     queryClient.invalidateQueries({ queryKey: ['seller', 'products'] })
     queryClient.invalidateQueries({ queryKey: ['public', 'products'] })
@@ -162,9 +158,9 @@ export function SellerProductFormPage() {
           isDefault: Boolean(v.isDefault),
           status: v.status,
         })),
-        images: values.primaryImageUrl?.trim()
-          ? [{ imageUrl: values.primaryImageUrl.trim(), isPrimary: true, displayOrder: 0 }]
-          : [],
+        mediaIds: createUploadedMedia.map((m) => m.mediaId),
+        primaryMediaId:
+          createPrimaryMediaId || createUploadedMedia[0]?.mediaId || undefined,
       }
       return catalogApi.createSellerProduct(payload)
     },
@@ -245,24 +241,92 @@ export function SellerProductFormPage() {
     },
   })
 
-  const addImageMutation = useMutation({
-    mutationFn: (values) =>
-      catalogApi.addSellerImage(id, {
-        imageUrl: values.imageUrl.trim(),
-        altText: values.altText?.trim() || undefined,
-        displayOrder: Number(values.displayOrder || 0),
-        isPrimary: Boolean(values.isPrimary),
-      }),
-    onMutate: () => setFeedback(null),
+  const attachMediaMutation = useMutation({
+    mutationFn: (mediaIds) =>
+      catalogApi.attachSellerProductMedia(id, { mediaIds }),
+    onMutate: () => {
+      setFeedback(null)
+      setEditAttachError(null)
+    },
     onSuccess: () => {
-      setFeedback({ type: 'success', message: 'Đã thêm hình ảnh sản phẩm.' })
-      imageForm.reset({ imageUrl: '', altText: '', displayOrder: 0, isPrimary: false })
+      setPendingEditMedia([])
+      setEditUploaderKey((k) => k + 1)
+      setFeedback({ type: 'success', message: 'Đã tải lên và gắn ảnh vào sản phẩm.' })
       invalidateProduct()
     },
     onError: (err) => {
-      setFeedback({ type: 'error', message: err?.message || 'Không thể thêm hình ảnh.' })
+      const msg = err?.message || 'Không thể gắn ảnh vào sản phẩm.'
+      setEditAttachError(msg)
+      setFeedback({ type: 'error', message: msg })
     },
   })
+
+  const setPrimaryMediaMutation = useMutation({
+    mutationFn: (mediaId) => catalogApi.setPrimarySellerProductMedia(id, mediaId),
+    onMutate: () => setFeedback(null),
+    onSuccess: () => {
+      setFeedback({ type: 'success', message: 'Đã đặt ảnh chính cho sản phẩm.' })
+      invalidateProduct()
+    },
+    onError: (err) => {
+      setFeedback({ type: 'error', message: err?.message || 'Không thể đặt ảnh chính.' })
+    },
+  })
+
+  const detachMediaMutation = useMutation({
+    mutationFn: (mediaId) => catalogApi.detachSellerProductMedia(id, mediaId),
+    onMutate: () => setFeedback(null),
+    onSuccess: () => {
+      setFeedback({ type: 'success', message: 'Đã xóa ảnh khỏi sản phẩm.' })
+      invalidateProduct()
+    },
+    onError: (err) => {
+      setFeedback({ type: 'error', message: err?.message || 'Không thể xóa ảnh.' })
+    },
+  })
+
+  const handleCreateUploadSuccess = useCallback((result) => {
+    setCreateUploadedMedia((prev) => {
+      if (prev.some((m) => m.mediaId === result.mediaId)) return prev
+      return [...prev, result]
+    })
+    setCreatePrimaryMediaId((prev) => prev ?? result.mediaId)
+  }, [])
+
+  const handleCreateRemoveMedia = (mediaId) => {
+    setCreateUploadedMedia((prev) => {
+      const next = prev.filter((m) => m.mediaId !== mediaId)
+      setCreatePrimaryMediaId((current) =>
+        current === mediaId ? (next[0]?.mediaId ?? null) : current,
+      )
+      return next
+    })
+  }
+
+  const handleEditUploadSuccess = useCallback((result) => {
+    setPendingEditMedia((prev) => {
+      if (prev.some((m) => m.mediaId === result.mediaId)) return prev
+      return [...prev, result]
+    })
+  }, [])
+
+  useEffect(() => {
+    if (
+      isEdit &&
+      !editUploadState.isUploading &&
+      pendingEditMedia.length > 0 &&
+      !attachMediaMutation.isPending &&
+      !editAttachError
+    ) {
+      attachMediaMutation.mutate(pendingEditMedia.map((m) => m.mediaId))
+    }
+  }, [
+    isEdit,
+    editUploadState.isUploading,
+    pendingEditMedia,
+    attachMediaMutation,
+    editAttachError,
+  ])
 
   const deleteImageMutation = useMutation({
     mutationFn: (imageId) => catalogApi.deleteSellerImage(imageId),
@@ -408,15 +472,6 @@ export function SellerProductFormPage() {
                   </select>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="createPrimaryImageUrl">URL ảnh chính (không bắt buộc)</Label>
-                  <Input
-                    id="createPrimaryImageUrl"
-                    placeholder="https://example.com/product.jpg"
-                    {...createForm.register('primaryImageUrl')}
-                  />
-                </div>
-
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="createDescription">Mô tả</Label>
                   <textarea
@@ -425,6 +480,75 @@ export function SellerProductFormPage() {
                     className="w-full min-w-0 rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                     {...createForm.register('description')}
                   />
+                </div>
+
+                <div className="space-y-3 sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Hình ảnh sản phẩm ({createUploadedMedia.length}/10)</Label>
+                    <span className="text-xs text-muted-foreground">
+                      Ảnh đầu tiên hoặc ảnh được chọn sẽ làm ảnh chính
+                    </span>
+                  </div>
+
+                  <MediaUploader
+                    purpose="PRODUCT_IMAGE"
+                    multiple
+                    maxFiles={10}
+                    onUploadSuccess={handleCreateUploadSuccess}
+                    onStatusChange={setCreateUploadState}
+                    label="Tải ảnh sản phẩm lên"
+                    helperText="Hỗ trợ JPG, PNG, WebP (tối đa 5 MB/ảnh, tối đa 10 ảnh)."
+                  />
+
+                  {createUploadedMedia.length > 0 && (
+                    <div className="grid gap-3 pt-2 sm:grid-cols-3 md:grid-cols-5">
+                      {createUploadedMedia.map((media) => {
+                        const isPrimary =
+                          (createPrimaryMediaId ?? createUploadedMedia[0]?.mediaId) ===
+                          media.mediaId
+                        return (
+                          <div
+                            key={media.mediaId}
+                            className={`overflow-hidden rounded-lg border bg-card ${
+                              isPrimary ? 'border-primary ring-2 ring-primary/20' : 'border-border'
+                            }`}
+                          >
+                            <div className="aspect-square w-full bg-muted/20">
+                              <img
+                                src={media.publicUrl}
+                                alt={media.originalFilename}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between gap-1 p-2">
+                              {isPrimary ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                                  <Star className="size-3 fill-primary" aria-hidden="true" />
+                                  Ảnh chính
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setCreatePrimaryMediaId(media.mediaId)}
+                                  className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-primary"
+                                >
+                                  Đặt ảnh chính
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleCreateRemoveMedia(media.mediaId)}
+                                aria-label="Bỏ ảnh khỏi sản phẩm"
+                                className="cursor-pointer rounded p-1 text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="size-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -528,10 +652,24 @@ export function SellerProductFormPage() {
                   </div>
                 ))}
 
-                <div className="flex justify-end pt-2">
+                <div className="flex flex-col items-end gap-2 pt-2">
+                  {createUploadState.isUploading && (
+                    <p className="text-xs text-muted-foreground">
+                      Đang tải ảnh lên, vui lòng chờ hoàn tất trước khi tạo sản phẩm.
+                    </p>
+                  )}
+                  {createUploadState.hasErrors && (
+                    <p className="text-xs text-destructive">
+                      Có ảnh tải lên bị lỗi. Vui lòng thử lại hoặc xóa tệp lỗi trước khi tạo sản phẩm.
+                    </p>
+                  )}
                   <Button
                     type="submit"
-                    disabled={createMutation.isPending}
+                    disabled={
+                      createMutation.isPending ||
+                      createUploadState.isUploading ||
+                      createUploadState.hasErrors
+                    }
                     className="cursor-pointer"
                   >
                     {createMutation.isPending ? (
@@ -795,109 +933,181 @@ export function SellerProductFormPage() {
             </Card>
 
             {/* Images Manager */}
-            <Card className="border-border/80 shadow-sm">
-              <CardHeader className="border-b border-border/60">
-                <CardTitle className="text-lg">Hình ảnh sản phẩm</CardTitle>
-                <CardDescription>
-                  Quản lý URL hình ảnh và chọn ảnh đại diện chính của sản phẩm.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-5 pt-5">
-                {(product.images || []).length > 0 && (
-                  <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
-                    {product.images.map((img) => (
-                      <div
-                        key={img.id}
-                        className="relative overflow-hidden rounded-lg border border-border bg-muted/20"
-                      >
-                        <div className="aspect-square w-full">
-                          <img
-                            src={img.imageUrl}
-                            alt={img.altText || product.name}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-1 p-2">
-                          {img.isPrimary ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
-                              <Star className="size-3 fill-primary" aria-hidden="true" />
-                              Ảnh chính
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">
-                              Thứ tự: {img.displayOrder}
-                            </span>
-                          )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={deleteImageMutation.isPending}
-                            onClick={() => deleteImageMutation.mutate(img.id)}
-                            aria-label="Xóa ảnh"
-                            className="h-7 cursor-pointer px-2 text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="size-3.5" aria-hidden="true" />
-                          </Button>
+            {(() => {
+              const legacyImages = product.images || []
+              const mediaImages = product.mediaImages || []
+              const totalImageCount = legacyImages.length + mediaImages.length
+              const remainingImageSlots = Math.max(0, 10 - totalImageCount)
+
+              return (
+                <Card className="border-border/80 shadow-sm">
+                  <CardHeader className="border-b border-border/60">
+                    <CardTitle className="text-lg">
+                      Hình ảnh sản phẩm ({totalImageCount}/10)
+                    </CardTitle>
+                    <CardDescription>
+                      Tải ảnh trực tiếp từ máy tính, đặt ảnh đại diện chính hoặc xóa ảnh không còn dùng.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-6 pt-5">
+                    {mediaImages.length > 0 && (
+                      <div className="space-y-2.5">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Ảnh đã tải lên ({mediaImages.length})
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
+                          {mediaImages.map((img) => (
+                            <div
+                              key={img.mediaId}
+                              className={`overflow-hidden rounded-lg border bg-card ${
+                                img.isPrimary
+                                  ? 'border-primary ring-2 ring-primary/20'
+                                  : 'border-border'
+                              }`}
+                            >
+                              <div className="aspect-square w-full bg-muted/20">
+                                <img
+                                  src={img.url}
+                                  alt={img.originalFilename || product.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-1 p-2">
+                                {img.isPrimary ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                                    <Star className="size-3 fill-primary" aria-hidden="true" />
+                                    Ảnh chính
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={setPrimaryMediaMutation.isPending}
+                                    onClick={() => setPrimaryMediaMutation.mutate(img.mediaId)}
+                                    className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-primary disabled:opacity-50"
+                                  >
+                                    Đặt ảnh chính
+                                  </button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={detachMediaMutation.isPending}
+                                  onClick={() => detachMediaMutation.mutate(img.mediaId)}
+                                  aria-label="Xóa ảnh"
+                                  className="h-7 cursor-pointer px-2 text-red-600 hover:bg-red-50"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                <form
-                  onSubmit={imageForm.handleSubmit((vals) => addImageMutation.mutate(vals))}
-                  className="grid gap-3 rounded-lg border border-border bg-card p-4 sm:grid-cols-12"
-                  noValidate
-                >
-                  <div className="space-y-1 sm:col-span-6">
-                    <Label htmlFor="imgUrl">URL hình ảnh *</Label>
-                    <Input
-                      id="imgUrl"
-                      placeholder="https://example.com/photo.jpg"
-                      {...imageForm.register('imageUrl')}
-                    />
-                    {imageForm.formState.errors.imageUrl && (
-                      <p className="text-xs text-destructive">
-                        {imageForm.formState.errors.imageUrl.message}
-                      </p>
                     )}
-                  </div>
-                  <div className="space-y-1 sm:col-span-4">
-                    <Label htmlFor="imgAlt">Mô tả ảnh (Alt)</Label>
-                    <Input id="imgAlt" {...imageForm.register('altText')} />
-                  </div>
-                  <div className="space-y-1 sm:col-span-2">
-                    <Label htmlFor="imgOrder">Thứ tự</Label>
-                    <Input
-                      id="imgOrder"
-                      type="number"
-                      min={0}
-                      {...imageForm.register('displayOrder')}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between sm:col-span-12">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-                      <input type="checkbox" {...imageForm.register('isPrimary')} />
-                      Đặt làm ảnh chính
-                    </label>
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={addImageMutation.isPending}
-                      className="cursor-pointer"
-                    >
-                      {addImageMutation.isPending ? (
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <ImagePlus className="size-3.5" aria-hidden="true" />
-                      )}
-                      Thêm ảnh
-                    </Button>
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
+
+                    {legacyImages.length > 0 && (
+                      <div className="space-y-2.5">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          Ảnh URL cũ ({legacyImages.length})
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
+                          {legacyImages.map((img) => (
+                            <div
+                              key={img.id}
+                              className="relative overflow-hidden rounded-lg border border-border bg-muted/20"
+                            >
+                              <div className="aspect-square w-full">
+                                <img
+                                  src={img.imageUrl}
+                                  alt={img.altText || product.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-1 p-2">
+                                {img.isPrimary ? (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                                    <Star className="size-3 fill-primary" aria-hidden="true" />
+                                    Ảnh chính (URL)
+                                  </span>
+                                ) : (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    Thứ tự: {img.displayOrder}
+                                  </span>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={deleteImageMutation.isPending}
+                                  onClick={() => deleteImageMutation.mutate(img.id)}
+                                  aria-label="Xóa ảnh URL cũ"
+                                  className="h-7 cursor-pointer px-2 text-red-600 hover:bg-red-50"
+                                >
+                                  <Trash2 className="size-3.5" aria-hidden="true" />
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {editAttachError && pendingEditMedia.length > 0 && (
+                      <Alert variant="destructive">
+                        <AlertCircle className="size-4" />
+                        <AlertTitle>Không thể gắn ảnh đã tải lên</AlertTitle>
+                        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                          <span>{editAttachError}</span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={attachMediaMutation.isPending}
+                            onClick={() =>
+                              attachMediaMutation.mutate(pendingEditMedia.map((m) => m.mediaId))
+                            }
+                            className="cursor-pointer"
+                          >
+                            <RefreshCw className="size-3.5" aria-hidden="true" />
+                            Thử gắn lại
+                          </Button>
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
+                    {remainingImageSlots > 0 ? (
+                      <div className="space-y-2">
+                        <MediaUploader
+                          key={editUploaderKey}
+                          purpose="PRODUCT_IMAGE"
+                          multiple
+                          maxFiles={remainingImageSlots}
+                          disabled={attachMediaMutation.isPending}
+                          onUploadSuccess={handleEditUploadSuccess}
+                          onStatusChange={setEditUploadState}
+                          label="Thêm ảnh sản phẩm"
+                          helperText={`Có thể tải thêm tối đa ${remainingImageSlots} ảnh (JPG, PNG, WebP, tối đa 5 MB/ảnh).`}
+                        />
+                        {attachMediaMutation.isPending && (
+                          <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            Đang lưu ảnh vào sản phẩm...
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <Alert>
+                        <AlertCircle className="size-4" />
+                        <AlertDescription>
+                          Sản phẩm đã đạt tối đa 10 hình ảnh. Hãy xóa bớt ảnh cũ nếu muốn tải ảnh mới.
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })()}
           </div>
         ) : null}
       </div>

@@ -1421,3 +1421,25 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Frontend chưa cài Vitest/Testing Library nên chưa chạy unit test DOM/React hook tự động cho `MediaUploader`/`useMediaUpload` và chưa test upload thật trên trình duyệt với Backend + R2.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-04A** trước khi tích hợp vào Product Form (**MEDIA-04B**) hoặc các module khác.
+
+### MEDIA-04B – Integrate MediaUploader into Seller Product Management (02/12/2026)
+
+- **Mục tiêu**: Tích hợp `MediaUploader` (`MEDIA-04A`) vào trang tạo/sửa sản phẩm của Seller (`/seller/products/new`, `/seller/products/:id`) và kết nối Backend qua `MediaLinkService` cho `PRODUCT_IMAGE`, giữ nguyên tương thích `product_images` legacy và không sửa `V1`–`V6` hay `order_items.product_image`.
+- **Thay đổi Backend**:
+  - `backend/src/main/java/com/smartshop/modules/catalog/dto/{CreateProductRequest,ProductDetailResponse,ProductMediaAttachRequest,ProductMediaResponse}.java`: Bổ sung `mediaIds` (tối đa 10) và `primaryMediaId` tùy chọn vào `CreateProductRequest`; thêm `ProductMediaAttachRequest`, `ProductMediaResponse` và trường `mediaImages` vào `ProductDetailResponse` (giữ nguyên `images` legacy).
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaLinkRepository.java` & `ProductImageRepository.java`: Bổ sung `findEntityMediaLinks` (`JOIN FETCH ml.media` tránh N+1) và `countByProductId`.
+  - `backend/src/main/java/com/smartshop/modules/catalog/service/ProductService.java` & `controller/SellerProductController.java`:
+    - `createProduct`: attach `mediaIds` (đưa `primaryMediaId` lên `displayOrder = 0`) cùng transaction qua `MediaLinkService.attachMedia()`; rollback toàn bộ Product/Variant nếu attach lỗi.
+    - Bổ sung `POST /api/v1/seller/products/{productId}/media`, `PUT /api/v1/seller/products/{productId}/media/{mediaId}/primary`, `DELETE /api/v1/seller/products/{productId}/media/{mediaId}` kiểm tra quyền sở hữu Product, giới hạn tổng <= 10 ảnh (tính cả `product_images` legacy + `media_links`), cập nhật ảnh chính theo `displayOrder`, và detach qua `MediaLinkService.detachMedia()` (`RETAINED` nếu `snapshot_protected = true`, `PENDING_DELETE` + `MediaDeleteOutbox` nếu `false`).
+  - `backend/src/test/java/com/smartshop/modules/catalog/SellerProductMediaIntegrationTest.java` *(tạo mới)*: 7 integration tests trên `smartshop_test` (dùng `@MockitoBean StorageProvider`).
+- **Thay đổi Frontend**:
+  - `frontend/src/features/media/components/MediaUploader.jsx`: Bổ sung prop tùy chọn `onStatusChange({ isUploading, hasErrors, items })`.
+  - `frontend/src/features/catalog/api/catalogApi.js`: Bổ sung `attachSellerProductMedia`, `setPrimarySellerProductMedia`, `detachSellerProductMedia`.
+  - `frontend/src/features/catalog/pages/SellerProductFormPage.jsx`: Thay input URL ảnh ở Create/Edit bằng `<MediaUploader purpose="PRODUCT_IMAGE" multiple />`, hỗ trợ preview, chọn ảnh chính, giữ ảnh đã upload khi tạo sản phẩm thất bại để retry, chặn submit khi đang upload/có lỗi, tách riêng hiển thị `mediaImages` và `images` legacy (giới hạn tổng 10 ảnh).
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=SellerProductMediaIntegrationTest,CatalogIntegrationTest,MediaLinkServiceIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 21, Failures: 0, Errors: 0, Skipped: 0**.
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn.
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.85s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa kiểm thử E2E trực tiếp trên trình duyệt với Cloudflare R2 thật; các integration test Backend mock `StorageProvider`.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-04B**.

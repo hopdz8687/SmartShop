@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -26,6 +26,7 @@ export function MediaUploader({
   maxFiles = 1,
   onUploadSuccess,
   onUploadError,
+  onStatusChange,
   disabled = false,
   label = 'Tải tệp phương tiện lên',
   helperText,
@@ -56,8 +57,13 @@ export function MediaUploader({
   const activeCount = items.filter(
     (item) => item.status === 'success' || item.status === 'uploading',
   ).length
+  const hasErrors = items.some((item) => item.status === 'error')
   const isAtLimit = activeCount >= effectiveMaxFiles
   const isInteractiveDisabled = disabled || isUploading || isAtLimit
+
+  useEffect(() => {
+    onStatusChange?.({ isUploading, hasErrors, items })
+  }, [isUploading, hasErrors, items, onStatusChange])
 
   const handleOpenPicker = () => {
     if (isInteractiveDisabled) return

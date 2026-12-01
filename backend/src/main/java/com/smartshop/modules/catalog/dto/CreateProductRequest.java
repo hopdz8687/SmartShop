@@ -41,4 +41,9 @@ public class CreateProductRequest {
 
     @Valid
     private List<ProductImageRequest> images;
+
+    @jakarta.validation.constraints.Size(max = 10, message = "Maximum 10 mediaIds allowed per product")
+    private List<Long> mediaIds;
+
+    private Long primaryMediaId;
 }

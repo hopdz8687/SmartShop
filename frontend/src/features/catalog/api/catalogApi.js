@@ -114,4 +114,20 @@ export const catalogApi = {
     const res = await apiClient.delete(`/seller/images/${imageId}`)
     return res.data
   },
+
+  // Seller Product Media (MEDIA-04B)
+  async attachSellerProductMedia(productId, payload) {
+    const res = await apiClient.post(`/seller/products/${productId}/media`, payload)
+    return res.data
+  },
+
+  async setPrimarySellerProductMedia(productId, mediaId) {
+    const res = await apiClient.put(`/seller/products/${productId}/media/${mediaId}/primary`)
+    return res.data
+  },
+
+  async detachSellerProductMedia(productId, mediaId) {
+    const res = await apiClient.delete(`/seller/products/${productId}/media/${mediaId}`)
+    return res.data
+  },
 }

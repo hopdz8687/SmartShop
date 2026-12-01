@@ -8,6 +8,8 @@ import com.smartshop.modules.catalog.dto.CreateProductRequest;
 import com.smartshop.modules.catalog.dto.ProductDetailResponse;
 import com.smartshop.modules.catalog.dto.ProductImageRequest;
 import com.smartshop.modules.catalog.dto.ProductImageResponse;
+import com.smartshop.modules.catalog.dto.ProductMediaAttachRequest;
+import com.smartshop.modules.catalog.dto.ProductMediaResponse;
 import com.smartshop.modules.catalog.dto.ProductSummaryResponse;
 import com.smartshop.modules.catalog.dto.ProductVariantRequest;
 import com.smartshop.modules.catalog.dto.ProductVariantResponse;
@@ -23,6 +25,15 @@ import com.smartshop.modules.catalog.repository.CategoryRepository;
 import com.smartshop.modules.catalog.repository.ProductImageRepository;
 import com.smartshop.modules.catalog.repository.ProductRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -35,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,25 +58,35 @@ import java.util.UUID;
 public class ProductService {
 
     private static final int MAX_SLUG_LENGTH = 250;
+    private static final int MAX_PRODUCT_IMAGES = 10;
 
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
     private final ProductImageRepository imageRepository;
     private final CategoryRepository categoryRepository;
     private final StoreRepository storeRepository;
+    private final MediaLinkService mediaLinkService;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final StorageProvider storageProvider;
 
     public ProductService(
         ProductRepository productRepository,
         ProductVariantRepository variantRepository,
         ProductImageRepository imageRepository,
         CategoryRepository categoryRepository,
-        StoreRepository storeRepository
+        StoreRepository storeRepository,
+        MediaLinkService mediaLinkService,
+        MediaLinkRepository mediaLinkRepository,
+        StorageProvider storageProvider
     ) {
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
         this.imageRepository = imageRepository;
         this.categoryRepository = categoryRepository;
         this.storeRepository = storeRepository;
+        this.mediaLinkService = mediaLinkService;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.storageProvider = storageProvider;
     }
 
     // ─── Public Queries ─────────────────────────────────────────────────────────
@@ -224,6 +246,19 @@ public class ProductService {
 
         if (request.getImages() != null && !request.getImages().isEmpty()) {
             saveInitialImages(savedProduct, request.getImages());
+        }
+
+        if (request.getMediaIds() != null && !request.getMediaIds().isEmpty()) {
+            int legacyCount = request.getImages() != null ? request.getImages().size() : 0;
+            if (legacyCount + request.getMediaIds().size() > MAX_PRODUCT_IMAGES) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MAX_PRODUCT_IMAGES_EXCEEDED",
+                    "A product can have at most " + MAX_PRODUCT_IMAGES + " images"
+                );
+            }
+            List<MediaAttachItem> items = buildAttachItems(request.getMediaIds(), request.getPrimaryMediaId(), 0);
+            mediaLinkService.attachMedia(sellerUserId, MediaEntityType.PRODUCT, savedProduct.getId(), items);
         }
 
         return buildDetailResponse(savedProduct);
@@ -481,6 +516,77 @@ public class ProductService {
         imageRepository.delete(image);
     }
 
+    // ─── Seller Media Integration (MEDIA-04B) ──────────────────────────────────
+
+    @Transactional
+    public List<ProductMediaResponse> attachProductMedia(
+        Long sellerUserId,
+        Long productId,
+        ProductMediaAttachRequest request
+    ) {
+        Store store = resolveSellerStore(sellerUserId);
+        Product product = findLockedOwnedProduct(productId, store.getId());
+
+        long legacyCount = imageRepository.countByProductId(product.getId());
+        List<MediaLink> existingLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.PRODUCT,
+            product.getId()
+        );
+        if (legacyCount + existingLinks.size() + request.getMediaIds().size() > MAX_PRODUCT_IMAGES) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MAX_PRODUCT_IMAGES_EXCEEDED",
+                "A product can have at most " + MAX_PRODUCT_IMAGES + " images"
+            );
+        }
+
+        int startOrder = existingLinks.isEmpty()
+            ? 0
+            : existingLinks.get(existingLinks.size() - 1).getDisplayOrder() + 1;
+        List<MediaAttachItem> items = buildAttachItems(request.getMediaIds(), request.getPrimaryMediaId(), startOrder);
+        mediaLinkService.attachMedia(sellerUserId, MediaEntityType.PRODUCT, product.getId(), items);
+
+        if (request.getPrimaryMediaId() != null) {
+            reorderPrimaryMedia(product.getId(), request.getPrimaryMediaId());
+        }
+
+        return loadProductMediaResponses(product.getId());
+    }
+
+    @Transactional
+    public List<ProductMediaResponse> setPrimaryProductMedia(
+        Long sellerUserId,
+        Long productId,
+        Long mediaId
+    ) {
+        Store store = resolveSellerStore(sellerUserId);
+        Product product = findLockedOwnedProduct(productId, store.getId());
+        reorderPrimaryMedia(product.getId(), mediaId);
+        return loadProductMediaResponses(product.getId());
+    }
+
+    @Transactional
+    public void detachProductMedia(
+        Long sellerUserId,
+        Long productId,
+        Long mediaId
+    ) {
+        Store store = resolveSellerStore(sellerUserId);
+        Product product = findLockedOwnedProduct(productId, store.getId());
+        mediaLinkService.detachMedia(sellerUserId, MediaEntityType.PRODUCT, product.getId(), List.of(mediaId));
+
+        List<MediaLink> remaining = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.PRODUCT,
+            product.getId()
+        );
+        if (!remaining.isEmpty()) {
+            for (int i = 0; i < remaining.size(); i++) {
+                remaining.get(i).setDisplayOrder(i);
+            }
+            mediaLinkRepository.saveAll(remaining);
+        }
+    }
+
     // ─── Helpers ────────────────────────────────────────────────────────────────
 
     private Store resolveSellerStore(Long sellerUserId) {
@@ -629,7 +735,97 @@ public class ProductService {
             .map(ProductImageResponse::from)
             .toList();
 
-        return ProductDetailResponse.of(product, variants, images);
+        List<ProductMediaResponse> mediaImages = loadProductMediaResponses(product.getId());
+
+        return ProductDetailResponse.of(product, variants, images, mediaImages);
+    }
+
+    private Product findLockedOwnedProduct(Long productId, Long storeId) {
+        Product product = productRepository.lockByIdForUpdate(productId)
+            .filter(p -> p.getDeletedAt() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Product not found"));
+        if (!product.getStore().getId().equals(storeId)) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "You do not have permission to access this product"
+            );
+        }
+        return product;
+    }
+
+    private List<MediaAttachItem> buildAttachItems(List<Long> mediaIds, Long primaryMediaId, int startOrder) {
+        if (mediaIds == null || mediaIds.isEmpty()) {
+            return List.of();
+        }
+        if (primaryMediaId != null && !mediaIds.contains(primaryMediaId)) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_PRIMARY_MEDIA",
+                "primaryMediaId must be included in mediaIds"
+            );
+        }
+
+        List<Long> ordered = new ArrayList<>(mediaIds.size());
+        if (primaryMediaId != null) {
+            ordered.add(primaryMediaId);
+            for (Long id : mediaIds) {
+                if (!primaryMediaId.equals(id)) {
+                    ordered.add(id);
+                }
+            }
+        } else {
+            ordered.addAll(mediaIds);
+        }
+
+        List<MediaAttachItem> items = new ArrayList<>(ordered.size());
+        for (int i = 0; i < ordered.size(); i++) {
+            items.add(new MediaAttachItem(ordered.get(i), startOrder + i));
+        }
+        return items;
+    }
+
+    private void reorderPrimaryMedia(Long productId, Long primaryMediaId) {
+        List<MediaLink> links = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.PRODUCT,
+            productId
+        );
+        MediaLink target = links.stream()
+            .filter(link -> link.getMedia().getId().equals(primaryMediaId))
+            .findFirst()
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "MEDIA_NOT_FOUND",
+                "Product media not found on this product"
+            ));
+
+        target.setDisplayOrder(0);
+        int order = 1;
+        for (MediaLink link : links) {
+            if (!link.getId().equals(target.getId())) {
+                link.setDisplayOrder(order++);
+            }
+        }
+        mediaLinkRepository.saveAll(links);
+    }
+
+    private List<ProductMediaResponse> loadProductMediaResponses(Long productId) {
+        List<MediaLink> links = mediaLinkRepository.findEntityMediaLinks(
+            MediaEntityType.PRODUCT,
+            productId,
+            MediaVisibility.PUBLIC,
+            MediaPurpose.PRODUCT_IMAGE,
+            MediaStatus.ATTACHED
+        );
+        if (links.isEmpty()) {
+            return List.of();
+        }
+        List<ProductMediaResponse> responses = new ArrayList<>(links.size());
+        for (int i = 0; i < links.size(); i++) {
+            MediaLink link = links.get(i);
+            String publicUrl = storageProvider.buildPublicUrl(link.getMedia().getStorageKey());
+            responses.add(ProductMediaResponse.from(link, publicUrl, i == 0));
+        }
+        return responses;
     }
 
     private Page<ProductSummaryResponse> toSummaryPageFromIds(Page<Long> idPage) {

@@ -5,6 +5,8 @@ import com.smartshop.modules.catalog.dto.CreateProductRequest;
 import com.smartshop.modules.catalog.dto.ProductDetailResponse;
 import com.smartshop.modules.catalog.dto.ProductImageRequest;
 import com.smartshop.modules.catalog.dto.ProductImageResponse;
+import com.smartshop.modules.catalog.dto.ProductMediaAttachRequest;
+import com.smartshop.modules.catalog.dto.ProductMediaResponse;
 import com.smartshop.modules.catalog.dto.ProductSummaryResponse;
 import com.smartshop.modules.catalog.dto.ProductVariantRequest;
 import com.smartshop.modules.catalog.dto.ProductVariantResponse;
@@ -25,6 +27,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/seller")
@@ -142,5 +146,45 @@ public class SellerProductController {
     ) {
         productService.deleteImage(currentUser.getUserId(), imageId);
         return ResponseEntity.ok(ApiResponse.ok("Product image deleted", null));
+    }
+
+    // ─── Media Integration (MEDIA-04B) ─────────────────────────────────────────
+
+    @PostMapping("/products/{productId}/media")
+    public ResponseEntity<ApiResponse<List<ProductMediaResponse>>> attachMedia(
+        @PathVariable Long productId,
+        @Valid @RequestBody ProductMediaAttachRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        List<ProductMediaResponse> response = productService.attachProductMedia(
+            currentUser.getUserId(),
+            productId,
+            request
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Product media attached", response));
+    }
+
+    @PutMapping("/products/{productId}/media/{mediaId}/primary")
+    public ResponseEntity<ApiResponse<List<ProductMediaResponse>>> setPrimaryMedia(
+        @PathVariable Long productId,
+        @PathVariable Long mediaId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        List<ProductMediaResponse> response = productService.setPrimaryProductMedia(
+            currentUser.getUserId(),
+            productId,
+            mediaId
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Primary product media updated", response));
+    }
+
+    @DeleteMapping("/products/{productId}/media/{mediaId}")
+    public ResponseEntity<ApiResponse<Void>> detachMedia(
+        @PathVariable Long productId,
+        @PathVariable Long mediaId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        productService.detachProductMedia(currentUser.getUserId(), productId, mediaId);
+        return ResponseEntity.ok(ApiResponse.ok("Product media detached", null));
     }
 }

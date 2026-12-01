@@ -13,6 +13,8 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, Long
 
     List<ProductImage> findByProductIdInAndIsPrimaryTrue(List<Long> productIds);
 
+    long countByProductId(Long productId);
+
     @EntityGraph(attributePaths = {"product", "product.store"})
     Optional<ProductImage> findWithProductById(Long id);
 }

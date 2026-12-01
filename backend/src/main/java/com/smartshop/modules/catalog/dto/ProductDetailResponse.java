@@ -30,11 +30,22 @@ public class ProductDetailResponse {
     private LocalDateTime updatedAt;
     private List<ProductVariantResponse> variants;
     private List<ProductImageResponse> images;
+    @Builder.Default
+    private List<ProductMediaResponse> mediaImages = List.of();
 
     public static ProductDetailResponse of(
         Product product,
         List<ProductVariantResponse> variants,
         List<ProductImageResponse> images
+    ) {
+        return of(product, variants, images, List.of());
+    }
+
+    public static ProductDetailResponse of(
+        Product product,
+        List<ProductVariantResponse> variants,
+        List<ProductImageResponse> images,
+        List<ProductMediaResponse> mediaImages
     ) {
         return ProductDetailResponse.builder()
             .id(product.getId())
@@ -51,6 +62,7 @@ public class ProductDetailResponse {
             .updatedAt(product.getUpdatedAt())
             .variants(variants)
             .images(images)
+            .mediaImages(mediaImages == null ? List.of() : mediaImages)
             .build();
     }
 }
