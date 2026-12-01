@@ -10,6 +10,7 @@ import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.entity.StorageProviderType;
 import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.order.entity.Order;
 import com.smartshop.modules.order.entity.OrderStatus;
@@ -42,6 +43,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
@@ -51,6 +53,9 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -92,6 +97,9 @@ class ReturnMediaIntegrationTest {
 
     @Autowired
     private MediaLinkRepository mediaLinkRepository;
+
+    @MockitoSpyBean
+    private MediaLinkService mediaLinkService;
 
     @Autowired
     private JwtService jwtService;
@@ -223,6 +231,62 @@ class ReturnMediaIntegrationTest {
         performAndExpectFailureAndRollback(so7, List.of(vid1.getId(), vid2.getId()), 400, "MEDIA_ATTACHMENT_LIMIT_EXCEEDED");
 
         verifyNoInteractions(storageProvider);
+    }
+
+    @Test
+    void validatesMediaIdsInputBoundsAtDtoBoundary() throws Exception {
+        // 1. Empty list works without calling MediaLinkService
+        SellerOrder emptyListOrder = createDeliveredSellerOrder(customer);
+        CreateReturnRequest emptyReq = CreateReturnRequest.builder()
+            .reasonType(ReturnReasonType.DEFECTIVE)
+            .reasonDetail("Empty list test")
+            .mediaIds(List.of())
+            .build();
+        mockMvc.perform(post("/api/v1/seller-orders/{sellerOrderId}/returns", emptyListOrder.getId())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(emptyReq)))
+            .andExpect(status().isCreated());
+        verify(mediaLinkService, never()).attachMedia(any(), any(), any(), any());
+
+        // 2. Exactly 6 IDs (5 images + 1 video) passes DTO and attaches via MediaLinkService
+        SellerOrder sixOrder = createDeliveredSellerOrder(customer);
+        List<Long> sixIds = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            sixIds.add(createMedia(customer, MediaPurpose.RETURN_EVIDENCE, com.smartshop.modules.media.entity.MediaType.IMAGE, MediaStatus.PENDING_ATTACH).getId());
+        }
+        sixIds.add(createMedia(customer, MediaPurpose.RETURN_EVIDENCE, com.smartshop.modules.media.entity.MediaType.VIDEO, MediaStatus.PENDING_ATTACH).getId());
+        CreateReturnRequest sixReq = CreateReturnRequest.builder()
+            .reasonType(ReturnReasonType.DAMAGED_IN_TRANSIT)
+            .reasonDetail("Six media items")
+            .mediaIds(sixIds)
+            .build();
+        mockMvc.perform(post("/api/v1/seller-orders/{sellerOrderId}/returns", sixOrder.getId())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(sixReq)))
+            .andExpect(status().isCreated());
+        verify(mediaLinkService).attachMedia(any(), any(), any(), any());
+
+        // 3. More than 6 IDs (7 IDs) fails DTO validation (400) without calling MediaLinkService
+        org.mockito.Mockito.clearInvocations(mediaLinkService);
+        SellerOrder sevenOrder = createDeliveredSellerOrder(customer);
+        CreateReturnRequest sevenReq = CreateReturnRequest.builder()
+            .reasonType(ReturnReasonType.WRONG_ITEM)
+            .reasonDetail("Too many media IDs")
+            .mediaIds(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L))
+            .build();
+        mockMvc.perform(post("/api/v1/seller-orders/{sellerOrderId}/returns", sevenOrder.getId())
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(sevenReq)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        verify(mediaLinkService, never()).attachMedia(any(), any(), any(), any());
+        assertThat(returnRequestRepository.existsBySellerOrderIdAndStatusIn(
+            sevenOrder.getId(),
+            java.util.EnumSet.allOf(com.smartshop.modules.returns.entity.ReturnRequestStatus.class)
+        )).isFalse();
     }
 
     private void performAndExpectFailureAndRollback(

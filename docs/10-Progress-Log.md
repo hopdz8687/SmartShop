@@ -1367,3 +1367,13 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Đúng phạm vi `MEDIA-03E3`: `ReturnRequestResponse` chưa tự động trả danh sách `mediaIds`/signed URLs mới gắn, chưa chuyển đổi dữ liệu `evidence_urls` cũ, chưa sửa frontend.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E3** trước khi sang bước tích hợp tiếp theo.
+
+### MEDIA-03E3-FIX1 – Giới hạn đầu vào mediaIds (01/12/2026)
+
+- **Mục tiêu**: Gia cố DTO `CreateReturnRequest` bằng `@Size(max = 6)` cho `mediaIds` để chặn danh sách quá lớn tại API boundary trước khi gọi `MediaLinkService`.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/returns/dto/CreateReturnRequest.java`: Thêm `@Size(max = 6, message = "Maximum 6 media attachments are allowed")` cho `mediaIds` (vẫn là trường tùy chọn, giữ nguyên `evidenceUrls`).
+  - `backend/src/test/java/com/smartshop/modules/returns/ReturnMediaIntegrationTest.java`: Bổ sung `validatesMediaIdsInputBoundsAtDtoBoundary` (dùng `@MockitoSpyBean MediaLinkService`) kiểm tra: danh sách rỗng thành công; đúng 6 ID (5 ảnh + 1 video) đi qua bước attach; 7 ID trả `400 VALIDATION_ERROR` và không gọi `MediaLinkService.attachMedia()`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReturnIntegrationTest,ReturnMediaIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 8, Failures: 0, Errors: 0, Skipped: 0** (`ReturnIntegrationTest`: 4/4, `ReturnMediaIntegrationTest`: 4/4).
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E3-FIX1** trước khi sang bước tích hợp tiếp theo.

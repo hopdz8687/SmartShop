@@ -29,6 +29,7 @@ public class CreateReturnRequest {
     @Size(max = 2000, message = "Evidence URLs must not exceed 2000 characters")
     private String evidenceUrls;
 
+    @Size(max = 6, message = "Maximum 6 media attachments are allowed")
     private List<Long> mediaIds;
 
     @Size(max = 150, message = "Refund bank name must not exceed 150 characters")
