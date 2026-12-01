@@ -2,6 +2,9 @@ package com.smartshop.modules.media;
 
 import com.smartshop.modules.media.config.MediaR2Properties;
 import com.smartshop.modules.media.config.MediaUploadProperties;
+import com.smartshop.modules.media.storage.MediaStorageException;
+import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.media.storage.UnconfiguredStorageProvider;
 import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
 import com.smartshop.modules.media.entity.MediaEntityType;
@@ -42,6 +45,9 @@ class MediaPersistenceIntegrationTest {
     private MediaUploadProperties mediaUploadProperties;
 
     @Autowired
+    private StorageProvider storageProvider;
+
+    @Autowired
     private UserRepository userRepository;
 
     @Autowired
@@ -62,6 +68,10 @@ class MediaPersistenceIntegrationTest {
         assertThat(mediaR2Properties.getUploadTimeoutSeconds()).isEqualTo(300);
         assertThat(mediaUploadProperties.getMaxImageBytes()).isEqualTo(5_242_880L);
         assertThat(mediaUploadProperties.getMaxVideoBytes()).isEqualTo(52_428_800L);
+        assertThat(storageProvider).isInstanceOf(UnconfiguredStorageProvider.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> storageProvider.buildPublicUrl("products/a.jpg"))
+            .isInstanceOf(MediaStorageException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_STORAGE_NOT_CONFIGURED");
     }
 
     @Test

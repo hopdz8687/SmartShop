@@ -1191,3 +1191,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chỉ chạy `BackendApplicationTests` và `MediaPersistenceIntegrationTest`; chưa chạy toàn bộ backend test suite và chưa đụng `smartshop_dev`.
   - Đúng phạm vi `MEDIA-03B`: chưa tạo `S3Client`/`S3Presigner`, `StorageProvider`, `CloudflareR2StorageProvider`, `MediaService`, `MediaController`, background jobs hay sửa `SecurityConfig`.
 - **Trạng thái task tiếp theo**: Chờ review `MEDIA-03B` trước khi triển khai **MEDIA-03C** (`StorageProvider` & `CloudflareR2StorageProvider`).
+
+### MEDIA-03C – StorageProvider & Cloudflare R2 Adapter (01/12/2026)
+
+- **Mục tiêu**: Xây dựng abstraction `StorageProvider` độc lập AWS SDK và triển khai `CloudflareR2StorageProvider` (2 bucket Public/Private, region `auto`, path-style access, timeout 5 phút, delete idempotent) kèm cấu hình Bean fail-fast khi `app.media.r2.enabled=false`.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/storage/{StorageProvider,StoragePutRequest,StoragePutResult,StorageObjectMetadata,MediaStorageException}.java`: Interface và DTO trung lập, không lộ `S3Client`/`S3Presigner` ra tầng nghiệp vụ.
+  - `backend/src/main/java/com/smartshop/modules/media/storage/CloudflareR2StorageProvider.java`: Triển khai `putObject` (đóng `InputStream` qua `try-with-resources`, timeout 5 phút, metadata/contentType), `deleteObject` (idempotent với `NoSuchKeyException` và HTTP 404), `generatePresignedGetUrl` (dùng `S3Presigner` + TTL), `buildPublicUrl` (`publicBaseUrl` + `storageKey`), `headObject`, không log credentials/query signature.
+  - `backend/src/main/java/com/smartshop/modules/media/storage/UnconfiguredStorageProvider.java` & `config/MediaStorageConfig.java`: Khi `app.media.r2.enabled=true` mới khởi tạo `S3Client`/`S3Presigner`/`CloudflareR2StorageProvider`; khi `false` (mặc định test) nạp `UnconfiguredStorageProvider` để Spring context khởi động bình thường nhưng fail-fast (`503 MEDIA_STORAGE_NOT_CONFIGURED`) nếu có lời gọi storage thực tế.
+  - `backend/src/test/java/com/smartshop/modules/media/storage/CloudflareR2StorageProviderTest.java` & `MediaPersistenceIntegrationTest.java`: Unit tests mock `S3Client`/`S3Presigner` (chọn bucket Public/Private, public URL, presigned URL TTL, metadata/contentType + đóng stream, delete idempotent, lỗi R2/kết nối) và kiểm tra Spring context fail-fast khi R2 disabled.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 9, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1 PASS; `MediaPersistenceIntegrationTest`: 2/2 PASS; `CloudflareR2StorageProviderTest`: 6/6 PASS).
+- **Chưa xác minh / Lưu ý**:
+  - Test adapter chạy bằng Mockito mock `S3Client`/`S3Presigner`, chưa test kết nối trực tiếp tới Cloudflare R2 thật.
+  - Đúng phạm vi `MEDIA-03C`: chưa tạo `MediaService`, `MediaController`, upload 2 pha, attach/detach hay cleanup/outbox jobs.
+- **Trạng thái task tiếp theo**: Chờ review `MEDIA-03C` trước khi triển khai **MEDIA-03D** (`MediaValidationService`, `MediaService`, `MediaController`, `SecurityConfig` & integration tests).
