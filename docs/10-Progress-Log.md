@@ -1377,3 +1377,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReturnIntegrationTest,ReturnMediaIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 8, Failures: 0, Errors: 0, Skipped: 0** (`ReturnIntegrationTest`: 4/4, `ReturnMediaIntegrationTest`: 4/4).
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E3-FIX1** trước khi sang bước tích hợp tiếp theo.
+
+### MEDIA-03E4 – API đọc danh sách bằng chứng trả hàng (01/12/2026)
+
+- **Mục tiêu**: Triển khai 3 API đọc danh sách metadata bằng chứng trả hàng (`ReturnEvidenceMediaResponse`) cho CUSTOMER, SELLER và ADMIN theo `displayOrder ASC, mediaId ASC`, không gọi `StorageProvider`/R2, không lộ `storageKey`/Signed URL, và dùng lại `GET /api/v1/media/{mediaId}/access-url` khi hiển thị.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/dto/ReturnEvidenceMediaResponse.java` *(tạo mới)*: DTO gồm `mediaId`, `mediaType`, `originalFilename`, `mimeType`, `sizeBytes`, `displayOrder`, `createdAt`.
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaLinkRepository.java`: Bổ sung `findValidReturnEvidenceLinks` (`JOIN FETCH ml.media m` tránh N+1, lọc `entityType = RETURN_REQUEST`, `entityId`, `visibility = PRIVATE`, `purpose = RETURN_EVIDENCE`, `status = ATTACHED`, `m.owner.id = customerId`, sắp xếp `ml.displayOrder ASC, m.id ASC`).
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaAccessService.java`: Bổ sung `listReturnEvidenceMedia(returnRequestId, actorUserId, ReturnAccessScope)` trong transaction `readOnly`, trả `404 RETURN_NOT_FOUND` thống nhất khi không tồn tại hoặc không có quyền (`CUSTOMER`: chủ đơn; `SELLER`: chủ store liên quan; `ADMIN`: mọi đơn).
+  - `backend/src/main/java/com/smartshop/modules/returns/controller/{CustomerReturnController,SellerReturnController,AdminReturnController}.java`: Bổ sung `GET /api/v1/returns/{id}/evidence-media`, `GET /api/v1/seller/returns/{id}/evidence-media`, `GET /api/v1/admin/returns/{id}/evidence-media`.
+  - `backend/src/test/java/com/smartshop/modules/returns/ReturnEvidenceMediaIntegrationTest.java` *(tạo mới)*: 4 integration tests (12 kịch bản) trên `smartshop_test`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest,ReturnMediaIntegrationTest,ReturnEvidenceMediaIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 62, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E4** trước khi sang bước tích hợp / Frontend tiếp theo.

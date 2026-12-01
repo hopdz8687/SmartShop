@@ -4,6 +4,7 @@ import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.media.config.MediaR2Properties;
 import com.smartshop.modules.media.dto.MediaAccessUrlResponse;
+import com.smartshop.modules.media.dto.ReturnEvidenceMediaResponse;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaLink;
@@ -102,6 +103,69 @@ public class MediaAccessService {
         );
         LocalDateTime expiresAt = LocalDateTime.now(clock).plusSeconds(effectiveTtlSeconds);
         return new MediaAccessUrlResponse(signedUrl, expiresAt);
+    }
+
+    public List<ReturnEvidenceMediaResponse> listReturnEvidenceMedia(
+        Long returnRequestId,
+        Long actorUserId,
+        ReturnAccessScope scope
+    ) {
+        if (scope != ReturnAccessScope.ADMIN && actorUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
+        if (returnRequestId == null || returnRequestId <= 0) {
+            throw new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found");
+        }
+
+        List<ReturnEvidenceMediaResponse> result = readOnlyTxTemplate.execute(status -> {
+            ReturnRequest returnRequest = returnRequestRepository.findAccessScopeById(returnRequestId)
+                .orElseThrow(() -> new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found"));
+
+            Long customerId = returnRequest.getCustomer().getId();
+            Long sellerUserId = (returnRequest.getStore() != null && returnRequest.getStore().getUser() != null)
+                ? returnRequest.getStore().getUser().getId()
+                : null;
+
+            boolean authorized = switch (scope) {
+                case CUSTOMER -> customerId.equals(actorUserId);
+                case SELLER -> sellerUserId != null && sellerUserId.equals(actorUserId);
+                case ADMIN -> true;
+            };
+            if (!authorized) {
+                throw new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found");
+            }
+
+            return mediaLinkRepository.findValidReturnEvidenceLinks(
+                    MediaEntityType.RETURN_REQUEST,
+                    returnRequestId,
+                    MediaVisibility.PRIVATE,
+                    MediaPurpose.RETURN_EVIDENCE,
+                    MediaStatus.ATTACHED,
+                    customerId
+                )
+                .stream()
+                .map(link -> {
+                    MediaFile media = link.getMedia();
+                    return new ReturnEvidenceMediaResponse(
+                        media.getId(),
+                        media.getMediaType(),
+                        media.getOriginalFilename(),
+                        media.getMimeType(),
+                        media.getSizeBytes(),
+                        link.getDisplayOrder(),
+                        media.getCreatedAt()
+                    );
+                })
+                .toList();
+        });
+
+        return result != null ? result : List.of();
+    }
+
+    public enum ReturnAccessScope {
+        CUSTOMER,
+        SELLER,
+        ADMIN
     }
 
     private int resolveAndValidateTtl(Integer requestedTtlSeconds) {

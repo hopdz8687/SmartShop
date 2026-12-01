@@ -1,6 +1,9 @@
 package com.smartshop.modules.returns.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.media.dto.ReturnEvidenceMediaResponse;
+import com.smartshop.modules.media.service.MediaAccessService;
+import com.smartshop.modules.media.service.MediaAccessService.ReturnAccessScope;
 import com.smartshop.modules.returns.dto.ConfirmRefundRequest;
 import com.smartshop.modules.returns.dto.ReceiveReturnRequest;
 import com.smartshop.modules.returns.dto.ResolveDisputeRequest;
@@ -27,9 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminReturnController {
 
     private final ReturnService returnService;
+    private final MediaAccessService mediaAccessService;
 
-    public AdminReturnController(ReturnService returnService) {
+    public AdminReturnController(ReturnService returnService, MediaAccessService mediaAccessService) {
         this.returnService = returnService;
+        this.mediaAccessService = mediaAccessService;
     }
 
     @GetMapping
@@ -84,5 +89,17 @@ public class AdminReturnController {
             currentUser.getUserId(), id, request
         );
         return ResponseEntity.ok(ApiResponse.ok("Refund confirmed", refunded));
+    }
+
+    @GetMapping("/{id}/evidence-media")
+    public ResponseEntity<ApiResponse<java.util.List<ReturnEvidenceMediaResponse>>> listReturnEvidenceMedia(
+        @PathVariable Long id
+    ) {
+        java.util.List<ReturnEvidenceMediaResponse> evidence = mediaAccessService.listReturnEvidenceMedia(
+            id,
+            null,
+            ReturnAccessScope.ADMIN
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Return evidence media retrieved", evidence));
     }
 }

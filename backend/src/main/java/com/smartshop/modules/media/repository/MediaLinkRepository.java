@@ -3,7 +3,9 @@ package com.smartshop.modules.media.repository;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.entity.MediaLink;
 import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
 import com.smartshop.modules.media.entity.MediaType;
+import com.smartshop.modules.media.entity.MediaVisibility;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -25,6 +27,26 @@ public interface MediaLinkRepository extends JpaRepository<MediaLink, Long> {
     );
 
     List<MediaLink> findByMediaIdAndEntityType(Long mediaId, MediaEntityType entityType);
+
+    @Query("""
+        SELECT ml FROM MediaLink ml
+        JOIN FETCH ml.media m
+        WHERE ml.entityType = :entityType
+          AND ml.entityId = :entityId
+          AND m.visibility = :visibility
+          AND m.purpose = :purpose
+          AND m.status = :status
+          AND m.owner.id = :ownerUserId
+        ORDER BY ml.displayOrder ASC, m.id ASC
+        """)
+    List<MediaLink> findValidReturnEvidenceLinks(
+        @Param("entityType") MediaEntityType entityType,
+        @Param("entityId") Long entityId,
+        @Param("visibility") MediaVisibility visibility,
+        @Param("purpose") MediaPurpose purpose,
+        @Param("status") MediaStatus status,
+        @Param("ownerUserId") Long ownerUserId
+    );
 
     @Query("""
         SELECT COUNT(ml) FROM MediaLink ml
