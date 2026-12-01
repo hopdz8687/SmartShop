@@ -1405,3 +1405,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Chưa xác minh / Lưu ý**:
   - Chưa kiểm thử runtime trực tiếp trên trình duyệt với Backend + Cloudflare R2 thật; chưa sửa Backend, migration, hay thêm chức năng upload mới trong màn hình chi tiết.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E5**.
+
+### MEDIA-04A – Reusable Media Upload Component (Frontend) (01/12/2026)
+
+- **Mục tiêu**: Xây dựng nền tảng upload Media dùng chung trong React Frontend (`mediaApi.uploadMedia`, `mediaValidation`, `useMediaUpload`, `MediaUploader`) kết nối `POST /api/v1/media/upload`, chưa tích hợp vào các trang nghiệp vụ.
+- **Thay đổi**:
+  - `frontend/src/features/media/api/mediaApi.js`: Bổ sung `uploadMedia(file, purpose, { onUploadProgress, signal })` gửi `FormData` qua `apiClient` với `Content-Type: undefined` (để trình duyệt tự gắn boundary multipart thay cho default `application/json` của `apiClient`) và `timeout: 300000` (5 phút).
+  - `frontend/src/features/media/utils/mediaValidation.js` *(tạo mới)*: Validate ảnh JPG/PNG/WebP (<= 5 MB), video MP4/WebM (<= 50 MB), kiểm tra tương thích `MediaPurpose` (`USER_AVATAR`/`STORE_LOGO`/`STORE_COVER`/`PRODUCT_IMAGE` chỉ ảnh; `PRODUCT_REVIEW`/`STORE_REVIEW`/`RETURN_EVIDENCE` ảnh hoặc video), map mã lỗi Backend/HTTP 400/401/413/500.
+  - `frontend/src/features/media/hooks/useMediaUpload.js` *(tạo mới)*: Quản lý danh sách upload từng file độc lập, progress 0–100%, chống double-upload theo item, hỗ trợ retry file lỗi mà không làm mất kết quả các file trước đó, không tự attach hoặc gọi xóa R2.
+  - `frontend/src/features/media/components/MediaUploader.jsx` *(tạo mới)*: Component dùng chung hỗ trợ nút chọn file, drag & drop, progress bar, preview ảnh `PUBLIC` (không giả lập `publicUrl` cho `PRIVATE`), badge `PENDING_ATTACH`, retry và xóa khỏi danh sách cục bộ.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác (0 warnings trong code mới/sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.94s).
+  - Node assertion test trên `mediaValidation.js`: **PASS** (`MEDIA_VALIDATION_TESTS_PASS` — kiểm tra ảnh/video hợp lệ, từ chối video ở `PRODUCT_IMAGE`, quá 5 MB, định dạng không hỗ trợ, file rỗng, mapping HTTP 401/413/500).
+- **Chưa xác minh / Lưu ý**:
+  - Frontend chưa cài Vitest/Testing Library nên chưa chạy unit test DOM/React hook tự động cho `MediaUploader`/`useMediaUpload` và chưa test upload thật trên trình duyệt với Backend + R2.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-04A** trước khi tích hợp vào Product Form (**MEDIA-04B**) hoặc các module khác.
