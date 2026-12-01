@@ -34,9 +34,11 @@ import { ReturnTimeline } from '@/features/returns/components/ReturnTimeline'
 import {
   useAdminReceiveReturnMutation,
   useAdminReturnDetailQuery,
+  useAdminReturnEvidenceMediaQuery,
   useConfirmRefundMutation,
   useResolveDisputeMutation,
 } from '@/features/returns/hooks/useReturns'
+import { ReturnEvidenceGallery } from '@/features/media/components/ReturnEvidenceGallery'
 import {
   confirmRefundSchema,
   receiveReturnSchema,
@@ -56,6 +58,7 @@ export function AdminReturnDetailPage() {
 
   const detailQuery = useAdminReturnDetailQuery(id)
   const item = detailQuery.data
+  const evidenceMediaQuery = useAdminReturnEvidenceMediaQuery(id, Boolean(item))
 
   const resolveMutation = useResolveDisputeMutation()
   const receiveMutation = useAdminReceiveReturnMutation()
@@ -253,9 +256,17 @@ export function AdminReturnDetailPage() {
                     </p>
                   </div>
 
+                  <ReturnEvidenceGallery
+                    title="Bằng chứng trả hàng"
+                    items={evidenceMediaQuery.data}
+                    isLoading={evidenceMediaQuery.isPending}
+                    isError={evidenceMediaQuery.isError}
+                    onRetry={evidenceMediaQuery.refetch}
+                  />
+
                   {evidenceList.length > 0 ? (
                     <div>
-                      <p className="text-xs text-muted-foreground">Minh chứng đính kèm</p>
+                      <p className="text-xs text-muted-foreground">Minh chứng URL cũ (legacy)</p>
                       <ul className="mt-1.5 space-y-1">
                         {evidenceList.map((url, idx) => (
                           <li key={idx}>

@@ -34,11 +34,13 @@ import { orderApi } from '@/features/order/api/orderApi'
 import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { ReturnStatusBadge } from '@/features/returns/components/ReturnStatusBadge'
 import { ReturnTimeline } from '@/features/returns/components/ReturnTimeline'
+import { ReturnEvidenceGallery } from '@/features/media/components/ReturnEvidenceGallery'
 import {
   useApproveReturnMutation,
   useRejectReturnMutation,
   useSellerReceiveReturnMutation,
   useSellerReturnDetailQuery,
+  useSellerReturnEvidenceMediaQuery,
   useShipReturnMutation,
 } from '@/features/returns/hooks/useReturns'
 import {
@@ -61,6 +63,7 @@ export function SellerReturnDetailPage() {
 
   const detailQuery = useSellerReturnDetailQuery(id)
   const item = detailQuery.data
+  const evidenceMediaQuery = useSellerReturnEvidenceMediaQuery(id, Boolean(item))
 
   const providersQuery = useQuery({
     queryKey: ['shipping-providers', 'active'],
@@ -272,9 +275,17 @@ export function SellerReturnDetailPage() {
                     </p>
                   </div>
 
+                  <ReturnEvidenceGallery
+                    title="Bằng chứng từ khách hàng"
+                    items={evidenceMediaQuery.data}
+                    isLoading={evidenceMediaQuery.isPending}
+                    isError={evidenceMediaQuery.isError}
+                    onRetry={evidenceMediaQuery.refetch}
+                  />
+
                   {evidenceList.length > 0 ? (
                     <div>
-                      <p className="text-xs text-muted-foreground">Minh chứng đính kèm</p>
+                      <p className="text-xs text-muted-foreground">Minh chứng URL cũ (legacy)</p>
                       <ul className="mt-1.5 space-y-1">
                         {evidenceList.map((url, idx) => (
                           <li key={idx}>

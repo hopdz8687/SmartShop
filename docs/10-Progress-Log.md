@@ -1390,3 +1390,18 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest,ReturnMediaIntegrationTest,ReturnEvidenceMediaIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 62, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E4** trước khi sang bước tích hợp / Frontend tiếp theo.
+
+### MEDIA-03E5 – Frontend tích hợp bằng chứng trả hàng (Customer / Seller / Admin) (01/12/2026)
+
+- **Mục tiêu**: Tích hợp hiển thị ảnh/video bằng chứng trả hàng vào 3 màn hình chi tiết (`/returns/:id`, `/seller/returns/:id`, `/admin/returns/:id`) sử dụng API metadata `MEDIA-03E4` và Signed URL `MEDIA-03E2`, giữ nguyên tương thích `evidenceUrls` cũ.
+- **Thay đổi**:
+  - `frontend/src/features/media/api/mediaApi.js` *(tạo mới)* & `hooks/useMediaAccessUrl.js` *(tạo mới)*: Gọi `GET /media/{mediaId}/access-url` qua `apiClient`, cache `staleTime: 8 phút` (< 10 phút TTL), không lưu Signed URL vào `localStorage`/`sessionStorage`.
+  - `frontend/src/features/returns/api/returnApi.js` & `hooks/useReturns.js`: Bổ sung `getCustomerReturnEvidenceMedia`, `getSellerReturnEvidenceMedia`, `getAdminReturnEvidenceMedia` và 3 hooks React Query theo role + `returnRequestId`.
+  - `frontend/src/features/media/components/ReturnEvidenceGallery.jsx` *(tạo mới)*: Component dùng chung hiển thị grid thumbnail ảnh/video responsive, skeleton loading, empty state, error/retry, tải Signed URL độc lập từng media, lightbox ảnh (chuyển ảnh trước/sau, phím mũi tên/Escape) và video player `<video controls playsInline>` không autoplay (dừng khi đóng modal), không lộ `mediaId`/`storageKey`/URL dài.
+  - `frontend/src/features/returns/pages/{CustomerReturnDetailPage,SellerReturnDetailPage,AdminReturnDetailPage}.jsx`: Tích hợp `<ReturnEvidenceGallery />` theo đúng tiêu đề từng vai trò; giữ nguyên `evidenceUrls` legacy tách biệt với nhãn "Minh chứng URL cũ (legacy)".
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác (0 warnings trong code mới/sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 1.87s).
+- **Chưa xác minh / Lưu ý**:
+  - Chưa kiểm thử runtime trực tiếp trên trình duyệt với Backend + Cloudflare R2 thật; chưa sửa Backend, migration, hay thêm chức năng upload mới trong màn hình chi tiết.
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E5**.

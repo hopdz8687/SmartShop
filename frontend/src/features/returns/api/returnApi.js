@@ -17,6 +17,11 @@ export const returnApi = {
     return res.data
   },
 
+  async getCustomerReturnEvidenceMedia(id) {
+    const res = await apiClient.get(`/returns/${id}/evidence-media`)
+    return res.data
+  },
+
   async cancelReturn(id) {
     const res = await apiClient.put(`/returns/${id}/cancel`)
     return res.data
@@ -37,6 +42,11 @@ export const returnApi = {
 
   async getSellerReturnDetail(id) {
     const res = await apiClient.get(`/seller/returns/${id}`)
+    return res.data
+  },
+
+  async getSellerReturnEvidenceMedia(id) {
+    const res = await apiClient.get(`/seller/returns/${id}/evidence-media`)
     return res.data
   },
 
@@ -75,6 +85,11 @@ export const returnApi = {
 
   async getAdminReturnDetail(id) {
     const res = await apiClient.get(`/admin/returns/${id}`)
+    return res.data
+  },
+
+  async getAdminReturnEvidenceMedia(id) {
+    const res = await apiClient.get(`/admin/returns/${id}/evidence-media`)
     return res.data
   },
 

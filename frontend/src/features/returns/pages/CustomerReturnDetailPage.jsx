@@ -27,11 +27,13 @@ import {
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
+import { ReturnEvidenceGallery } from '@/features/media/components/ReturnEvidenceGallery'
 import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { ReturnStatusBadge } from '@/features/returns/components/ReturnStatusBadge'
 import { ReturnTimeline } from '@/features/returns/components/ReturnTimeline'
 import {
   useCancelReturnMutation,
+  useCustomerReturnEvidenceMediaQuery,
   useDisputeReturnMutation,
   useMyReturnDetailQuery,
 } from '@/features/returns/hooks/useReturns'
@@ -49,6 +51,8 @@ export function CustomerReturnDetailPage() {
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false)
 
   const detailQuery = useMyReturnDetailQuery(id)
+  const item = detailQuery.data
+  const evidenceMediaQuery = useCustomerReturnEvidenceMediaQuery(id, Boolean(item))
   const cancelMutation = useCancelReturnMutation()
   const disputeMutation = useDisputeReturnMutation()
 
@@ -57,7 +61,6 @@ export function CustomerReturnDetailPage() {
     defaultValues: { reason: '' },
   })
 
-  const item = detailQuery.data
   const evidenceList = parseEvidenceUrls(item?.evidenceUrls)
   const canCancel = item?.status === 'REQUESTED' || item?.status === 'APPROVED'
   const canDispute = item?.status === 'REJECTED'
@@ -188,9 +191,17 @@ export function CustomerReturnDetailPage() {
                     </p>
                   </div>
 
+                  <ReturnEvidenceGallery
+                    title="Bằng chứng khách hàng cung cấp"
+                    items={evidenceMediaQuery.data}
+                    isLoading={evidenceMediaQuery.isPending}
+                    isError={evidenceMediaQuery.isError}
+                    onRetry={evidenceMediaQuery.refetch}
+                  />
+
                   {evidenceList.length > 0 ? (
                     <div>
-                      <p className="text-xs text-muted-foreground">Minh chứng đính kèm</p>
+                      <p className="text-xs text-muted-foreground">Minh chứng URL cũ (legacy)</p>
                       <ul className="mt-1.5 space-y-1">
                         {evidenceList.map((url, idx) => (
                           <li key={idx}>

@@ -24,6 +24,17 @@ export function useMyReturnDetailQuery(id, enabled = true) {
   })
 }
 
+export function useCustomerReturnEvidenceMediaQuery(id, enabled = true) {
+  return useQuery({
+    queryKey: ['returns', 'customer', 'evidence-media', id],
+    queryFn: async () => {
+      const res = await returnApi.getCustomerReturnEvidenceMedia(id)
+      return Array.isArray(res?.data) ? res.data : []
+    },
+    enabled: Boolean(id) && enabled,
+  })
+}
+
 export function useCreateReturnMutation() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -82,6 +93,17 @@ export function useSellerReturnDetailQuery(id, enabled = true) {
     queryFn: async () => {
       const res = await returnApi.getSellerReturnDetail(id)
       return res?.data
+    },
+    enabled: Boolean(id) && enabled,
+  })
+}
+
+export function useSellerReturnEvidenceMediaQuery(id, enabled = true) {
+  return useQuery({
+    queryKey: ['returns', 'seller', 'evidence-media', id],
+    queryFn: async () => {
+      const res = await returnApi.getSellerReturnEvidenceMedia(id)
+      return Array.isArray(res?.data) ? res.data : []
     },
     enabled: Boolean(id) && enabled,
   })
@@ -163,6 +185,17 @@ export function useAdminReturnDetailQuery(id, enabled = true) {
     queryFn: async () => {
       const res = await returnApi.getAdminReturnDetail(id)
       return res?.data
+    },
+    enabled: Boolean(id) && enabled,
+  })
+}
+
+export function useAdminReturnEvidenceMediaQuery(id, enabled = true) {
+  return useQuery({
+    queryKey: ['returns', 'admin', 'evidence-media', id],
+    queryFn: async () => {
+      const res = await returnApi.getAdminReturnEvidenceMedia(id)
+      return Array.isArray(res?.data) ? res.data : []
     },
     enabled: Boolean(id) && enabled,
   })
