@@ -1159,3 +1159,35 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chỉ chạy `BackendApplicationTests` để xác minh Flyway V6 và khởi động Spring context; chưa chạy toàn bộ backend test suite và chưa đụng `smartshop_dev`.
   - Đúng phạm vi DB-only của lượt này: chưa triển khai phần Java Backend Media của `MEDIA-02` (JPA entities, repositories, `StorageProvider` / Cloudflare R2 client, `MediaService`, controllers, cleanup/outbox jobs) và chưa sửa `V1`–`V5` hay thêm dependency.
 - **Trạng thái task tiếp theo**: Tiếp tục phần **Java Backend Media** của `MEDIA-02` (Entities, Repositories, R2 `StorageProvider`, `MediaService`, Controllers, Tests), sau đó chuyển sang `MEDIA-03` (Xóa an toàn và cleanup).
+
+### MEDIA-03A – Backend Media Architecture Audit (01/12/2026)
+
+- **Mục tiêu**: Khảo sát kiến trúc Backend hiện tại (module/package, JPA mapping, Security/JWT, Exception/ApiResponse, Config/.env, Scheduling/Locking, Dependencies, Entities liên quan) để chuẩn bị triển khai Java Backend Media Foundation với Cloudflare R2 và `StorageProvider` abstraction (chỉ đọc, chưa chỉnh sửa code hay thêm dependency).
+- **Kết quả khảo sát chính**:
+  - **Module & Package**: Modular Monolith tại `com.smartshop.modules.<domain>.{controller,service,repository,entity,dto,config,job,exception}` và `com.smartshop.common.{exception,response,util}`, `com.smartshop.security`.
+  - **JPA & Transaction**: `spring.jpa.hibernate.ddl-auto=none`, dùng explicit `@Table`/`@Column`/`@ForeignKey`/`@Enumerated(EnumType.STRING)`, `Long` cho `BIGINT`, `LocalDateTime` cho `DATETIME(3)`, `@PrePersist`/`@PreUpdate`; Service dùng `@Transactional` / `TransactionTemplate` + pessimistic lock (`lockByIdForUpdate`) + conditional JPQL/SQL update.
+  - **Security & Ownership**: Stateless JWT (`JwtAuthenticationFilter`), `@EnableMethodSecurity`, `SecurityConfig` phân quyền theo path/role; Controller nhận `@AuthenticationPrincipal CustomUserDetails` (`getUserId()`); Seller scope tra qua `StoreRepository.findByUserId(userId)`.
+  - **Exception, ApiResponse & Validation**: Chuẩn `ApiResponse<T>` (`ok`, `error`, `validationError`), `GlobalExceptionHandler` xử lý `BusinessException`, `MethodArgumentNotValidException`, `AccessDeniedException`, `AuthenticationException`, `Exception`.
+  - **Config & Secrets**: `application.properties` import `.env` (`optional:file:.env[.properties],optional:file:../.env[.properties]`), dùng `@ConfigurationProperties(prefix = "app...")` (ví dụ `GeminiProperties` override `toString()` để không lộ secret). Chưa cấu hình `spring.servlet.multipart.max-file-size` / `max-request-size` (cần nâng lên >= 50MB cho video khi triển khai).
+  - **Scheduling & Locking**: Đã có `@EnableScheduling` + `Clock` (`Asia/Ho_Chi_Minh`) + `TransactionTemplate` + conditional update + batch size trong `VnPaySchedulingConfig` / `VnPayTransactionExpirationJob`.
+  - **Dependencies**: `backend/pom.xml` (Spring Boot `4.1.3`, Java `21`) chưa có AWS SDK S3 (`software.amazon.awssdk:s3`) hay HTTP client cho R2.
+  - **Entities liên quan**: `User.avatarUrl`, `Store.logoUrl`, `ProductImage` (`product_images`), `OrderItem.productImage`, `ReturnRequest.evidenceUrls`. Chưa có `MediaFile`, `MediaLink`, `MediaDeleteOutbox`.
+- **Trạng thái task tiếp theo**: Chờ review kiến trúc đề xuất (`com.smartshop.modules.media`, 3 JPA entities V6, `StorageProvider` + `CloudflareR2StorageProvider`, kế hoạch triển khai `MEDIA-03B` -> `MEDIA-03E`) trước khi viết code. Chưa triển khai Java Media code.
+
+### MEDIA-03B – Dependencies, Config & Core Entities/Repositories (01/12/2026)
+
+- **Mục tiêu**: Bổ sung AWS SDK S3 v2, cấu hình `MediaR2Properties`/`MediaUploadProperties`/multipart (5MB ảnh, 50MB video), ánh xạ 3 bảng V6 thành JPA Entities/Enums và tạo 3 Repositories cơ bản; đảm bảo Spring context khởi động khi chưa có R2 credentials và kiểm tra mapping trên `smartshop_test`.
+- **Thay đổi**:
+  - `backend/pom.xml`: Thêm `<dependencyManagement>` `software.amazon.awssdk:bom:2.29.52` và dependency `software.amazon.awssdk:s3`.
+  - `backend/src/main/resources/application.properties`: Cấu hình `spring.servlet.multipart.max-file-size=50MB`, `max-request-size=55MB`, nhóm `app.media.r2.*` (`enabled=false`, credentials mặc định rỗng) và `app.media.upload.*`.
+  - `backend/src/main/java/com/smartshop/modules/media/config/{MediaR2Properties,MediaUploadProperties}.java`: `@ConfigurationProperties` binding cho R2 (override `toString()` tránh lộ secret) và quy tắc upload/TTL/quota.
+  - `backend/src/main/java/com/smartshop/modules/media/entity/{StorageProviderType,MediaVisibility,MediaPurpose,MediaType,MediaStatus,MediaEntityType,MediaDeleteOutboxStatus}.java`: 7 enums dùng `EnumType.STRING`.
+  - `backend/src/main/java/com/smartshop/modules/media/entity/{MediaFile,MediaLink,MediaDeleteOutbox}.java`: Mapping chính xác 3 bảng V6 (`media_files`, `media_links`, `media_delete_outbox`), `Long` + `GenerationType.IDENTITY`, `LocalDateTime`, `uploadToken`, `claimToken`, `lockedUntil`, `lockedBy`, không thêm cascade delete.
+  - `backend/src/main/java/com/smartshop/modules/media/repository/{MediaFileRepository,MediaLinkRepository,MediaDeleteOutboxRepository}.java`: Repository queries cơ bản; `findAllByIdInForUpdateOrderByIdAsc` dùng native `FOR UPDATE` để tương thích MariaDB.
+  - `backend/src/test/java/com/smartshop/modules/media/MediaPersistenceIntegrationTest.java`: Kiểm tra Spring context khi không có R2 credentials, binding properties, persist/query 3 entities V6 trên `smartshop_test`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 3, Failures: 0, Errors: 0, Skipped: 0** (`BackendApplicationTests`: 1/1 PASS; `MediaPersistenceIntegrationTest`: 2/2 PASS; Flyway validate V1–V6 PASS).
+- **Chưa xác minh / Lưu ý**:
+  - Chỉ chạy `BackendApplicationTests` và `MediaPersistenceIntegrationTest`; chưa chạy toàn bộ backend test suite và chưa đụng `smartshop_dev`.
+  - Đúng phạm vi `MEDIA-03B`: chưa tạo `S3Client`/`S3Presigner`, `StorageProvider`, `CloudflareR2StorageProvider`, `MediaService`, `MediaController`, background jobs hay sửa `SecurityConfig`.
+- **Trạng thái task tiếp theo**: Chờ review `MEDIA-03B` trước khi triển khai **MEDIA-03C** (`StorageProvider` & `CloudflareR2StorageProvider`).
