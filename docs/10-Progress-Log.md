@@ -1325,3 +1325,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 45, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E1-FIX1** trước khi triển khai bước tiếp theo.
+
+### MEDIA-03E2 – API cấp Signed URL cho bằng chứng trả hàng (01/12/2026)
+
+- **Mục tiêu**: Triển khai endpoint `GET /api/v1/media/{mediaId}/access-url` cấp signed URL tạm thời (tối đa 600 giây / 10 phút) cho bằng chứng trả hàng (`PRIVATE`, `RETURN_EVIDENCE`, `ATTACHED`) sau khi xác minh đầy đủ liên kết `RETURN_REQUEST` và quyền sở hữu/truy cập.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/media/dto/MediaAccessUrlResponse.java`: Record DTO trả về `signedUrl` và `expiresAt` (không trả `storageKey`, không lưu signed URL vào DB).
+  - `backend/src/main/java/com/smartshop/modules/media/repository/MediaLinkRepository.java` & `returns/repository/ReturnRequestRepository.java`: Bổ sung `findByMediaIdAndEntityType` và `findAccessScopeById` (`@EntityGraph` cho `customer`, `store`, `store.user`).
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaAccessService.java` & `controller/MediaController.java`:
+    - API `GET /api/v1/media/{mediaId}/access-url` (tùy chọn `ttlSeconds`, mặc định `MediaR2Properties.signedUrlTtlSeconds = 600`, bắt buộc `1 <= ttl <= 600`).
+    - Xác minh trong `readOnly` `TransactionTemplate`: media tồn tại, `visibility = PRIVATE`, `purpose = RETURN_EVIDENCE`, `status = ATTACHED`, có `MediaLink` tới `RETURN_REQUEST`, `media.owner.id == returnRequest.customer.id`, và người gọi là Customer tạo yêu cầu, Seller chủ store của yêu cầu, hoặc `ADMIN`.
+    - Thoát transaction DB trước khi gọi `StorageProvider.generatePresignedGetUrl(...)`.
+  - `backend/src/test/java/com/smartshop/modules/media/MediaAccessUrlIntegrationTest.java`: 4 integration tests (12+ kịch bản) trên `smartshop_test` với MockMvc + `@MockitoBean StorageProvider`.
+- **Lệnh & kết quả kiểm thử**:
+  - `.\backend\mvnw.cmd -f backend\pom.xml test "-Dtest=BackendApplicationTests,MediaPersistenceIntegrationTest,CloudflareR2StorageProviderTest,MediaValidationServiceTest,MediaServiceCleanupFailSafeTest,MediaUploadIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationTest,MediaBucketReconciliationIntegrationTest,MediaAccessUrlIntegrationTest,ReturnIntegrationTest"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 53, Failures: 0, Errors: 0, Skipped: 0**.
+- **Chưa xác minh / Lưu ý**:
+  - `StorageProvider` được mock trong test (chưa test ký URL thật trên Cloudflare R2); chưa tích hợp attach `MediaLink` vào API tạo `ReturnRequest` (vẫn giữ nguyên `evidence_urls` cũ theo phạm vi).
+- **Trạng thái task tiếp theo**: Chờ review **MEDIA-03E2** trước khi sang bước tích hợp / Frontend.

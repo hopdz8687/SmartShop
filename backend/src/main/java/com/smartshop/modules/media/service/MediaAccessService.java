@@ -1,0 +1,206 @@
+package com.smartshop.modules.media.service;
+
+import com.smartshop.common.exception.BusinessException;
+import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.config.MediaR2Properties;
+import com.smartshop.modules.media.dto.MediaAccessUrlResponse;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaFileRepository;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.returns.entity.ReturnRequest;
+import com.smartshop.modules.returns.repository.ReturnRequestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+
+@Service
+public class MediaAccessService {
+
+    public static final int MAX_SIGNED_URL_TTL_SECONDS = 600;
+    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
+    private final MediaFileRepository mediaFileRepository;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final ReturnRequestRepository returnRequestRepository;
+    private final StorageProvider storageProvider;
+    private final MediaR2Properties r2Properties;
+    private final TransactionTemplate readOnlyTxTemplate;
+    private final Clock clock;
+
+    @Autowired
+    public MediaAccessService(
+        MediaFileRepository mediaFileRepository,
+        MediaLinkRepository mediaLinkRepository,
+        ReturnRequestRepository returnRequestRepository,
+        StorageProvider storageProvider,
+        MediaR2Properties r2Properties,
+        PlatformTransactionManager transactionManager
+    ) {
+        this(
+            mediaFileRepository,
+            mediaLinkRepository,
+            returnRequestRepository,
+            storageProvider,
+            r2Properties,
+            createReadOnlyTemplate(transactionManager),
+            Clock.system(APP_ZONE)
+        );
+    }
+
+    public MediaAccessService(
+        MediaFileRepository mediaFileRepository,
+        MediaLinkRepository mediaLinkRepository,
+        ReturnRequestRepository returnRequestRepository,
+        StorageProvider storageProvider,
+        MediaR2Properties r2Properties,
+        TransactionTemplate readOnlyTxTemplate,
+        Clock clock
+    ) {
+        this.mediaFileRepository = mediaFileRepository;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.returnRequestRepository = returnRequestRepository;
+        this.storageProvider = storageProvider;
+        this.r2Properties = r2Properties;
+        this.readOnlyTxTemplate = readOnlyTxTemplate;
+        this.clock = clock;
+    }
+
+    public MediaAccessUrlResponse generateReturnEvidenceAccessUrl(
+        Long mediaId,
+        Long actorUserId,
+        boolean isAdmin,
+        Integer requestedTtlSeconds
+    ) {
+        if (actorUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
+        if (mediaId == null || mediaId <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "MEDIA_INVALID_ID", "Media ID must be positive");
+        }
+
+        int effectiveTtlSeconds = resolveAndValidateTtl(requestedTtlSeconds);
+        VerifiedPrivateMedia verified = verifyAccessInReadOnlyTx(mediaId, actorUserId, isAdmin);
+
+        String signedUrl = storageProvider.generatePresignedGetUrl(
+            verified.visibility(),
+            verified.storageKey(),
+            Duration.ofSeconds(effectiveTtlSeconds)
+        );
+        LocalDateTime expiresAt = LocalDateTime.now(clock).plusSeconds(effectiveTtlSeconds);
+        return new MediaAccessUrlResponse(signedUrl, expiresAt);
+    }
+
+    private int resolveAndValidateTtl(Integer requestedTtlSeconds) {
+        int ttl = requestedTtlSeconds != null
+            ? requestedTtlSeconds
+            : r2Properties.getSignedUrlTtlSeconds();
+
+        if (ttl <= 0 || ttl > MAX_SIGNED_URL_TTL_SECONDS) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_INVALID_TTL",
+                "Signed URL TTL must be between 1 and " + MAX_SIGNED_URL_TTL_SECONDS + " seconds"
+            );
+        }
+        return ttl;
+    }
+
+    private VerifiedPrivateMedia verifyAccessInReadOnlyTx(Long mediaId, Long actorUserId, boolean isAdmin) {
+        VerifiedPrivateMedia result = readOnlyTxTemplate.execute(status -> {
+            MediaFile media = mediaFileRepository.findById(mediaId)
+                .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
+
+            if (media.getVisibility() != MediaVisibility.PRIVATE
+                || media.getPurpose() != MediaPurpose.RETURN_EVIDENCE) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_ACCESS_URL_NOT_SUPPORTED",
+                    "Signed access URL is only supported for private return evidence"
+                );
+            }
+
+            if (media.getStatus() != MediaStatus.ATTACHED) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_INVALID_STATUS",
+                    "Media is not in ATTACHED status"
+                );
+            }
+
+            List<MediaLink> links = mediaLinkRepository.findByMediaIdAndEntityType(
+                mediaId,
+                MediaEntityType.RETURN_REQUEST
+            );
+            if (links.isEmpty()) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_NOT_LINKED_TO_RETURN",
+                    "Media is not linked to any return request"
+                );
+            }
+            if (links.size() > 1) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "MEDIA_AMBIGUOUS_LINK",
+                    "Media has multiple return request links"
+                );
+            }
+
+            Long returnRequestId = links.getFirst().getEntityId();
+            ReturnRequest returnRequest = returnRequestRepository.findAccessScopeById(returnRequestId)
+                .orElseThrow(() -> new ResourceNotFoundException("RETURN_NOT_FOUND", "Return request not found"));
+
+            Long customerId = returnRequest.getCustomer().getId();
+            if (!media.getOwner().getId().equals(customerId)) {
+                throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "You do not have permission to access this media"
+                );
+            }
+
+            boolean isCustomerOwner = customerId.equals(actorUserId);
+            boolean isSellerOwner = returnRequest.getStore() != null
+                && returnRequest.getStore().getUser() != null
+                && returnRequest.getStore().getUser().getId().equals(actorUserId);
+
+            if (!isAdmin && !isCustomerOwner && !isSellerOwner) {
+                throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "You do not have permission to access this media"
+                );
+            }
+
+            return new VerifiedPrivateMedia(media.getVisibility(), media.getStorageKey());
+        });
+
+        if (result == null) {
+            throw new IllegalStateException("Media access verification returned null");
+        }
+        return result;
+    }
+
+    private static TransactionTemplate createReadOnlyTemplate(PlatformTransactionManager transactionManager) {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setReadOnly(true);
+        return template;
+    }
+
+    private record VerifiedPrivateMedia(MediaVisibility visibility, String storageKey) {
+    }
+}

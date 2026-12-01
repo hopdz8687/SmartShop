@@ -22,6 +22,10 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
     @EntityGraph(attributePaths = {"sellerOrder", "sellerOrder.order", "customer", "store", "returnProvider"})
     Optional<ReturnRequest> findWithDetailsById(Long id);
 
+    @EntityGraph(attributePaths = {"customer", "store", "store.user"})
+    @Query("SELECT r FROM ReturnRequest r WHERE r.id = :id")
+    Optional<ReturnRequest> findAccessScopeById(@Param("id") Long id);
+
     @Query(value = "SELECT * FROM return_requests WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<ReturnRequest> lockByIdForUpdate(@Param("id") Long id);
 
