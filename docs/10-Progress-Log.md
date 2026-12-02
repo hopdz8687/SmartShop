@@ -1716,4 +1716,26 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=AdminReviewModerationControllerIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReportServiceIntegrationTest,CustomerReviewControllerIntegrationTest,PublicReviewControllerIntegrationTest,SellerReviewReplyControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 61, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; `AdminReviewModerationControllerIntegrationTest` 4/4 và toàn bộ Review tests pass 100%).
 - **Phần chưa triển khai**: Order Review Eligibility API (`GET /api/v1/orders/{orderId}/review-status`) và Frontend (`RV-05`–`RV-07`); chưa đồng bộ mã lỗi `REVIEW_REPORT_ALREADY_EXISTS` ↔ `REPORT_ALREADY_EXISTS` trong `docs/13-Review-Design.md` mục 5.4; chưa kiểm thử E2E với Cloudflare R2 thật.
-- **Trạng thái tiếp theo**: Chờ review **RV-04D** (chưa commit/push).
+- **Trạng thái tiếp theo**: Đã commit trên `main` (`05d0225`).
+
+### RV-04E – Order Review Eligibility API (02/12/2026)
+
+- **Mục tiêu**: Triển khai `GET /api/v1/orders/{orderId}/review-status` (`CUSTOMER`) trả về trạng thái đủ điều kiện tạo/sửa/xóa Store Review (cấp `SellerOrder`) và Product Review (cấp `OrderItem`) theo mục 5.2 của `docs/13-Review-Design.md`.
+- **API đã triển khai**:
+  - `GET /api/v1/orders/{orderId}/review-status` (`CUSTOMER`, `200 OK`) → `ApiResponse<OrderReviewStatusResponse>`.
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/controller/OrderReviewEligibilityController.java`: Gắn `@PreAuthorize("hasRole('CUSTOMER')")`, lấy `customerUserId` từ `@AuthenticationPrincipal CustomUserDetails`.
+  - `backend/src/main/java/com/smartshop/modules/review/service/OrderReviewEligibilityService.java`: Kiểm tra ownership qua `OrderRepository.findByIdAndUserId(...)` (`404 ORDER_NOT_FOUND`), batch-load `SellerOrder`, `OrderItem` (kèm `variant`/`product`), `StoreReview`, `ProductReview` và `ReturnRequest` locking status (`REQUESTED|APPROVED|DISPUTED|RETURN_SHIPPED|RETURN_RECEIVED|REFUNDED`), tính `canCreate`, `canEdit`, `canDelete`, `lockReason` (`ORDER_NOT_DELIVERED`, `REVIEW_HIDDEN`, `REVIEW_LOCKED_BY_RETURN`, hoặc `null`), `reviewId`, `reviewStatus`.
+  - `backend/src/main/java/com/smartshop/modules/review/dto/OrderReviewStatusResponse.java`
+  - `backend/src/main/java/com/smartshop/modules/review/dto/SellerOrderReviewStatusResponse.java`
+  - `backend/src/main/java/com/smartshop/modules/review/dto/OrderItemReviewStatusResponse.java`
+  - `backend/src/main/java/com/smartshop/modules/review/dto/ReviewEligibilityResponse.java`
+  - `backend/src/test/java/com/smartshop/modules/review/OrderReviewEligibilityControllerIntegrationTest.java`: 3 MockMvc integration tests (Spring Security filter chain đầy đủ + Hibernate `Statistics` trên `smartshop_test`) bao phủ Guest `401`, Seller/Admin `403`, Customer khác `404`, missing order `404`, đa `SellerOrder` & đa `OrderItem`, `VISIBLE`/`HIDDEN`/non-`DELIVERED`, toàn bộ 8 trạng thái `ReturnRequestStatus` (`REQUESTED..REFUNDED` khóa CREATE/EDIT nhưng giữ DELETE; `REJECTED`/`CANCELLED` mở lại), không lộ `email`/`passwordHash`, và query count cố định (`<= 9` statements).
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/order/repository/OrderItemRepository.java`: Bổ sung `findWithVariantAndProductBySellerOrderIdInOrderByIdAsc(...)` (`@EntityGraph({"variant", "variant.product"})`).
+  - `backend/src/main/java/com/smartshop/modules/returns/repository/ReturnRequestRepository.java`: Bổ sung `findLockedSellerOrderIds(...)` batch query theo `Collection<Long> sellerOrderIds`.
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`: Bổ sung `.requestMatchers(HttpMethod.GET, "/api/v1/orders/{orderId}/review-status").hasRole("CUSTOMER")`.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=OrderReviewEligibilityControllerIntegrationTest,AdminReviewModerationControllerIntegrationTest,CustomerReviewControllerIntegrationTest,PublicReviewControllerIntegrationTest,SellerReviewReplyControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,OrderHistoryIntegrationTest,ReturnIntegrationTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 70, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; `OrderReviewEligibilityControllerIntegrationTest` 3/3 và toàn bộ Review/Order/Return/Security tests pass 100%).
+- **Phần chưa triển khai**: Frontend (`RV-05`–`RV-07`); chưa đồng bộ mã lỗi `REVIEW_REPORT_ALREADY_EXISTS` ↔ `REPORT_ALREADY_EXISTS` trong `docs/13-Review-Design.md` mục 5.4; chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-04E** (chưa commit/push).

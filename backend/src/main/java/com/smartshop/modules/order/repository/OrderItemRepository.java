@@ -15,6 +15,9 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
 
     List<OrderItem> findBySellerOrderIdInOrderByIdAsc(List<Long> sellerOrderIds);
 
+    @EntityGraph(attributePaths = {"variant", "variant.product"})
+    List<OrderItem> findWithVariantAndProductBySellerOrderIdInOrderByIdAsc(List<Long> sellerOrderIds);
+
     @EntityGraph(attributePaths = {
         "sellerOrder",
         "sellerOrder.order",

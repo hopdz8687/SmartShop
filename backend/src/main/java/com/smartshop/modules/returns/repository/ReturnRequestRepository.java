@@ -14,10 +14,22 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
 public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Long> {
 
     boolean existsBySellerOrderIdAndStatusIn(Long sellerOrderId, Collection<ReturnRequestStatus> statuses);
+
+    @Query("""
+        SELECT DISTINCT rr.sellerOrder.id
+        FROM ReturnRequest rr
+        WHERE rr.sellerOrder.id IN :sellerOrderIds
+          AND rr.status IN :statuses
+        """)
+    Set<Long> findLockedSellerOrderIds(
+        @Param("sellerOrderIds") Collection<Long> sellerOrderIds,
+        @Param("statuses") Collection<ReturnRequestStatus> statuses
+    );
 
     @EntityGraph(attributePaths = {"sellerOrder", "sellerOrder.order", "customer", "store", "returnProvider"})
     Optional<ReturnRequest> findWithDetailsById(Long id);
