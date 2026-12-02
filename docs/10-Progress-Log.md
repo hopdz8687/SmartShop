@@ -1888,3 +1888,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" -Dtest=MediaValidationServiceTest test`: **5/5 passed** (`0 failures`, `0 errors`, `0 skipped`).
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **13/13 passed** (`MediaLinkServiceIntegrationTest`: 11 tests, `ReviewPersistenceAndMediaIntegrationTest`: 2 tests, `0 failures`, `0 errors`, `0 skipped`), xác nhận Media Review hoạt động bình thường.
 - **Trạng thái tiếp theo**: **Slice 1 hoàn thành – Slice 2 (`V9__add_video_shopping.sql`, Entity, Repository) chờ duyệt** (chưa commit/push).
+
+### VD-02 (Slice 2) – Database Migration V9, Video Entities & Repositories (02/12/2026)
+
+- **Phạm vi**: Triển khai schema migration, JPA Entity và Repository cho module `video` (chưa triển khai Service, Controller, DTO hoặc Frontend).
+- **Database Migration**:
+  - `backend/src/main/resources/db/migration/V9__add_video_shopping.sql`: tạo 3 bảng `videos`, `video_likes` (unique constraint `uk_video_likes_video_user` trên `(video_id, user_id)`), `video_comments` (`DATETIME(3)`, `InnoDB`, không `deleted_at`, không `ON DELETE CASCADE` ngoài ý muốn).
+- **Entity & Repository (`com.smartshop.modules.video`)**:
+  - Entities: `Video`, `VideoLike`, `VideoComment`.
+  - Repositories: `VideoRepository` (`lockByIdForUpdate`, `findWithDetailsById`, `findFeedFirstPage`, `findFeedAfterCursor`, `findByUserIdOrderByCreatedAtDescIdDesc`), `VideoLikeRepository` (`existsByVideoIdAndUserId`, `deleteByVideoIdAndUserId`, `deleteByVideoId`, `countByVideoIdIn`, `findLikedVideoIdsByUserIdAndVideoIdIn`), `VideoCommentRepository` (`lockByIdForUpdate`, `findByVideoIdOrderByCreatedAtAscIdAsc`, `deleteByVideoId`, `countByVideoIdIn`).
+- **Kiểm thử thực tế**:
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=VideoPersistenceIntegrationTest,MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **15/15 passed** (`VideoPersistenceIntegrationTest`: 2 tests, `MediaLinkServiceIntegrationTest`: 11 tests, `ReviewPersistenceAndMediaIntegrationTest`: 2 tests, `0 failures`, `0 errors`, `0 skipped`).
+- **Tồn đọng / Bước tiếp theo**: Cần nối `MediaLinkService.lockAndAuthorizeTargetEntity` (`case VIDEO`) với `VideoRepository.lockByIdForUpdate` trong Slice 3. **Slice 2 hoàn thành – chờ duyệt để chuyển sang Slice 3 (Service & Controller)**.
