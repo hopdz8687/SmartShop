@@ -155,8 +155,10 @@ Chuẩn bị toolchain/framework/dependencies và Agent instructions → smoke t
 - **Moderation & Chỉnh sửa**: Review mới mặc định `VISIBLE`. Admin ẩn (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo, và có thể khôi phục (`UNHIDE`). Customer được sửa Review `VISIBLE` không giới hạn số lần; Review `HIDDEN` không được Customer chỉnh sửa, chỉ Admin được `UNHIDE`.
 - **Statistics & Media**: Statistics tính động bằng Backend query (chưa cache); ảnh/video dùng Media module hiện có (`V6`, `media_links`).
 
-#### 2. Đề xuất kỹ thuật đang chờ duyệt (xem `docs/13-Review-Design.md`)
-- Migration `V7` dự kiến (chưa tạo file): giữ nguyên `reviews.status ENUM('VISIBLE','HIDDEN')` + `uk_reviews_order_item` và bổ sung `edited_at`; tạo mới `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs` (`fk_review_mod_logs_report ON DELETE SET NULL` và lưu `target_author_user_id` để bảo toàn audit log khi Review/Reports bị Hard Delete).
-- Thứ tự Hard Delete an toàn: khóa Review `FOR UPDATE` → `MediaLinkService.detachMedia()` (trước khi xóa Review, tránh mất target authorization và không xóa nhầm media còn được entity khác tham chiếu) → xóa `review_replies` & `review_reports` → xóa vĩnh viễn bản ghi Review → `MediaDeleteOutbox` dọn R2 bất đồng bộ.
-- API Contract (Public list/filter/summary, Customer CRUD + eligibility, Seller Reply `PUT`/`DELETE`, Customer Report, Admin Moderation).
+#### 2. Schema và API đã được Project Owner phê duyệt; V7–V8 đã triển khai
+- **Schema V7** (`V7__add_review_management.sql`): bổ sung `reviews.edited_at`; tạo `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`; giữ `fk_review_mod_logs_report ON DELETE SET NULL` và `target_author_user_id` để bảo toàn metadata kiểm duyệt khi Review/Report bị Hard Delete.
+- **Schema V8** (`V8__fix_review_moderation_log_nullable_status.sql`): đổi `review_status_before` và `review_status_after` thành nullable. Cả bốn cột trạng thái Review/Report đều nullable để chỉ ghi nhận đối tượng thực sự chuyển trạng thái.
+- **Kiểm thử theo báo cáo Agent trên `smartshop_test`**: Flyway validate/migrate thành công đến V8; `BackendApplicationTests` 1/1 PASS; xác minh schema, index/FK và INSERT/ROLLBACK cho trường hợp `DISMISS_REPORT` với cặp trạng thái Review là `NULL`. Không sửa các migration V1–V7 sau khi đã áp dụng.
+- **API Contract** tại `docs/13-Review-Design.md` đã được Project Owner phê duyệt.
+- Thứ tự Hard Delete bắt buộc: khóa Review `FOR UPDATE` → `MediaLinkService.detachMedia()` trước khi xóa Review → xóa `review_replies` và `review_reports` → xóa vĩnh viễn Review → `MediaDeleteOutbox` dọn R2 bất đồng bộ.
 
