@@ -326,7 +326,7 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
    - **Customer Hard Delete Review thì `review_replies` và `review_reports` bị xóa cùng transaction**.
    - **Moderation Log tồn tại sau khi Report bị xóa** và **`report_id` chuyển `NULL` khi Report liên quan bị xóa** (`ON DELETE SET NULL`).
    - **Moderation Log tồn tại sau khi Review bị Hard Delete**.
-   - **Metadata kiểm duyệt vẫn được bảo toàn** (`review_type`, `review_id`, `target_author_user_id`, `actor_user_id`, `action`, `previous_status`, `new_status`, `reason`, `created_at`).
+   - **Metadata kiểm duyệt vẫn được bảo toàn** (`review_type`, `review_id`, `target_author_user_id`, `actor_user_id`, `action`, `review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`, `reason`, `created_at`).
    - **Không có snapshot nội dung Review trong Moderation Log** (không lưu `comment`, `rating`, media của Review).
 7. **Media Cleanup & Rollback**:
    - Chặn gắn media của user khác (`403`), sai purpose (`400`), vượt quá 5 ảnh hoặc 1 video (`400`).
