@@ -1938,3 +1938,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử trình duyệt sống với Backend đang chạy trong phiên này.
 - **Trạng thái tiếp theo**: **VD-03 hoàn thành – chờ duyệt / chuyển sang VD-04 (Upload & Product Tagging UI)** (chưa commit/push).
+
+### VD-04A – Video Publishing Experience (Frontend) (02/12/2026)
+
+- **Phạm vi**: Frontend (`frontend/`) triển khai luồng đăng Video Shopping cho `CUSTOMER` và `SELLER`; không thay đổi Backend hoặc Database.
+- **Media & API tích hợp**:
+  - `frontend/src/features/media/utils/mediaValidation.js`: bổ sung `VIDEO_SHOPPING` (chỉ nhận `MP4`/`WebM`, tối đa `50 MB`).
+  - `frontend/src/features/video/api/videoApi.js` & `useVideos.js`: bổ sung `publishVideo` (`POST /api/v1/videos`) và `usePublishVideoMutation`.
+  - Tái sử dụng `mediaApi.uploadMedia` (với `onUploadProgress` thực tế) và `catalogApi.searchPublicProducts` (`GET /api/v1/products/search`).
+- **UI/UX Components & Routing**:
+  - `frontend/src/features/video/components/VideoProductPicker.jsx`: tìm kiếm sản phẩm công khai SmartShop (không giới hạn Store), hiển thị ảnh, tên, Store, giá và nút bỏ chọn.
+  - `frontend/src/features/video/pages/VideoCreatePage.jsx` (`/videos/create`): dropzone & preview dọc 9:16 (Play/Pause, Mute, giải phóng `ObjectURL` khi đổi file/unmount), tiến trình upload thực tế, caption ≤ 2.000 ký tự, chống submit trùng, giữ `mediaId` để retry khi bước tạo Video lỗi.
+  - `AppRouter.jsx`, `VideoFeedPage.jsx`, `MyVideosPage.jsx`: bảo vệ `/videos/create` cho `CUSTOMER`/`SELLER` và thêm nút `Đăng video`.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong các file VD-04A** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử trình duyệt sống với Backend và Cloudflare R2 thật trong phiên này.
+- **Trạng thái tiếp theo**: **VD-04A hoàn thành – chờ duyệt** (chưa commit/push).

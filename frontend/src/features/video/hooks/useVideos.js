@@ -182,3 +182,17 @@ export function useDeleteVideoMutation() {
     },
   })
 }
+
+export function usePublishVideoMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ mediaId, caption, productId }) => {
+      const res = await videoApi.publishVideo({ mediaId, caption, productId })
+      return res.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: videoKeys.all })
+    },
+  })
+}

@@ -27,6 +27,7 @@ import { AdminReviewModerationPage } from '@/features/review/pages/AdminReviewMo
 import { VideoFeedPage } from '@/features/video/pages/VideoFeedPage'
 import { VideoDetailPage } from '@/features/video/pages/VideoDetailPage'
 import { MyVideosPage } from '@/features/video/pages/MyVideosPage'
+import { VideoCreatePage } from '@/features/video/pages/VideoCreatePage'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
 import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
@@ -65,6 +66,7 @@ export function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER']} />}>
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/videos/me" element={<MyVideosPage />} />
+          <Route path="/videos/create" element={<VideoCreatePage />} />
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>

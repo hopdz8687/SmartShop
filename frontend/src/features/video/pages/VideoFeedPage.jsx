@@ -7,6 +7,7 @@ import {
   Clapperboard,
   Film,
   Loader2,
+  Plus,
   RefreshCw,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -166,12 +167,20 @@ export function VideoFeedPage() {
 
           <div className="flex items-center gap-2">
             {canManageOwnVideos && (
-              <Button asChild variant="outline" size="sm" className="cursor-pointer">
-                <Link to="/videos/me">
-                  <Film className="size-4" aria-hidden="true" />
-                  Video của tôi
-                </Link>
-              </Button>
+              <>
+                <Button asChild variant="outline" size="sm" className="cursor-pointer">
+                  <Link to="/videos/me">
+                    <Film className="size-4" aria-hidden="true" />
+                    Video của tôi
+                  </Link>
+                </Button>
+                <Button asChild size="sm" className="cursor-pointer">
+                  <Link to="/videos/create">
+                    <Plus className="size-4" aria-hidden="true" />
+                    Đăng video
+                  </Link>
+                </Button>
+              </>
             )}
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   Heart,
   MessageCircle,
   Play,
+  Plus,
   RefreshCw,
   ShoppingBag,
   Trash2,
@@ -71,11 +72,19 @@ export function MyVideosPage() {
               </p>
             </div>
           </div>
-          {pageData && (
-            <Badge variant="secondary" className="tabular-nums">
-              {pageData.totalElements ?? 0} video
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {pageData && (
+              <Badge variant="secondary" className="tabular-nums">
+                {pageData.totalElements ?? 0} video
+              </Badge>
+            )}
+            <Button asChild size="sm" className="cursor-pointer">
+              <Link to="/videos/create">
+                <Plus className="size-4" aria-hidden="true" />
+                Đăng video
+              </Link>
+            </Button>
+          </div>
         </div>
 
         {myVideosQuery.isLoading ? (

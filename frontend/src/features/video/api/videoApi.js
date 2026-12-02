@@ -27,6 +27,18 @@ export const videoApi = {
     return res.data
   },
 
+  async publishVideo({ mediaId, caption, productId }) {
+    const payload = { mediaId }
+    if (caption && caption.trim()) {
+      payload.caption = caption.trim()
+    }
+    if (productId !== null && productId !== undefined) {
+      payload.productId = productId
+    }
+    const res = await apiClient.post('/videos', payload)
+    return res.data
+  },
+
   async likeVideo(videoId) {
     const res = await apiClient.post(`/videos/${videoId}/likes`)
     return res.data

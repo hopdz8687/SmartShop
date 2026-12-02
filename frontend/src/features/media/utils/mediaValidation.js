@@ -9,6 +9,7 @@ export const MEDIA_PURPOSES = [
   'PRODUCT_REVIEW',
   'STORE_REVIEW',
   'RETURN_EVIDENCE',
+  'VIDEO_SHOPPING',
 ]
 
 const IMAGE_ONLY_PURPOSES = new Set([
@@ -18,10 +19,13 @@ const IMAGE_ONLY_PURPOSES = new Set([
   'PRODUCT_IMAGE',
 ])
 
+const VIDEO_ONLY_PURPOSES = new Set(['VIDEO_SHOPPING'])
+
 const VIDEO_SUPPORTED_PURPOSES = new Set([
   'PRODUCT_REVIEW',
   'STORE_REVIEW',
   'RETURN_EVIDENCE',
+  'VIDEO_SHOPPING',
 ])
 
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp'])
@@ -38,6 +42,9 @@ export function purposeSupportsVideo(purpose) {
 }
 
 export function getDefaultAcceptForPurpose(purpose) {
+  if (VIDEO_ONLY_PURPOSES.has(purpose)) {
+    return 'video/mp4,video/webm,.mp4,.webm'
+  }
   if (purposeSupportsVideo(purpose)) {
     return 'image/jpeg,image/png,image/webp,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.mp4,.webm'
   }
@@ -101,9 +108,11 @@ export function validateMediaFile(file, purpose) {
     return {
       valid: false,
       errorCode: 'MEDIA_UNSUPPORTED_FORMAT',
-      message: purposeSupportsVideo(purpose)
-        ? 'Định dạng không được hỗ trợ. Chỉ chấp nhận ảnh JPG, PNG, WebP hoặc video MP4, WebM.'
-        : 'Định dạng không được hỗ trợ. Chỉ chấp nhận ảnh JPG, PNG, WebP.',
+      message: VIDEO_ONLY_PURPOSES.has(purpose)
+        ? 'Định dạng không được hỗ trợ. Chỉ chấp nhận video MP4 hoặc WebM.'
+        : purposeSupportsVideo(purpose)
+          ? 'Định dạng không được hỗ trợ. Chỉ chấp nhận ảnh JPG, PNG, WebP hoặc video MP4, WebM.'
+          : 'Định dạng không được hỗ trợ. Chỉ chấp nhận ảnh JPG, PNG, WebP.',
     }
   }
 
@@ -112,6 +121,14 @@ export function validateMediaFile(file, purpose) {
       valid: false,
       errorCode: 'MEDIA_PURPOSE_TYPE_MISMATCH',
       message: 'Mục đích này chỉ hỗ trợ tải lên hình ảnh (JPG, PNG, WebP).',
+    }
+  }
+
+  if (mediaType !== 'VIDEO' && VIDEO_ONLY_PURPOSES.has(purpose)) {
+    return {
+      valid: false,
+      errorCode: 'MEDIA_PURPOSE_TYPE_MISMATCH',
+      message: 'Video Shopping chỉ hỗ trợ tệp video MP4 hoặc WebM.',
     }
   }
 
