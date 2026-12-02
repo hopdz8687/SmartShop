@@ -1501,3 +1501,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Đồng bộ Test Plan/metadata audit, không còn dùng cặp trường chung `previous_status`/`new_status`.
 - **Phạm vi**: Documentation only. **Không** tạo/chạy Migration V7, không sửa Backend/Frontend, không chạy test vì không có thay đổi code.
 - **Trạng thái tiếp theo**: RV-01 vẫn chờ Project Owner phê duyệt cuối Schema V7 và API Contract trước khi bắt đầu RV-02.
+
+
+### RV-02-FIX2 – Đồng bộ tài liệu Schema V7–V8 sau phê duyệt/triển khai (02/12/2026)
+
+- **Mục tiêu**: Đồng bộ trạng thái thiết kế Review, Decision Log và Progress Log theo quyết định đã được Project Owner phê duyệt và các migration V7–V8 đã push lên `main`.
+- **Thay đổi tài liệu**:
+  - `docs/13-Review-Design.md`: Chuyển trạng thái RV-01 sang đã duyệt; đánh dấu Schema V7–V8 đã triển khai; bổ sung SQL V8 và ghi nhận bốn cột trạng thái Moderation Log đều nullable; đồng bộ `report_status_before/after` thành `VARCHAR(20)` theo schema thực tế.
+  - `docs/12-Decision-Log.md`: Ghi nhận Schema V7–V8 và API Contract đã được duyệt; cập nhật mô tả migration và kết quả kiểm thử theo báo cáo Agent.
+- **Phạm vi**: Documentation only. Không sửa migration, Java, React hoặc database; không chạy lại test trong task đồng bộ tài liệu này.
+- **Kiểm thử được ghi nhận**: Theo báo cáo Agent RV-02-FIX1 trên `smartshop_test`: Flyway validate/migrate đến V8 thành công; `BackendApplicationTests` 1/1 PASS; xác minh nullable, index/FK và INSERT/ROLLBACK thành công.
+- **Trạng thái tiếp theo**: Chuyển sang RV-03 – Backend Review, bắt đầu bằng rà soát hiện trạng Entity/Repository và kế hoạch triển khai theo từng phần.
