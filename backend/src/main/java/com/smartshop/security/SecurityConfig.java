@@ -59,6 +59,13 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/search", "/api/v1/products/{id}").permitAll()
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/v1/products/{productId}/reviews",
+                    "/api/v1/products/{productId}/reviews/summary",
+                    "/api/v1/stores/{storeId}/reviews",
+                    "/api/v1/stores/{storeId}/reviews/summary"
+                ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/vouchers", "/api/v1/vouchers/{code}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

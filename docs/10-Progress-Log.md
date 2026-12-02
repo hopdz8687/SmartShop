@@ -1639,3 +1639,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=PublicReviewQueryServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 33, Failures: 0, Errors: 0, Skipped: 0**.
 - **Phần chưa triển khai**: Public/Customer/Seller/Admin Controllers & `SecurityConfig` (`RV-04`), Frontend (`RV-05`–`RV-07`); chưa kiểm thử E2E với Cloudflare R2 thật.
 - **Trạng thái tiếp theo**: Chờ review **RV-03G1** (chưa commit/push).
+
+### RV-04A – Public Review Controller (02/12/2026)
+
+- **Mục tiêu**: Triển khai 4 endpoint Public Review API tái sử dụng hoàn toàn `PublicReviewQueryService` và mở quyền truy cập công khai trong `SecurityConfig`.
+- **API đã triển khai**:
+  - `GET /api/v1/products/{productId}/reviews` (`PUBLIC`) → `ApiResponse<Page<ProductReviewResponse>>`
+  - `GET /api/v1/products/{productId}/reviews/summary` (`PUBLIC`) → `ApiResponse<ReviewSummaryResponse>`
+  - `GET /api/v1/stores/{storeId}/reviews` (`PUBLIC`) → `ApiResponse<Page<StoreReviewResponse>>`
+  - `GET /api/v1/stores/{storeId}/reviews/summary` (`PUBLIC`) → `ApiResponse<ReviewSummaryResponse>`
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/controller/PublicReviewController.java`
+  - `backend/src/test/java/com/smartshop/modules/review/PublicReviewControllerIntegrationTest.java`: 2 MockMvc integration tests (với Spring Security filter chain đầy đủ) bao phủ guest access (không token), `VISIBLE`/`HIDDEN`, filter (`rating`, `mediaFilter`, `hasComment`), pagination & cap `size <= 50`, `404 PRODUCT_NOT_FOUND` / `STORE_NOT_FOUND`, `400` invalid query params, wrapper `ApiResponse<T>`, và không lộ `email`/`passwordHash`.
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`: Chỉ bổ sung `HttpMethod.GET` `.permitAll()` cho 4 route Public Review nêu trên; không thay đổi JWT authentication hoặc quyền `CUSTOMER`, `SELLER`, `ADMIN`.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=PublicReviewControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 50, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; toàn bộ Review tests và `PublicReviewControllerIntegrationTest` pass 100%).
+- **Phần chưa triển khai**: Customer Review Controller, Seller Reply Controller, Customer Report Controller, Admin Moderation Controller và Frontend (`RV-05`–`RV-07`); chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-04A** (chưa commit/push).
