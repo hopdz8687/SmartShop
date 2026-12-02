@@ -1556,4 +1556,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 13, Failures: 0, Errors: 0, Skipped: 0**.
 - **Phần chưa triển khai**: Store Review, Seller Reply, Report, Admin Moderation, Statistics, Public/Customer Controller và Frontend.
-- **Trạng thái tiếp theo**: Chờ review **RV-03D1** (chưa commit/push).
+- **Trạng thái**: Đã commit trên `main` (`3329759`).
+
+### RV-03D2 – Store Review Service (02/12/2026)
+
+- **Mục tiêu**: Triển khai `StoreReviewService` cho nghiệp vụ **Store Review CRUD** (CREATE, EDIT, HARD DELETE), kiểm tra quyền sở hữu `SellerOrder`, trạng thái `DELIVERED`, khóa `ReturnRequest` và tích hợp `MediaLinkService` (chưa triển khai Seller Reply, Report, Moderation, Statistics, Controller hay Frontend).
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/StoreReviewService.java`:
+    - **CREATE (`createStoreReview`)**: Khóa `SellerOrder` bằng `lockByIdForUpdate()`, kiểm tra sở hữu `sellerOrder.order.user.id == customerId`, xác minh `DELIVERED`, khóa khi `ReturnRequest` thuộc `REQUESTED|APPROVED|DISPUTED|RETURN_SHIPPED|RETURN_RECEIVED|REFUNDED`, chặn trùng `SellerOrder` (bắt `DataIntegrityViolationException` → `409 REVIEW_ALREADY_EXISTS`), gắn đúng `Store` của `SellerOrder`, tạo `VISIBLE`, attach media (tối đa 5 ảnh + 1 video) qua `MediaLinkService.attachMedia()`.
+    - **EDIT (`updateStoreReview`)**: Khóa `StoreReview` `FOR UPDATE`, kiểm tra tác giả, chặn khi `HIDDEN` (`409 REVIEW_HIDDEN`), khóa `SellerOrder` & chặn khi `ReturnRequest` thuộc nhóm khóa, cập nhật bản ghi hiện có + `editedAt`, reconcile diff `mediaIds` (detach/attach + giữ thứ tự `displayOrder`).
+    - **HARD DELETE (`deleteStoreReview`)**: Cho phép cả `VISIBLE` và `HIDDEN`, vẫn cho phép khi `ReturnRequest` đang xử lý hoặc `REFUNDED`; thực hiện đúng thứ tự trong transaction: khóa `StoreReview` `FOR UPDATE` → `MediaLinkService.detachMedia()` khi Review còn tồn tại → xóa `ReviewReply` (`ReviewType.STORE`) → xóa `ReviewReport` (`ReviewType.STORE`, bảo toàn `review_moderation_logs` với `report_id = NULL`) → xóa vĩnh viễn `StoreReview`.
+  - `backend/src/test/java/com/smartshop/modules/review/StoreReviewServiceIntegrationTest.java`: 5 integration tests bao phủ đầy đủ CREATE, EDIT, HARD DELETE, ReturnRequest locking, Media attach/detach/rollback, concurrency và tạo lại Review sau Hard Delete.
+- **File chỉnh sửa**: Không có file Java/React nào bị chỉnh sửa ngoài `docs/10-Progress-Log.md`.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 18, Failures: 0, Errors: 0, Skipped: 0** (`StoreReviewServiceIntegrationTest`: 5/5, `ProductReviewServiceIntegrationTest`: 6/6, `ReviewPersistenceAndMediaIntegrationTest`: 2/2, `ReviewDtoAndMapperTest`: 4/4, `BackendApplicationTests`: 1/1).
+- **Vấn đề còn tồn tại / Phần chưa triển khai**: Seller Reply (`RV-03E`), Customer Report & Admin Moderation (`RV-03F`), Public List/Filter/Statistics, Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-03D2** (chưa commit/push).
