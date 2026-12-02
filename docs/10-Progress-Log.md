@@ -1759,3 +1759,13 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/assets/index-*.js`, `built in 3.17s`), 0 errors.
 - **Phần chưa triển khai**: Form Customer tạo/sửa/xóa Review & Report, Seller Reply Management, Admin Moderation UI (`RV-05B`–`RV-07`); chưa kiểm thử trực tiếp trên trình duyệt sống trong phiên này (chỉ kiểm tra tĩnh qua `oxlint` và `vite build`).
 - **Trạng thái tiếp theo**: Chờ review **RV-05A** (chưa commit/push).
+
+### RV-05A-FIX1 – Fix Product Review Section Desktop Grid Layout (02/12/2026)
+
+- **Nguyên nhân gốc**: Trong `ProductDetailPage.jsx`, container cha dùng `grid gap-6 lg:grid-cols-12` (gallery `lg:col-span-5`, thông tin sản phẩm `lg:col-span-7`), còn `<ReviewSection />` là phần tử con trực tiếp chưa có `lg:col-span-12` nên bị CSS Grid xếp vào 1/12 cột trên desktop.
+- **File chỉnh sửa**:
+  - `frontend/src/features/review/components/ReviewSection.jsx`: Cập nhật `className` của `<section>` thành `min-w-0 w-full lg:col-span-12 space-y-4 border-t border-border/60 pt-6`; giữ nguyên cấu trúc `ProductDetailPage.jsx` và không ảnh hưởng `StoreDetailPage.jsx`.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors** (3 warnings sẵn có ở file cũ).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.95s`, 0 errors).
+- **Trạng thái tiếp theo**: Chờ review **RV-05A-FIX1** (chưa commit/push).

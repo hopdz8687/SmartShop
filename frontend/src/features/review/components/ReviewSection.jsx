@@ -81,7 +81,7 @@ export function ReviewSection({ targetType = 'PRODUCT', targetId, title }) {
   return (
     <section
       aria-labelledby={`review-section-heading-${targetType}-${targetId}`}
-      className="space-y-4 border-t border-border/60 pt-6"
+      className="min-w-0 w-full lg:col-span-12 space-y-4 border-t border-border/60 pt-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
