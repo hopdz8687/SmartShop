@@ -143,22 +143,18 @@ Chuẩn bị toolchain/framework/dependencies và Agent instructions → smoke t
 
 ### Review & Moderation (RV-01 – Cập nhật 02/12/2026)
 
-#### 1. Quyết định đã được chủ dự án xác nhận
+#### 1. Quyết định đã được Project Owner xác nhận
 - **Product Review**: Chỉ Customer sở hữu `OrderItem` đánh giá khi `SellerOrder` = `DELIVERED`; tối đa 1 Review đang tồn tại/`OrderItem`; `rating` `1–5` bắt buộc; `comment` tùy chọn; 4 tiêu chí chỉ là gợi ý viết nhận xét (không chấm sao riêng).
 - **Store Review**: Chỉ Customer sở hữu `SellerOrder` đánh giá Store khi `SellerOrder` = `DELIVERED`; tối đa 1 Review đang tồn tại/`SellerOrder`; `rating` `1–5` bắt buộc; `comment` tùy chọn; 4 tiêu chí chỉ là gợi ý viết nhận xét (không chấm sao riêng).
-- **Xóa & Đánh giá lại**: Customer xóa Review bằng **HARD DELETE** (xóa vĩnh viễn bản ghi Review); sau khi xóa, Customer **được phép tạo Review mới** cho cùng `OrderItem`/`SellerOrder` nếu vẫn đáp ứng điều kiện nghiệp vụ.
-- **Chỉnh sửa & Phản hồi**: Customer sửa Review không giới hạn số lần (cập nhật bản ghi hiện có). Mỗi Review có tối đa 1 **Seller Reply** chính thức; Seller được sửa phản hồi không giới hạn số lần.
-- **Moderation & Trạng thái**: Review mới mặc định `VISIBLE`. Admin ẩn (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo, và có thể khôi phục (`UNHIDE`). Review đang `HIDDEN` không được Customer chỉnh sửa; chỉ Admin có quyền `UNHIDE`.
-- **Return/Refund**: Khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`): **khóa tạo/sửa** Review, **vẫn cho phép Customer xóa** Review của mình. Khi `ReturnRequest = REFUNDED`: **khóa tạo/sửa** Review.
+- **Quyết định 1 – Hard Delete Review (kể cả `HIDDEN`) & Tạo lại**: Customer xóa Review bằng **HARD DELETE** (xóa vĩnh viễn bản ghi Review, không dùng soft-delete), **kể cả khi Review đang `HIDDEN`**; sau khi xóa, Customer được phép tạo Review mới cho cùng `OrderItem`/`SellerOrder` nếu vẫn đáp ứng điều kiện nghiệp vụ; phải bảo toàn `review_moderation_logs` sau khi Review bị xóa.
+- **Quyết định 2 – Return / Refund & `REFUNDED`**: Khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`) hoặc ở trạng thái `REFUNDED`: **khóa `CREATE` và `EDIT`**, nhưng **vẫn cho phép Customer Hard Delete** Review của chính mình (không áp dụng nhầm quy tắc khóa `CREATE`/`EDIT` cho `DELETE`).
+- **Quyết định 3 – Seller Reply**: Mỗi Review có tối đa 1 **Seller Reply** chính thức; Seller sở hữu Store được **tạo Reply**, **sửa không giới hạn số lần** (`updated_at` cập nhật) và **xóa Reply** của Store mình; không được thao tác Reply của Store khác; không được sửa nội dung/`rating`/media của Customer; không cho phép tạo/sửa Reply khi Review đang `HIDDEN`; khi Customer Hard Delete Review, Reply tương ứng phải bị xóa cùng transaction.
+- **Moderation & Chỉnh sửa**: Review mới mặc định `VISIBLE`. Admin ẩn (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo, và có thể khôi phục (`UNHIDE`). Customer được sửa Review `VISIBLE` không giới hạn số lần; Review `HIDDEN` không được Customer chỉnh sửa, chỉ Admin được `UNHIDE`.
 - **Statistics & Media**: Statistics tính động bằng Backend query (chưa cache); ảnh/video dùng Media module hiện có (`V6`, `media_links`).
 
 #### 2. Đề xuất kỹ thuật đang chờ duyệt (xem `docs/13-Review-Design.md`)
-- Migration `V7` dự kiến (chưa tạo file): giữ nguyên `reviews.status ENUM('VISIBLE','HIDDEN')` + `uk_reviews_order_item` và bổ sung `edited_at`; tạo mới `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs` (`fk_review_mod_logs_report ON DELETE SET NULL` để bảo toàn lịch sử kiểm duyệt khi Review/Reports bị Hard Delete).
+- Migration `V7` dự kiến (chưa tạo file): giữ nguyên `reviews.status ENUM('VISIBLE','HIDDEN')` + `uk_reviews_order_item` và bổ sung `edited_at`; tạo mới `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs` (`fk_review_mod_logs_report ON DELETE SET NULL` và lưu `target_author_user_id` để bảo toàn audit log khi Review/Reports bị Hard Delete).
 - Thứ tự Hard Delete an toàn: khóa Review `FOR UPDATE` → `MediaLinkService.detachMedia()` (trước khi xóa Review, tránh mất target authorization và không xóa nhầm media còn được entity khác tham chiếu) → xóa `review_replies` & `review_reports` → xóa vĩnh viễn bản ghi Review → `MediaDeleteOutbox` dọn R2 bất đồng bộ.
 - API Contract (Public list/filter/summary, Customer CRUD + eligibility, Seller Reply `PUT`/`DELETE`, Customer Report, Admin Moderation).
-
-#### 3. Điểm lưu ý cần xác nhận trước RV-02
-1. Có cho phép Customer Hard Delete Review đang ở trạng thái `HIDDEN` (bị Admin ẩn) để tạo Review mới không, hay khóa xóa khi `HIDDEN`?
-2. Khi `ReturnRequest = REFUNDED`, có cho phép Customer xóa Review cũ hay khóa cả xóa?
-3. Seller có được xóa Reply của mình (`DELETE`) hay chỉ được sửa (`PUT`)?
+- Chi tiết kỹ thuật chờ xác nhận: Seller có được `DELETE` Reply của chính mình khi Review đang `HIDDEN` không (đề xuất: cho phép xóa Reply miễn Review còn tồn tại; tạo/sửa Reply vẫn chặn khi `HIDDEN`).
 

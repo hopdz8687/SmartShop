@@ -1486,8 +1486,8 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 
 ### RV-00 & RV-01 – Audit & Thiết kế Product Review / Store Review (Cập nhật 02/12/2026)
 
-- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và hoàn thiện tài liệu thiết kế `RV-01` theo các quyết định nghiệp vụ đã được chủ dự án chốt (Design Only — không sửa code, không tạo/chạy migration).
+- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và hoàn thiện tài liệu thiết kế `RV-01` theo 3 quyết định nghiệp vụ mới đã được Project Owner xác nhận (Design Only — không sửa code, không tạo/chạy migration).
 - **Tài liệu đã lập/cập nhật**:
-  - `docs/13-Review-Design.md`: Cập nhật thiết kế **Hard Delete** (loại bỏ hoàn toàn soft-delete), cho phép tạo Review mới sau khi xóa, giữ `UNIQUE` trên `order_item_id`/`seller_order_id`, bảo toàn `review_moderation_logs` (`ON DELETE SET NULL`), thứ tự detach Media an toàn qua `MediaLinkService.detachMedia()` trước khi xóa bản ghi Review, Seller Reply tối đa 1 phản hồi/Review và sửa không giới hạn, ma trận ReturnRequest riêng cho `CREATE`/`EDIT`/`DELETE` (khóa `CREATE`/`EDIT` khi đang Return hoặc `REFUNDED`, cho phép `DELETE` khi đang Return), khóa sửa khi `HIDDEN`, Statistics động và Test Plan 10 nhóm.
-  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ các quyết định đã xác nhận, đề xuất kỹ thuật V7/API chờ duyệt và 3 điểm lưu ý trước RV-02.
-- **Trạng thái**: **RV-01** chờ chủ dự án duyệt thiết kế sửa đổi trước khi sang **RV-02**.
+  - `docs/13-Review-Design.md`: Cập nhật đầy đủ 3 quyết định mới: (1) Customer được Hard Delete Review kể cả khi đang `HIDDEN` và tạo lại Review mới nếu đủ điều kiện, bảo toàn `review_moderation_logs`; (2) `ReturnRequest = REFUNDED` khóa `CREATE`/`EDIT` nhưng vẫn cho phép `DELETE`; (3) Seller Reply tối đa 1 phản hồi/Review, cho phép tạo, sửa không giới hạn và xóa Reply của Store mình, chặn tạo/sửa khi `HIDDEN`, xóa cùng transaction khi Review bị Hard Delete. Bổ sung đủ 12 test cases trong Test Plan và phân tích rủi ro kỹ thuật.
+  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ 3 quyết định đã xác nhận, phân tách rõ phần đề xuất kỹ thuật V7/API Contract đang chờ duyệt.
+- **Trạng thái**: **RV-01 – DESIGN UPDATED, WAITING FOR FINAL OWNER REVIEW.**

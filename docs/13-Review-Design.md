@@ -1,17 +1,17 @@
-# 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Bản sửa đổi)
+# 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Bản hoàn thiện chờ duyệt cuối)
 
 **Ngày cập nhật:** 02/12/2026  
-**Trạng thái tài liệu:** **DESIGN ONLY – Đang chờ chủ dự án duyệt thiết kế sửa đổi trước khi sang RV-02**  
+**Trạng thái:** **RV-01 – DESIGN UPDATED, WAITING FOR FINAL OWNER REVIEW**  
 **Tham chiếu:** `AGENTS.md`, `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`, `docs/02-Requirements.md`, `docs/06-Database-Design.md`, `docs/12-Decision-Log.md` (ADR-019, ADR-020, ADR-026), kết quả audit `RV-00`, `V1__init_schema.sql`, `V4__add_return_requests_table.sql`, `V6__add_media_management.sql`.
 
 > [!IMPORTANT]
 > Tài liệu này phân tách rõ:
-> - **[ĐÃ XÁC NHẬN]**: Quy tắc nghiệp vụ đã được chủ dự án chốt cho RV-01.
-> - **[ĐỀ XUẤT KỸ THUẬT]**: Thiết kế Schema V7, API Contract, Hard Delete ordering, Moderation Logs, Media & Statistics đang chờ duyệt — **chưa phải quyết định chính thức**.
+> - **[ĐÃ XÁC NHẬN]**: Các quyết định nghiệp vụ đã được Project Owner chốt chính thức.
+> - **[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]**: Thiết kế Schema V7, API Contract, thứ tự thực thi và chi tiết kỹ thuật đang chờ Project Owner duyệt trước khi sang `RV-02`.
 
 ---
 
-## 1. Quyết định nghiệp vụ đã được chủ dự án xác nhận `[ĐÃ XÁC NHẬN]`
+## 1. Quyết định nghiệp vụ đã được Project Owner xác nhận `[ĐÃ XÁC NHẬN]`
 
 ### 1.1. Product Review
 - Chỉ Customer sở hữu `OrderItem` (`orders.user_id = currentUserId`) được đánh giá khi `SellerOrder` chứa `OrderItem` đó ở trạng thái `DELIVERED`.
@@ -28,52 +28,71 @@
   `Tư vấn và hỗ trợ khách hàng`, `Thái độ phục vụ`, `Tốc độ xử lý đơn hàng`, `Đóng gói và chuẩn bị hàng`.
 
 ### 1.3. Quy tắc chung đã chốt
-1. Customer xóa Review bằng **HARD DELETE** – xóa vĩnh viễn bản ghi Review.
-2. Sau khi xóa, Customer **được phép tạo Review mới** cho cùng `OrderItem`/`SellerOrder` nếu vẫn đáp ứng điều kiện nghiệp vụ.
-3. Customer được sửa Review của chính mình không giới hạn số lần; chỉnh sửa cập nhật bản ghi hiện có, không tạo bản ghi mới.
-4. Mỗi Review có tối đa **một Seller Reply** chính thức. Seller được sửa phản hồi không giới hạn số lần.
-5. Review mới tạo mặc định có trạng thái `VISIBLE`. Admin chỉ ẩn Review (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo; Admin có thể khôi phục Review (`UNHIDE` về `VISIBLE`).
-6. Khi `ReturnRequest` đang xử lý: **khóa tạo/sửa** Review nhưng **vẫn cho phép Customer xóa** Review của mình.
-7. Khi `ReturnRequest = REFUNDED`: **khóa tạo/sửa** Review.
-8. Review đang ở trạng thái `HIDDEN` **không được Customer chỉnh sửa**; chỉ Admin có quyền quyết định `UNHIDE`.
-9. Statistics tính động bằng Backend query, chưa sử dụng cache.
-10. Product Review và Store Review sử dụng Media module hiện tại (`V6`).
+1. **Hard Delete & Tạo lại Review**:
+   - Customer xóa Review của chính mình bằng **HARD DELETE** – xóa vĩnh viễn bản ghi Review (không giữ bản ghi Review cũ dưới dạng soft-delete).
+   - Customer được phép Hard Delete Review của chính mình **kể cả khi Review đang ở trạng thái `HIDDEN`**.
+   - Sau khi xóa (dù xóa Review `VISIBLE` hay `HIDDEN`), Customer **được phép tạo Review mới** cho cùng `OrderItem`/`SellerOrder` nếu vẫn đáp ứng đầy đủ điều kiện nghiệp vụ.
+   - Phải bảo toàn `review_moderation_logs` sau khi Review bị xóa; việc xóa Review không được làm mất các audit log kiểm duyệt đã phát sinh.
+2. **Chỉnh sửa Review**:
+   - Customer được sửa Review của chính mình không giới hạn số lần; chỉnh sửa cập nhật bản ghi hiện có, không tạo bản ghi mới.
+   - Review đang ở trạng thái `HIDDEN` **không được Customer chỉnh sửa**; chỉ Admin có quyền quyết định `UNHIDE`.
+3. **Seller Reply**:
+   - Mỗi Review có tối đa **một Seller Reply** chính thức.
+   - Seller sở hữu Store được **tạo Reply**, **sửa không giới hạn số lần** (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình.
+   - Seller không được thao tác Reply của Store khác.
+   - Không được sửa nội dung, `rating` hoặc media của Customer thông qua chức năng Reply.
+   - Không cho phép tạo/sửa Reply khi Review đang `HIDDEN`.
+   - Khi Customer Hard Delete Review, Reply tương ứng phải được xóa cùng transaction.
+4. **Moderation**:
+   - Review mới mặc định có trạng thái `VISIBLE`.
+   - Admin chỉ ẩn Review (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo; Admin có thể khôi phục Review (`UNHIDE` về `VISIBLE`).
+5. **Return / Refund**:
+   - Khi `ReturnRequest` đang xử lý (`REQUESTED`, `APPROVED`, `DISPUTED`, `RETURN_SHIPPED`, `RETURN_RECEIVED`): **khóa `CREATE` và `EDIT`**, nhưng **vẫn cho phép Customer Hard Delete** Review của chính mình.
+   - Khi `ReturnRequest = REFUNDED`: **khóa `CREATE` và `EDIT`**, nhưng **vẫn cho phép Customer Hard Delete** Review của chính mình (không áp dụng nhầm quy tắc khóa `CREATE`/`EDIT` cho `DELETE`).
+6. **Statistics & Media**:
+   - Statistics tính động bằng Backend query, chưa sử dụng cache.
+   - Product Review và Store Review sử dụng Media module hiện tại (`V6`).
 
 ---
 
-## 2. Thiết kế Database & Hard Delete (Đề xuất Migration V7)
+## 2. Thiết kế Database, Hard Delete & Moderation Audit
 
 ### 2.1. Đối chiếu hiện trạng DDL V1–V6
 - `V1__init_schema.sql` đã có bảng `reviews` (`id`, `user_id`, `product_id`, `order_item_id`, `rating` `1..5`, `comment`, `status ENUM('VISIBLE','HIDDEN')`, `created_at`, `updated_at`, `UNIQUE KEY uk_reviews_order_item(order_item_id)`).
 - `V6__add_media_management.sql` đã có `media_files` và `media_links(media_id, entity_type, entity_id, display_order)` với `MediaEntityType.PRODUCT_REVIEW`, `MediaEntityType.STORE_REVIEW` — **tái sử dụng trực tiếp**, không tạo bảng `review_media` riêng.
 - Không tạo bảng `review_criteria_ratings` vì không có điểm sao riêng từng tiêu chí `[ĐÃ XÁC NHẬN]`.
 
-### 2.2. Thiết kế Hard Delete & Unique Constraint cho phép đánh giá lại `[ĐỀ XUẤT KỸ THUẬT]`
+### 2.2. Thiết kế Hard Delete, Tạo lại Review & Bảo toàn Audit `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]`
 1. **Không dùng soft-delete**:
-   - Không thêm `status = DELETED`, `deleted_at` hay `deleted_by_user_id` trên `reviews` và `store_reviews`.
-   - `reviews` giữ nguyên `status ENUM('VISIBLE','HIDDEN') NOT NULL DEFAULT 'VISIBLE'` và chỉ bổ sung `edited_at DATETIME(3) NULL` (để hiển thị dấu hiệu đã chỉnh sửa khi Customer cập nhật nội dung/sao).
+   - Không có `status = DELETED`, `deleted_at` hay `deleted_by_user_id` trên `reviews` và `store_reviews`.
+   - `reviews` giữ nguyên `status ENUM('VISIBLE','HIDDEN') NOT NULL DEFAULT 'VISIBLE'`, bổ sung `edited_at DATETIME(3) NULL`.
    - `store_reviews` tạo mới với `status ENUM('VISIBLE','HIDDEN') NOT NULL DEFAULT 'VISIBLE'` và `edited_at DATETIME(3) NULL`.
-2. **UNIQUE Constraint & Đánh giá lại**:
+2. **UNIQUE Constraint & Khả năng tạo lại Review**:
    - `reviews` giữ `UNIQUE KEY uk_reviews_order_item (order_item_id)`.
    - `store_reviews` đặt `UNIQUE KEY uk_store_reviews_seller_order (seller_order_id)`.
-   - Vì `DELETE` xóa vĩnh viễn dòng trong `reviews`/`store_reviews` (Hard Delete), tại mọi thời điểm chỉ có tối đa 1 bản ghi Review cho mỗi `OrderItem`/`SellerOrder`; sau khi xóa, ràng buộc `UNIQUE` không còn dòng cũ nên Customer có thể tạo Review mới nếu vẫn đủ điều kiện nghiệp vụ.
-3. **Xử lý Seller Reply, Reports và bảo toàn Moderation Logs**:
-   - `review_replies` và `review_reports` gắn với Review qua `(review_type, review_id)` và **được xóa cùng transaction** khi Customer Hard Delete Review gốc (vì Review gốc không còn tồn tại).
-   - **Bảo toàn `review_moderation_logs`**: Bảng `review_moderation_logs` lưu lịch sử kiểm duyệt của Admin không sử dụng `ON DELETE CASCADE`.
-     - Khóa ngoại `fk_review_mod_logs_report` dùng `ON DELETE SET NULL` (khi `review_reports` bị xóa do Hard Delete Review, cột `report_id` trong log tự chuyển `NULL`, dòng log vẫn được giữ nguyên).
-     - `review_moderation_logs` không gắn FK cứng tới `reviews`/`store_reviews` (vì đa hình `review_type` + `review_id`) và lưu thêm `target_author_user_id` (`FK -> users(id)`) để giữ đầy đủ dấu vết audit ngay cả khi Review gốc đã bị Hard Delete.
-4. **Thứ tự xử lý Hard Delete an toàn với `MediaLinkService` và concurrency**:
-   - `MediaLinkService.detachMedia(actorUserId, entityType, entityId, mediaIds)` hiện có yêu cầu entity đích phải còn tồn tại trong DB để gọi `lockAndAuthorizeTargetEntity()` (`FOR UPDATE`) trước khi khóa `media_files` theo ID tăng dần, xóa `media_links`, và nếu `existsByMediaId(mediaId) == false` mới chuyển `PENDING_DELETE` + tạo `MediaDeleteOutbox`.
-   - Do đó, trong một `@Transactional` duy nhất của `DELETE /api/v1/reviews/.../{reviewId}`:
-     1. Khóa bản ghi Review đích (`lockByIdForUpdate(reviewId)`) — nếu không tồn tại trả `404` (chống double-delete đồng thời).
-     2. Kiểm tra `review.user.id == currentUserId` (`403` nếu không phải chủ sở hữu).
-     3. Lấy toàn bộ `mediaIds` đang liên kết qua `MediaLinkRepository`; nếu có, gọi `mediaLinkService.detachMedia(currentUserId, entityType, reviewId, mediaIds)` **trước khi** xóa dòng Review. Nhờ `mediaLinkRepository.existsByMediaId(...)`, media còn được entity khác tham chiếu sẽ giữ `ATTACHED`, không bị xóa nhầm.
+   - Vì `DELETE` xóa vĩnh viễn dòng khỏi `reviews`/`store_reviews`, sau khi xóa (cả `VISIBLE` lẫn `HIDDEN`), constraint `UNIQUE` không còn dòng cũ nên Customer tạo được Review mới nếu `SellerOrder` vẫn là `DELIVERED` và không bị khóa bởi `ReturnRequest`.
+3. **Xử lý đồng bộ mọi trường hợp Hard Delete**:
+   - Customer có thể Hard Delete khi Review đang `VISIBLE` hoặc `HIDDEN`.
+   - Customer có thể Hard Delete khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`) hoặc đã `REFUNDED`.
+   - Sau khi Hard Delete Review `VISIBLE` hoặc `HIDDEN`, nếu `SellerOrder = DELIVERED` và không có `ReturnRequest` đang xử lý/`REFUNDED`, Customer tạo lại Review mới thành công với trạng thái mặc định `VISIBLE`.
+4. **Xử lý Reply, Reports và bảo toàn `review_moderation_logs`**:
+   - `review_replies` và `review_reports` thuộc về Review bị xóa nên bị xóa cùng transaction theo `(review_type, review_id)`.
+   - `review_moderation_logs` **được bảo toàn vĩnh viễn**:
+     - Không sử dụng `ON DELETE CASCADE`.
+     - Khóa ngoại `fk_review_mod_logs_report` dùng **`ON DELETE SET NULL`** — khi `review_reports` bị xóa do Hard Delete Review, `report_id` trong log tự động chuyển thành `NULL`, toàn bộ bản ghi lịch sử kiểm duyệt vẫn được giữ nguyên.
+     - Bảng `review_moderation_logs` lưu `target_author_user_id` (`FK -> users(id)`), `review_type`, `review_id`, `action`, `previous_status`, `new_status`, `reason`, `actor_user_id`, `created_at` để truy vết đầy đủ sau khi Review đã bị xóa vĩnh viễn.
+5. **Thứ tự xử lý Hard Delete an toàn với `MediaLinkService` và concurrency**:
+   - `MediaLinkService.detachMedia(actorUserId, entityType, entityId, mediaIds)` yêu cầu bản ghi Review đích phải còn tồn tại khi gọi `lockAndAuthorizeTargetEntity()` (`FOR UPDATE`) trước khi khóa `media_files` theo ID tăng dần, xóa `media_links`, kiểm tra `existsByMediaId()`, và chỉ chuyển media không còn tham chiếu sang `PENDING_DELETE` + tạo `MediaDeleteOutbox`.
+   - Thứ tự bắt buộc trong **một `@Transactional` duy nhất**:
+     1. Khóa Review đích `FOR UPDATE` (`lockByIdForUpdate(reviewId)`) — nếu không tồn tại trả `404 REVIEW_NOT_FOUND` (chống race condition khi xóa đồng thời).
+     2. Kiểm tra `review.user.id == currentUserId` (`403 ACCESS_DENIED` nếu không phải chủ Review). *(Không chặn theo `status = HIDDEN`, không chặn theo `ReturnRequest`)*.
+     3. Lấy toàn bộ `mediaIds` đang liên kết qua `MediaLinkRepository`; nếu có, gọi `mediaLinkService.detachMedia(currentUserId, entityType, reviewId, mediaIds)` **trước khi** xóa dòng Review.
      4. Xóa `review_replies` theo `(reviewType, reviewId)`.
-     5. Xóa `review_reports` theo `(reviewType, reviewId)` (`review_moderation_logs.report_id` tự `SET NULL`, log được bảo toàn).
+     5. Xóa `review_reports` theo `(reviewType, reviewId)` (`review_moderation_logs.report_id` tự `SET NULL`, lịch sử log được giữ nguyên).
      6. Xóa vĩnh viễn bản ghi `reviews` / `store_reviews` và `flush()`.
-     7. Khi transaction commit thành công, `MediaDeleteOutbox` worker chạy bất đồng bộ để xóa file vật lý trên Cloudflare R2. Nếu bất kỳ bước nào lỗi, toàn bộ transaction rollback (Review, Reply, Reports, `media_links`, `MediaDeleteOutbox` không bị lệch trạng thái).
+     7. Khi transaction commit thành công, `MediaDeleteOutbox` worker chạy bất đồng bộ để xóa file vật lý trên R2. Nếu bất kỳ bước nào lỗi, toàn bộ transaction rollback (Review, Reply, Reports, `media_links`, `MediaDeleteOutbox` được khôi phục nguyên vẹn).
 
-### 2.3. SQL dự kiến cho Migration V7 `[CHỈ LÀ ĐỀ XUẤT – KHÔNG TẠO FILE / KHÔNG CHẠY]`
+### 2.3. SQL dự kiến cho Migration V7 `[ĐỀ XUẤT KỸ THUẬT – CHƯA TẠO FILE / CHƯA CHẠY]`
 
 ```sql
 -- Proposed V7__add_review_management.sql (DRAFT FOR REVIEW ONLY)
@@ -161,30 +180,30 @@ CREATE TABLE review_moderation_logs (
 
 ---
 
-## 3. Seller Reply & Admin Moderation `[ĐÃ XÁC NHẬN + ĐỀ XUẤT KỸ THUẬT]`
+## 3. Seller Reply & Admin Moderation
 
 | Chức năng | Quyền hạn | Quy tắc & Audit Trail |
 |---|---|---|
-| **Seller Reply** | Chỉ `SELLER` sở hữu `Store` của Review (`review.product.store.user.id == actorUserId` hoặc `storeReview.store.user.id == actorUserId`) | Tối đa 1 Reply chính thức/Review; Seller được sửa Reply không giới hạn số lần (`updated_at` tự động cập nhật); không được sửa `rating`/`comment`/`media` của Customer; chỉ tạo/sửa Reply khi Review ở trạng thái `VISIBLE`. `[ĐỀ XUẤT]` Seller có thể xóa Reply của chính Store mình. |
-| **Customer Report** | `CUSTOMER` đã đăng nhập (không cho tự report Review của chính mình) | Chỉ report Review đang `VISIBLE`. Tạo row `review_reports` với `status = PENDING`. Chống report trùng bằng `uk_review_reports_unique_reporter`. |
-| **Admin Moderation** | `ADMIN` | Review mặc định `VISIBLE`. Admin ẩn (`VISIBLE → HIDDEN`) / hiện (`HIDDEN → VISIBLE`) Review kèm `reason`; xử lý `review_reports` (`PENDING → RESOLVED_HIDDEN` kèm ẩn Review, hoặc `PENDING → DISMISSED` giữ nguyên Review). Mọi thao tác ghi `review_moderation_logs`. |
-| **Review `HIDDEN`** | `CUSTOMER` / `PUBLIC` | Customer **không được sửa** Review đang `HIDDEN` (`409 REVIEW_HIDDEN`). Chỉ Admin có quyền `UNHIDE`. Review `HIDDEN` không hiển thị công khai và không tính trong Statistics. |
+| **Seller Reply** `[ĐÃ XÁC NHẬN]` | Chỉ `SELLER` sở hữu `Store` của Review (`review.product.store.user.id == actorUserId` hoặc `storeReview.store.user.id == actorUserId`) | Tối đa 1 Reply chính thức/Review. Seller được tạo, sửa không giới hạn số lần (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình. Không được sửa nội dung, `rating` hay media của Customer. Không cho tạo/sửa Reply khi Review đang `HIDDEN`. Khi Customer Hard Delete Review, Reply bị xóa cùng transaction. |
+| **Customer Report** `[ĐỀ XUẤT KỸ THUẬT]` | `CUSTOMER` đã đăng nhập (không cho tự report Review của chính mình) | Chỉ report Review đang `VISIBLE`. Tạo row `review_reports` với `status = PENDING`. Chống report trùng bằng `uk_review_reports_unique_reporter`. |
+| **Admin Moderation** `[ĐÃ XÁC NHẬN + ĐỀ XUẤT]` | `ADMIN` | Review mặc định `VISIBLE`. Admin ẩn (`VISIBLE → HIDDEN`) hoặc khôi phục (`HIDDEN → VISIBLE`) kèm `reason`; xử lý `review_reports` (`PENDING → RESOLVED_HIDDEN` kèm ẩn Review, hoặc `PENDING → DISMISSED` giữ nguyên Review). Mọi thao tác ghi `review_moderation_logs`. |
+| **Review `HIDDEN`** `[ĐÃ XÁC NHẬN]` | `CUSTOMER` / `PUBLIC` | Customer **không được sửa** Review đang `HIDDEN` (`409 REVIEW_HIDDEN`), chỉ Admin được `UNHIDE`. Customer **vẫn được Hard Delete** Review `HIDDEN` của mình. Review `HIDDEN` không hiển thị công khai và không tính trong Statistics. |
 
 ---
 
-## 4. Ma trận ảnh hưởng Return/Refund (ADR-026 & `ReturnRequestStatus`)
+## 4. Ma trận ảnh hưởng Return/Refund (ADR-026 & `ReturnRequestStatus`) `[ĐÃ XÁC NHẬN]`
 
-Theo `ADR-026` và [ReturnRequestStatus.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/returns/entity/ReturnRequestStatus.java#L3-L12), một `ReturnRequest` áp dụng cho **toàn bộ `SellerOrder`**. Do đó, cả **Product Review** (theo `OrderItem` thuộc `SellerOrder`) và **Store Review** (theo `SellerOrder`) đều phải khóa `SellerOrder` (`lockByIdForUpdate`) và kiểm tra trạng thái `ReturnRequest` hiện có trên `SellerOrder`:
+Theo `ADR-026` và [ReturnRequestStatus.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/returns/entity/ReturnRequestStatus.java#L3-L12), một `ReturnRequest` áp dụng cho **toàn bộ `SellerOrder`**. Do đó, cả **Product Review** (theo `OrderItem` thuộc `SellerOrder`) và **Store Review** (theo `SellerOrder`) đều phải khóa `SellerOrder` (`lockByIdForUpdate`) và kiểm tra trạng thái `ReturnRequest` trên `SellerOrder`:
 
-| Trạng thái `ReturnRequest` trên `SellerOrder` | Ý nghĩa nghiệp vụ (ADR-026) | CREATE | EDIT | DELETE |
+| Trạng thái `ReturnRequest` trên `SellerOrder` | Ý nghĩa nghiệp vụ (ADR-026) | CREATE | EDIT | DELETE (Hard Delete) |
 |---|---|---|---|---|
 | **Chưa có `ReturnRequest`** | Đơn `DELIVERED` bình thường | Cho phép | Cho phép | Cho phép |
-| `REQUESTED` | Đang chờ Seller duyệt trả hàng | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (nếu là chủ Review) |
-| `APPROVED` | Đã duyệt trả hàng, chờ gửi hàng hoàn | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (nếu là chủ Review) |
-| `DISPUTED` | Đang khiếu nại lên Admin | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (nếu là chủ Review) |
-| `RETURN_SHIPPED` | Khách đã gửi hàng hoàn chiều về | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (nếu là chủ Review) |
-| `RETURN_RECEIVED` | Shop/Admin đã nhận hàng hoàn, chờ hoàn tiền | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (nếu là chủ Review) |
-| `REFUNDED` | Đã hoàn tiền toàn bộ `SellerOrder` | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** `[ĐỀ XUẤT]` (hoặc Khóa — xem mục 9) |
+| `REQUESTED` | Đang chờ Seller duyệt trả hàng | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
+| `APPROVED` | Đã duyệt trả hàng, chờ gửi hàng hoàn | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
+| `DISPUTED` | Đang khiếu nại lên Admin | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
+| `RETURN_SHIPPED` | Khách đã gửi hàng hoàn chiều về | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
+| `RETURN_RECEIVED` | Shop/Admin đã nhận hàng hoàn, chờ hoàn tiền | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
+| `REFUNDED` | Đã hoàn tiền toàn bộ `SellerOrder` | **Khóa (`409`)** | **Khóa (`409`)** | **Cho phép** (chủ Review) |
 | `REJECTED` | Yêu cầu trả hàng bị từ chối | Cho phép | Cho phép | Cho phép |
 | `CANCELLED` | Khách đã hủy yêu cầu trả hàng | Cho phép | Cho phép | Cho phép |
 
@@ -216,17 +235,21 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
   - Cập nhật bản ghi hiện có và set `editedAt = now()`.
   - Errors: `401`, `403` không phải tác giả, `404` không tồn tại, `409 REVIEW_HIDDEN` (Review bị Admin ẩn không được sửa), `409 REVIEW_LOCKED_BY_RETURN`.
 - **`DELETE /api/v1/reviews/products/{reviewId}`** (`CUSTOMER`)
-  - Thực hiện **Hard Delete** bản ghi Review theo đúng thứ tự mục 2.2 (detach media → xóa reply → xóa reports → xóa review). Vẫn cho phép khi `ReturnRequest` đang xử lý.
-  - Errors: `401`, `403`, `404`.
+  - Thực hiện **Hard Delete** bản ghi Review theo đúng thứ tự mục 2.2 (detach media → xóa reply → xóa reports → xóa review). Được phép với cả Review `VISIBLE` lẫn `HIDDEN`, và được phép khi `ReturnRequest` đang xử lý hoặc `REFUNDED`.
+  - Response: `200 OK` (`ApiResponse.ok("Product review deleted", null)`).
+  - Errors: `401`, `403 ACCESS_DENIED`, `404 REVIEW_NOT_FOUND`.
 - **`POST /api/v1/reviews/stores`**, **`PUT /api/v1/reviews/stores/{reviewId}`**, **`DELETE /api/v1/reviews/stores/{reviewId}`** (`CUSTOMER`): đối xứng hoàn toàn theo `sellerOrderId`.
-- **`GET /api/v1/orders/{orderId}/review-status`** (`CUSTOMER`): trả về trạng thái `canCreate`, `canEdit`, `canDelete`, `lockReason`, và `reviewId` hiện có (nếu có) cho từng `SellerOrder` và `OrderItem` thuộc đơn hàng để UI `OrderDetailPage` hiển thị nút thao tác chính xác.
+- **`GET /api/v1/orders/{orderId}/review-status`** (`CUSTOMER`): trả về `canCreate`, `canEdit`, `canDelete`, `lockReason`, `reviewId`, `reviewStatus` hiện có cho từng `SellerOrder` và `OrderItem` thuộc đơn hàng.
 
 ### 5.3. Seller Reply
 - **`PUT /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`** (`SELLER`, `reviewType = PRODUCT | STORE`)
   - Request: `{ replyText (NotBlank, max 2000) }`.
-  - Tạo mới nếu chưa có Reply, hoặc cập nhật Reply hiện có (không giới hạn số lần, `updated_at` tự cập nhật).
-  - Errors: `401`, `403` không sở hữu Store của Review, `404` Review không tồn tại, `409 REVIEW_NOT_VISIBLE` nếu Review đang `HIDDEN`.
-- **`DELETE /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`** (`SELLER`) — `[ĐỀ XUẤT]` xóa phản hồi của chính Store.
+  - Tạo mới nếu chưa có Reply, hoặc cập nhật Reply hiện có (không giới hạn số lần, `updated_at` cập nhật mỗi lần sửa).
+  - Errors: `401`, `403 ACCESS_DENIED` không sở hữu Store của Review, `404 REVIEW_NOT_FOUND`, `409 REVIEW_HIDDEN` (không cho tạo/sửa Reply khi Review đang `HIDDEN`).
+- **`DELETE /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`** (`SELLER`, `reviewType = PRODUCT | STORE`)
+  - Xóa Reply của Store sở hữu Review. Khóa Review đích `FOR UPDATE` trước khi xóa Reply để đồng bộ với xóa đồng thời.
+  - Response: `200 OK` (`ApiResponse.ok("Seller reply deleted", null)`).
+  - Errors: `401`, `403 ACCESS_DENIED` không sở hữu Store, `404 REVIEW_NOT_FOUND` (Review không tồn tại) hoặc `404 REVIEW_REPLY_NOT_FOUND` (Reply không tồn tại / đã bị xóa bởi request đồng thời).
 
 ### 5.4. Customer Report & Admin Moderation
 - **`POST /api/v1/reviews/{reviewType}/{reviewId}/reports`** (`CUSTOMER`)
@@ -238,63 +261,73 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
 
 ---
 
-## 6. Media Integration `[ĐỀ XUẤT KỸ THUẬT]`
+## 6. Media Integration `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]`
 
 - **Tái sử dụng `V6` + `MediaLinkService` + `MediaUploader`**:
-  - Upload qua `POST /api/v1/media/upload` với `purpose = PRODUCT_REVIEW` hoặc `STORE_REVIEW`; `MediaValidationService` tự gán `MediaVisibility.PUBLIC`, cho phép `IMAGE` (<= 5 MB) và `VIDEO` (<= 50 MB).
-  - Mở khóa `PRODUCT_REVIEW` và `STORE_REVIEW` trong `MediaLinkService` (lock Review `FOR UPDATE`, kiểm tra `review.user.id == actorUserId`, giới hạn **tối đa 5 ảnh + 1 video** mỗi Review đã có ở `maxAllowedForPurposeAndType()`).
+  - Upload qua `POST /api/v1/media/upload` với `purpose = PRODUCT_REVIEW` hoặc `STORE_REVIEW`; `MediaValidationService` gán `MediaVisibility.PUBLIC`, cho phép `IMAGE` (<= 5 MB) và `VIDEO` (<= 50 MB).
+  - Mở khóa `PRODUCT_REVIEW` và `STORE_REVIEW` trong `MediaLinkService` (lock Review `FOR UPDATE`, kiểm tra `review.user.id == actorUserId`, giới hạn **tối đa 5 ảnh + 1 video** mỗi Review).
 - **Sửa Review (`PUT`)**:
-  - Tính diff giữa `mediaIds` hiện tại trên `media_links` và `mediaIds` mới:
-    - Media bị bỏ ra → `MediaLinkService.detachMedia(...)` (chỉ đưa vào `MediaDeleteOutbox` nếu không còn entity khác tham chiếu).
-    - Media mới thêm → `MediaLinkService.attachMedia(...)` (`PENDING_ATTACH → ATTACHED`).
-    - Cập nhật `display_order` theo thứ tự mới.
+  - Tính diff `mediaIds`: ID bị bỏ ra → `MediaLinkService.detachMedia(...)`; ID mới → `MediaLinkService.attachMedia(...)`; cập nhật `display_order`.
 - **Ẩn (`HIDDEN`) vs Hard Delete**:
   - Khi Admin `HIDE` Review (`HIDDEN`): **giữ nguyên `media_links` và file R2** (chỉ ẩn khỏi public), để khi Admin `UNHIDE` về `VISIBLE` thì ảnh/video còn nguyên.
-  - Khi Customer **Hard Delete** Review: gọi `MediaLinkService.detachMedia(...)` **trước khi** xóa dòng Review để đưa media không còn tham chiếu vào `MediaDeleteOutbox` dọn dẹp R2 bất đồng bộ.
+  - Khi Customer **Hard Delete** Review: gọi `MediaLinkService.detachMedia(...)` **trước khi** xóa dòng Review để kiểm tra `existsByMediaId()` và đưa media không còn tham chiếu vào `MediaDeleteOutbox` dọn R2 bất đồng bộ.
 
 ---
 
-## 7. Review Statistics Design `[ĐỀ XUẤT KỸ THUẬT]`
+## 7. Review Statistics Design `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]`
 
-- **Chỉ tiêu trả về** (`ReviewSummaryResponse`):
-  - `averageRating`: làm tròn 1 chữ số thập phân (`0.0` nếu chưa có review).
-  - `totalVisibleReviews`: tổng số review có `status = 'VISIBLE'` (Review đã Hard Delete không còn trong bảng, Review `HIDDEN` bị loại ở `WHERE status = 'VISIBLE'`).
-  - `ratingCounts`: số lượng cho từng mức `1..5`.
-  - `withImageCount`, `withVideoCount`, `withImageAndVideoCount`.
-- **Chiến lược query (không N+1, không tính ở Frontend)**:
-  - Dùng aggregate SQL query (`GROUP BY rating` + `COUNT` với `EXISTS` trên `media_links` & `media_files`) lọc `status = 'VISIBLE'`.
-  - Khi lọc `mediaFilter` trên danh sách phân trang (`ALL`, `IMAGE`, `VIDEO`, `IMAGE_AND_VIDEO`), lọc bằng `EXISTS` subquery ở tầng DB và batch-load `media_links` + `review_replies` theo danh sách `reviewIds` của trang hiện tại (`IN (:reviewIds)`).
+- **Chỉ tiêu trả về** (`ReviewSummaryResponse`): `averageRating` (làm tròn 1 chữ số thập phân, `0.0` nếu rỗng), `totalVisibleReviews`, `ratingCounts` (`1..5`), `withImageCount`, `withVideoCount`, `withImageAndVideoCount`.
+- **Chiến lược query**: Aggregate SQL query lọc `status = 'VISIBLE'` (`GROUP BY rating` + `EXISTS` trên `media_links` & `media_files`). Review `HIDDEN` bị loại ở `WHERE status = 'VISIBLE'`; Review đã Hard Delete không còn tồn tại trong bảng. Lọc `mediaFilter` ở tầng DB và batch-load `media_links` + `review_replies` theo `reviewIds` của trang hiện tại (không N+1, không tính ở Frontend).
 
 ---
 
 ## 8. Test Plan (Dự kiến cho RV-02 → RV-07)
 
-1. **Ownership & Authorization**: Customer khác không thể tạo/sửa/xóa Review của người khác (`403`); Seller khác không thể reply Review của Store khác (`403`); chưa đăng nhập nhận `401`.
-2. **Delivery Condition (`DELIVERED`)**: Từ chối (`409`) tạo Review khi `SellerOrder` chưa `DELIVERED`; chỉ cho phép khi `DELIVERED`.
-3. **Duplicate Review**: Tạo lần 2 cho cùng `orderItemId` hoặc `sellerOrderId` khi Review đầu còn tồn tại bị từ chối (`409`).
-4. **Create / Edit / Hard Delete & Re-review**:
-   - Tạo hợp lệ (có/không `comment`, `mediaIds`), sửa cập nhật chính bản ghi hiện có + cập nhật `editedAt`.
-   - Hard Delete xóa vĩnh viễn dòng khỏi `reviews`/`store_reviews`, xóa `review_replies` & `review_reports`, bảo toàn `review_moderation_logs` (`report_id = NULL`), và không còn trong public list/summary.
-   - Sau Hard Delete, tạo Review mới cho cùng `OrderItem`/`SellerOrder` thành công nếu vẫn đủ điều kiện.
-5. **ReturnRequest Locking (CREATE / EDIT / DELETE)**:
-   - Khóa `CREATE` và `EDIT` khi `ReturnRequest` ở `REQUESTED`, `APPROVED`, `DISPUTED`, `RETURN_SHIPPED`, `RETURN_RECEIVED`, `REFUNDED`.
-   - Cho phép `DELETE` (Hard Delete) khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`).
+1. **Ownership & Authorization**: Customer khác không thể tạo/sửa/xóa Review của người khác (`403`); Seller khác không thể tạo/sửa/xóa Reply của Store khác (`403`); chưa đăng nhập nhận `401`.
+2. **Delivery Condition (`DELIVERED`) & Duplicate**: Từ chối (`409`) tạo Review khi `SellerOrder` chưa `DELIVERED`; từ chối (`409`) khi tạo trùng cho cùng `orderItemId`/`sellerOrderId` trong lúc Review cũ còn tồn tại.
+3. **Create / Edit / Hard Delete `VISIBLE` & `HIDDEN` + Re-review**:
+   - Tạo hợp lệ (`VISIBLE` mặc định), sửa cập nhật bản ghi hiện có + `editedAt`.
+   - Customer Hard Delete Review `VISIBLE` thành công và tạo lại Review mới cho cùng `OrderItem`/`SellerOrder`.
+   - **Customer Hard Delete Review đang `HIDDEN` thành công**.
+   - **Customer tạo Review mới sau khi xóa Review `HIDDEN`** thành công nếu vẫn đủ điều kiện (`DELIVERED`, không khóa Return).
+   - Customer bị chặn sửa khi Review đang `HIDDEN` (`409 REVIEW_HIDDEN`).
+4. **ReturnRequest Locking (`CREATE` / `EDIT` / `DELETE`)**:
+   - Khóa `CREATE` và `EDIT` khi `ReturnRequest` ở `REQUESTED`, `APPROVED`, `DISPUTED`, `RETURN_SHIPPED`, `RETURN_RECEIVED`.
+   - **Customer không thể `CREATE`/`EDIT` khi `ReturnRequest = REFUNDED` (`409`)**.
+   - **Customer vẫn Hard Delete Review thành công khi `ReturnRequest` đang xử lý và khi `ReturnRequest = REFUNDED`**.
    - Mở lại `CREATE`/`EDIT` khi `ReturnRequest` là `REJECTED` hoặc `CANCELLED`.
-6. **Media Attach/Detach & Ownership**: Chặn gắn media của user khác (`403`), sai purpose (`400`), vượt quá 5 ảnh hoặc 1 video (`400`); khi sửa gỡ ảnh hoặc Hard Delete Review thì `media_links` bị xóa và chỉ media hết tham chiếu mới vào `MediaDeleteOutbox` (không xóa nhầm media còn được entity khác tham chiếu).
-7. **Seller Reply**: Tối đa 1 Reply/Review, sửa không giới hạn số lần (`updated_at` cập nhật), không thay đổi `rating`/`comment` của Customer, chặn reply khi Review `HIDDEN`.
-8. **Customer Report & Admin Moderation**: Report Review `VISIBLE`; chặn report trùng (`409`) và tự report (`403`); Admin `HIDE`/`UNHIDE` & xử lý report có ghi `review_moderation_logs`; Customer bị chặn sửa khi Review đang `HIDDEN` (`409`).
-9. **Statistics, Filter & Pagination**: Kiểm tra phân trang, lọc `rating`, `hasComment`, `IMAGE`, `VIDEO`, `IMAGE_AND_VIDEO`, và đảm bảo Review `HIDDEN` hoặc đã Hard Delete không nằm trong list/statistics.
+5. **Seller Reply**:
+   - **Seller tạo Reply** cho Review `VISIBLE` của Store mình thành công.
+   - **Seller sửa Reply nhiều lần** (kiểm tra `updated_at` cập nhật, nội dung/`rating`/media của Customer giữ nguyên).
+   - **Seller xóa Reply của Store mình** thành công.
+   - **Seller không thể xóa Reply của Store khác** (`403 ACCESS_DENIED`).
+   - Chặn tạo/sửa Reply khi Review đang `HIDDEN` (`409 REVIEW_HIDDEN`).
+6. **Hard Delete Transaction Integrity & Moderation Logs**:
+   - **Customer Hard Delete Review thì `review_replies` và `review_reports` bị xóa cùng transaction**.
+   - **`review_moderation_logs` vẫn tồn tại sau Hard Delete** (kiểm tra `report_id` chuyển `NULL` nếu có report liên quan bị xóa, dữ liệu audit log còn nguyên).
+7. **Media Cleanup & Rollback**:
+   - Chặn gắn media của user khác (`403`), sai purpose (`400`), vượt quá 5 ảnh hoặc 1 video (`400`).
+   - **Kiểm tra Media cleanup và rollback khi Hard Delete thất bại**: khi xóa thành công thì `media_links` bị xóa và chỉ media hết tham chiếu mới vào `MediaDeleteOutbox` (media còn được entity khác tham chiếu giữ nguyên `ATTACHED`); nếu bước xóa cuối cùng gặp lỗi thì rollback toàn bộ (Review, Reply, Reports, `media_links`, `MediaDeleteOutbox`).
+8. **Customer Report & Admin Moderation**: Report Review `VISIBLE`, chặn report trùng (`409`) và tự report (`403`); Admin `HIDE`/`UNHIDE` & xử lý report có ghi `review_moderation_logs`.
+9. **Statistics, Filter & Pagination**: Phân trang, lọc `rating`, `hasComment`, `IMAGE`, `VIDEO`, `IMAGE_AND_VIDEO`; Review `HIDDEN` và Review đã Hard Delete không xuất hiện trong list hay statistics.
 10. **Concurrency**:
-    - Hai request song song tạo Review trên cùng `orderItemId` / `sellerOrderId` → 1 thành công (`201`), 1 nhận `409`.
+    - Hai request song song tạo Review trên cùng `orderItemId`/`sellerOrderId` → 1 thành công (`201`), 1 nhận `409`.
     - Hai request song song Hard Delete cùng `reviewId` → 1 thành công, 1 nhận `404` (không tạo duplicate outbox).
-    - Tạo Review song song với `ReturnService.createReturnRequest()` khóa chung `SellerOrder` → tuần tự an toàn.
+    - **Hai request `DELETE` Reply đồng thời được xử lý an toàn** → 1 thành công (`200`), 1 nhận `404` (không lỗi `500`).
+    - Tạo/sửa Review song song với `ReturnService.createReturnRequest()` khóa chung `SellerOrder` → tuần tự an toàn.
 
 ---
 
-## 9. Rủi ro & điểm kỹ thuật cần chủ dự án lưu ý trước RV-02
+## 9. Rủi ro kỹ thuật & Nội dung vẫn cần Project Owner duyệt
 
-1. **Lách kiểm duyệt bằng Hard Delete Review `HIDDEN`**: Nếu Admin đã ẩn Review vi phạm (`HIDDEN`), theo thiết kế Hard Delete + đánh giá lại hiện tại, Customer có thể xóa vĩnh viễn Review `HIDDEN` đó rồi tạo Review mới (`VISIBLE`). Cần xác nhận xem:
-   - *Phương án A*: Cho phép Customer Hard Delete cả Review `HIDDEN` (hợp nhất với quyền xóa tự do), audit vẫn còn trong `review_moderation_logs`.
-   - *Phương án B*: Khóa `DELETE` nếu Review đang bị Admin `HIDDEN` (chỉ Admin mới được xử lý/giữ làm bằng chứng).
-2. **Xóa Review khi `ReturnRequest = REFUNDED`**: Hiện đã chốt khóa `CREATE`/`EDIT` khi `REFUNDED`. Nếu muốn khóa luôn `DELETE` khi `REFUNDED`, có thể áp dụng cùng điều kiện với `CREATE`/`EDIT`; hiện tài liệu đề xuất vẫn cho phép `DELETE`.
-3. **Thao tác Seller xóa Reply (`DELETE /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`)**: Đã đề xuất kèm `PUT` sửa Reply không giới hạn; cần xác nhận có cho Seller xóa Reply hay chỉ cho phép sửa.
+### 9.1. Rủi ro kỹ thuật cần lưu ý
+1. **Quan hệ đa hình `(review_type, review_id)` trên `review_replies`, `review_reports`, `review_moderation_logs`**: Không có FK vật lý trỏ đồng thời 2 bảng `reviews` và `store_reviews`. Service phải luôn khóa bản ghi Review gốc `FOR UPDATE` trước mọi thao tác và xóa sạch `review_replies`/`review_reports` trong cùng transaction khi Hard Delete.
+2. **Bảo toàn `review_moderation_logs` khi xóa `review_reports`**: Bắt buộc dùng `ON DELETE SET NULL` cho `fk_review_mod_logs_report` (không dùng `ON DELETE CASCADE`) và lưu `target_author_user_id` để lịch sử kiểm duyệt không bị mất khi Customer Hard Delete Review.
+3. **Thứ tự Media detach trước khi xóa Review**: `MediaLinkService.detachMedia()` cần bản ghi Review còn tồn tại để kiểm tra quyền; nếu đảo thứ tự xóa Review trước sẽ lỗi `404`. Ngoài ra mọi lỗi ở bước sau phải rollback toàn transaction để tránh tạo `MediaDeleteOutbox` mồ côi.
+4. **Concurrency SellerOrder & Double-Delete**: Khóa `SellerOrder` (`lockByIdForUpdate`) đồng bộ với `ReturnService`; khóa Review (`lockByIdForUpdate`) khi sửa/xóa Review hoặc tạo/sửa/xóa Reply.
+5. **Tạo lại Review `VISIBLE` sau khi xóa Review `HIDDEN`**: Đã được Project Owner xác nhận cho phép; hệ thống giữ lại toàn bộ lịch sử ẩn trước đó trong `review_moderation_logs` (theo `target_author_user_id`, `review_type`, `review_id`) để Admin theo dõi nếu user tái phạm.
+
+### 9.2. Nội dung vẫn cần Project Owner duyệt trước khi sang RV-02
+1. **Phê duyệt Schema Migration `V7` dự kiến** (`reviews.edited_at`, `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`).
+2. **Phê duyệt API Contract** tại mục 5 (đường dẫn, payload, response DTO, mã lỗi).
+3. **Xác nhận chi tiết kỹ thuật nhỏ**: Seller xóa Reply (`DELETE .../reply`) có được thực hiện ngay cả khi Review đang `HIDDEN` không (hiện đề xuất cho phép Seller xóa Reply của chính mình miễn Review còn tồn tại, còn tạo/sửa Reply thì chặn khi `HIDDEN`).
