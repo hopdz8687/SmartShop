@@ -85,7 +85,7 @@
      - **Không** lưu snapshot nội dung Review, `comment`, `rating` hoặc media. Sau khi Review bị Hard Delete, hệ thống **không còn nội dung Review gốc** để hiển thị lại từ Moderation Log.
      - Không sử dụng `ON DELETE CASCADE`.
      - Khóa ngoại `fk_review_mod_logs_report` dùng **`ON DELETE SET NULL`** — khi `review_reports` bị xóa do Hard Delete Review, `report_id` trong log tự động chuyển thành `NULL`, toàn bộ metadata kiểm duyệt vẫn được giữ nguyên.
-     - Bảng `review_moderation_logs` lưu metadata: `review_type`, `review_id`, `target_author_user_id` (`FK -> users(id)`), `report_id`, `actor_user_id`, `action`, `previous_status`, `new_status`, `reason`, `created_at`.
+     - Bảng `review_moderation_logs` lưu metadata: `review_type`, `review_id`, `target_author_user_id` (`FK -> users(id)`), `report_id`, `actor_user_id`, `action`, `review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`, `reason`, `created_at`. Bốn trường trạng thái cho phép `NULL` để chỉ ghi nhận đối tượng thực sự có chuyển trạng thái.
 5. **Thứ tự xử lý Hard Delete an toàn với `MediaLinkService` và concurrency**:
    - `MediaLinkService.detachMedia(actorUserId, entityType, entityId, mediaIds)` yêu cầu bản ghi Review đích phải còn tồn tại khi gọi `lockAndAuthorizeTargetEntity()` (`FOR UPDATE`) trước khi khóa `media_files` theo ID tăng dần, xóa `media_links`, kiểm tra `existsByMediaId()`, và chỉ chuyển media không còn tham chiếu sang `PENDING_DELETE` + tạo `MediaDeleteOutbox`.
    - Thứ tự bắt buộc trong **một `@Transactional` duy nhất**:
@@ -169,8 +169,10 @@ CREATE TABLE review_moderation_logs (
   report_id BIGINT NULL,
   actor_user_id BIGINT NOT NULL,
   action ENUM('HIDE','UNHIDE','RESOLVE_REPORT_HIDE','DISMISS_REPORT') NOT NULL,
-  previous_status VARCHAR(20) NOT NULL,
-  new_status VARCHAR(20) NOT NULL,
+  review_status_before VARCHAR(20) NULL,
+  review_status_after VARCHAR(20) NULL,
+  report_status_before VARCHAR(30) NULL,
+  report_status_after VARCHAR(30) NULL,
   reason VARCHAR(1000) NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   KEY idx_review_mod_logs_target_created (review_type, review_id, created_at),
@@ -182,6 +184,16 @@ CREATE TABLE review_moderation_logs (
 ```
 
 > **Lưu ý mapping Java (ADR-020)**: Toàn bộ `BIGINT` map sang `Long`, enum map `@Enumerated(EnumType.STRING)`.
+
+---
+
+### Quy ước ghi nhận trạng thái trong Moderation Log
+
+- Tách riêng trạng thái Review và trạng thái Report bằng bốn cột nullable: `review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`. Không dùng một cặp trạng thái chung vì một thao tác xử lý Report có thể đồng thời thay đổi cả hai đối tượng.
+- `HIDE` / `UNHIDE` trực tiếp: chỉ điền cặp `review_status_before/after`; cặp Report để `NULL`.
+- `RESOLVE_REPORT_HIDE`: điền cả hai cặp — ví dụ Review `VISIBLE → HIDDEN`, Report `PENDING → RESOLVED_HIDDEN`.
+- `DISMISS_REPORT`: chỉ điền cặp `report_status_before/after` (ví dụ `PENDING → DISMISSED`); cặp Review để `NULL` vì Review không đổi trạng thái.
+- Quy tắc chung: cặp trạng thái của đối tượng không bị thay đổi trong hành động đó phải để `NULL`, không ghi lặp trạng thái cũ/mới giống nhau. Các cột này chỉ ghi metadata trạng thái, không lưu snapshot nội dung Review.
 
 ---
 
