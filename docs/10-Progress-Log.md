@@ -1611,4 +1611,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 29, Failures: 0, Errors: 0, Skipped: 0**.
 - **Phần chưa triển khai**: Public Review Listing, Filter & Statistics (`RV-03G`), Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
-- **Trạng thái tiếp theo**: Chờ review **RV-03F** (chưa commit/push).
+- **Trạng thái tiếp theo**: Đã commit/push trên `main` (`adf8904b9ef5e85661fa243479120eb97576787e`).
+
+### RV-03F-FIX1 & RV-03G Audit (02/12/2026)
+
+- **Mục tiêu**: Thu hẹp phạm vi bắt lỗi duplicate constraint trong `ReviewReportService` và audit kế hoạch triển khai **RV-03G – Public Review Listing, Filter & Statistics** trước cổng phê duyệt.
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/ReviewReportService.java`: Bỏ điều kiện `"duplicate entry"` quá rộng trong `isDuplicateReportConstraint(DataIntegrityViolationException ex)`; chỉ chuyển sang `409 REVIEW_REPORT_ALREADY_EXISTS` khi phát hiện đúng constraint `uk_review_reports_unique_reporter` trong `ConstraintViolationException.getConstraintName()` hoặc chuỗi cause message, các lỗi `DataIntegrityViolationException` khác được ném lại để rollback.
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewReportServiceIntegrationTest.java`: Bổ sung `duplicateConstraintDetection_matchesOnlyUniqueReporterConstraint` xác minh khớp đúng `uk_review_reports_unique_reporter` và không bắt nhầm constraint khác.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 30, Failures: 0, Errors: 0, Skipped: 0**.
+- **Audit RV-03G**: Phát hiện mục `5. API Contract` (`5.1`) và `7. Review Statistics Design` trong `docs/13-Review-Design.md` vẫn gắn nhãn `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]` (chưa đồng bộ với dòng tóm tắt ở `docs/12-Decision-Log.md` mục 162); **dừng chưa triển khai RV-03G**, chờ Project Owner xác nhận.

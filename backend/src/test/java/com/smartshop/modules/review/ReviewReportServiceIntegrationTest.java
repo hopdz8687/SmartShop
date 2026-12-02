@@ -44,9 +44,11 @@ import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.RoleRepository;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -425,5 +427,36 @@ class ReviewReportServiceIntegrationTest {
             review.getId(),
             reporter2.getId()
         )).isFalse();
+    }
+
+    @Test
+    void duplicateConstraintDetection_matchesOnlyUniqueReporterConstraint() {
+        DataIntegrityViolationException exactMessage = new DataIntegrityViolationException(
+            "Duplicate entry 'PRODUCT-1-2' for key 'uk_review_reports_unique_reporter'"
+        );
+        DataIntegrityViolationException exactHibernateConstraint = new DataIntegrityViolationException(
+            "could not execute statement",
+            new ConstraintViolationException(
+                "Duplicate entry",
+                new java.sql.SQLException("Duplicate entry"),
+                "review_reports.uk_review_reports_unique_reporter"
+            )
+        );
+        DataIntegrityViolationException otherDuplicateConstraint = new DataIntegrityViolationException(
+            "Duplicate entry 'abc' for key 'uk_some_other_constraint'"
+        );
+        DataIntegrityViolationException otherConstraint = new DataIntegrityViolationException(
+            "could not execute statement",
+            new ConstraintViolationException(
+                "FK violation",
+                new java.sql.SQLException("Cannot add or update a child row"),
+                "fk_review_reports_reporter"
+            )
+        );
+
+        assertThat(reviewReportService.isDuplicateReportConstraint(exactMessage)).isTrue();
+        assertThat(reviewReportService.isDuplicateReportConstraint(exactHibernateConstraint)).isTrue();
+        assertThat(reviewReportService.isDuplicateReportConstraint(otherDuplicateConstraint)).isFalse();
+        assertThat(reviewReportService.isDuplicateReportConstraint(otherConstraint)).isFalse();
     }
 }

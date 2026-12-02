@@ -15,6 +15,7 @@ import com.smartshop.modules.review.repository.ReviewReportRepository;
 import com.smartshop.modules.review.repository.StoreReviewRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -137,14 +138,26 @@ public class ReviewReportService {
         }
     }
 
-    private boolean isDuplicateReportConstraint(DataIntegrityViolationException ex) {
-        Throwable cause = ex.getMostSpecificCause();
-        String message = cause != null ? cause.getMessage() : ex.getMessage();
-        if (message == null) {
+    public boolean isDuplicateReportConstraint(DataIntegrityViolationException ex) {
+        if (ex == null) {
             return false;
         }
-        String lower = message.toLowerCase();
-        return lower.contains("uk_review_reports_unique_reporter") || lower.contains("duplicate entry");
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof ConstraintViolationException cve) {
+                String constraintName = cve.getConstraintName();
+                if (constraintName != null
+                    && constraintName.toLowerCase().contains("uk_review_reports_unique_reporter")) {
+                    return true;
+                }
+            }
+            String message = current.getMessage();
+            if (message != null && message.toLowerCase().contains("uk_review_reports_unique_reporter")) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private String trimToNull(String value) {
