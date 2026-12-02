@@ -6,5 +6,6 @@ public enum MediaEntityType {
     PRODUCT,
     PRODUCT_REVIEW,
     STORE_REVIEW,
-    RETURN_REQUEST
+    RETURN_REQUEST,
+    VIDEO
 }

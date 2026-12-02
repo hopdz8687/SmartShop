@@ -139,5 +139,20 @@ class MediaValidationServiceTest {
             .isEqualTo(MediaType.VIDEO);
         assertThat(validationService.validateForUpload(mp4, MediaPurpose.RETURN_EVIDENCE).mediaType())
             .isEqualTo(MediaType.VIDEO);
+
+        ValidatedMediaUpload videoShopping = validationService.validateForUpload(mp4, MediaPurpose.VIDEO_SHOPPING);
+        assertThat(videoShopping.mediaType()).isEqualTo(MediaType.VIDEO);
+        assertThat(videoShopping.visibility()).isEqualTo(MediaVisibility.PUBLIC);
+        assertThat(videoShopping.storageKey()).startsWith("public/video-shopping/");
+    }
+
+    @Test
+    void rejectsImageForVideoShoppingPurpose() {
+        byte[] jpegBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0x00, 0x10};
+        MockMultipartFile jpeg = new MockMultipartFile("file", "photo.jpg", "image/jpeg", jpegBytes);
+
+        assertThatThrownBy(() -> validationService.validateForUpload(jpeg, MediaPurpose.VIDEO_SHOPPING))
+            .isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_PURPOSE_TYPE_MISMATCH");
     }
 }

@@ -1,12 +1,14 @@
 package com.smartshop.modules.media;
 
 import com.smartshop.common.exception.BusinessException;
+import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.catalog.entity.Category;
 import com.smartshop.modules.catalog.entity.CategoryStatus;
 import com.smartshop.modules.catalog.entity.Product;
 import com.smartshop.modules.catalog.entity.ProductStatus;
 import com.smartshop.modules.catalog.repository.CategoryRepository;
 import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.catalog.service.ProductService;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
@@ -74,6 +76,9 @@ class MediaLinkServiceIntegrationTest {
 
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private ProductService productService;
 
     @MockitoBean
     private StorageProvider storageProvider;
@@ -360,6 +365,72 @@ class MediaLinkServiceIntegrationTest {
         assertThat(mediaLinkRepository.existsByMediaId(media.getId())).isTrue();
         assertThat(outboxRepository.existsByMediaId(media.getId())).isFalse();
         verifyNoInteractions(storageProvider);
+    }
+
+    @Test
+    void attachesAndDetachesVideoShoppingMediaForVideoEntity() {
+        MediaFile video = createMedia(userB, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
+        long fakeVideoId = 9001L;
+
+        List<MediaLink> links = mediaLinkService.attachMedia(
+            userB.getId(),
+            MediaEntityType.VIDEO,
+            fakeVideoId,
+            List.of(new MediaAttachItem(video.getId(), 0))
+        );
+        assertThat(links).hasSize(1);
+        assertThat(mediaFileRepository.findById(video.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+
+        MediaFile secondVideo = createMedia(userB, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
+        assertThatThrownBy(() -> mediaLinkService.attachMedia(
+            userB.getId(),
+            MediaEntityType.VIDEO,
+            fakeVideoId,
+            List.of(new MediaAttachItem(secondVideo.getId(), 0))
+        )).isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_ATTACHMENT_LIMIT_EXCEEDED");
+
+        MediaFile reviewVideo = createMedia(userB, MediaPurpose.PRODUCT_REVIEW, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
+        assertThatThrownBy(() -> mediaLinkService.attachMedia(
+            userB.getId(),
+            MediaEntityType.VIDEO,
+            fakeVideoId + 1,
+            List.of(new MediaAttachItem(reviewVideo.getId(), 0))
+        )).isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_PURPOSE_ENTITY_MISMATCH");
+
+        mediaLinkService.detachMedia(userB.getId(), MediaEntityType.VIDEO, fakeVideoId, List.of(video.getId()));
+        assertThat(mediaLinkRepository.existsByMediaId(video.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(video.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(video.getId())).isTrue();
+    }
+
+    @Test
+    void validatesProductAndStoreEligibilityAcrossStores() {
+        Product crossStore = productService.getEligiblePublicProduct(productA.getId());
+        assertThat(crossStore.getId()).isEqualTo(productA.getId());
+
+        productA.setStatus(ProductStatus.INACTIVE);
+        productRepository.saveAndFlush(productA);
+        assertThatThrownBy(() -> productService.getEligiblePublicProduct(productA.getId()))
+            .isInstanceOf(ResourceNotFoundException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "PRODUCT_NOT_FOUND");
+
+        productA.setStatus(ProductStatus.ACTIVE);
+        productRepository.saveAndFlush(productA);
+
+        storeA.setStatus(StoreStatus.SUSPENDED);
+        storeRepository.saveAndFlush(storeA);
+        assertThatThrownBy(() -> productService.getEligiblePublicProduct(productA.getId()))
+            .isInstanceOf(ResourceNotFoundException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "PRODUCT_NOT_FOUND");
+
+        storeA.setStatus(StoreStatus.ACTIVE);
+        storeA.setDeletedAt(LocalDateTime.now());
+        storeRepository.saveAndFlush(storeA);
+        assertThatThrownBy(() -> productService.getEligiblePublicProduct(productA.getId()))
+            .isInstanceOf(ResourceNotFoundException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "PRODUCT_NOT_FOUND");
     }
 
     private MediaFile createMedia(

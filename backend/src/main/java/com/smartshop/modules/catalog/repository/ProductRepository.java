@@ -28,6 +28,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
         WHERE p.id = :id
           AND p.deletedAt IS NULL
           AND p.status = 'ACTIVE'
+          AND p.store.deletedAt IS NULL
           AND p.store.status = 'ACTIVE'
           AND p.category.status = 'ACTIVE'
         """)

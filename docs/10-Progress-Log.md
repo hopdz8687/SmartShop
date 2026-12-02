@@ -1856,4 +1856,35 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 4 pre-existing warnings ngoài phạm vi RV-05D (`button.jsx`, `ReviewReportDialog.jsx`, `StoreStatusBadge.jsx`, `SellerProductFormPage.jsx`), **0 warnings** trong các file RV-05D.
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built in 1.91s**, 0 errors (`dist/assets/index-A3oFQS3L.js`, `dist/assets/index-O7Ht9rdD.css`).
   - **Chưa kiểm tra**: Chưa chạy kiểm thử trình duyệt thực tế với Backend đang chạy trong phiên này.
-- **Trạng thái tiếp theo**: Chờ review **RV-05D** (chưa commit/push).
+- **Trạng thái tiếp theo**: đã xong module
+
+---
+
+## Video Shopping MVP (VD)
+
+### VD-00 – Video Shopping Technical Audit & VD-01 Readiness Check (02/12/2026)
+
+- **Phạm vi**: Read-only technical audit toàn bộ codebase (Media, User/Auth, Product/Store, Database/Flyway, Backend API/Exceptions, Frontend) đối chiếu với `docs/14-Video-Shopping-Design.md` và `docs/15-Video-Shopping-Technical-Design.md`.
+- **Kết quả chính**:
+  - Media module đã hỗ trợ thực tế upload `MP4`/`WebM` tối đa 50 MB qua Cloudflare R2, có `MediaDeleteOutboxJob` và `MediaBucketReconciliationService`.
+  - Chốt phạm vi MVP được chủ dự án duyệt (v1.3): `CUSTOMER` và `SELLER` đăng video, Guest xem feed/detail/comment công khai, gắn tối đa 1 sản phẩm tùy chọn (cho phép cross-store), không Report/Admin Moderation, không sửa video/comment, không giới hạn cứng thời lượng, hard-delete Video kèm dọn `video_likes`/`video_comments` và detach Media (xóa vật lý R2 qua Outbox khi hết tham chiếu).
+
+### VD-02 (Slice 1) – Media Extension, Product Eligibility & VD-01 Doc Alignment (02/12/2026)
+
+- **Tài liệu**:
+  - Giữ nguyên tài liệu gốc `docs/14-Video-Shopping-Design.md` (Version 0.1).
+  - Chuẩn hóa tài liệu thiết kế chi tiết tại `docs/15-Video-Shopping-Technical-Design.md` (`Version: 1.3 — VD-01 Approved Technical Design`, `Status: Approved by owner on 02/12/2026`, sửa đánh số 15.1–15.2 và xóa Section 15 bị trùng).
+- **Mở rộng Media (`backend/`)**:
+  - `MediaEntityType`: thêm `VIDEO`.
+  - `MediaPurpose`: thêm `VIDEO_SHOPPING`.
+  - `MediaValidationService`: cấu hình `VIDEO_SHOPPING` là `PUBLIC` và chỉ chấp nhận `MediaType.VIDEO` (`video/mp4`, `video/webm`, tối đa 50 MB).
+  - `MediaLinkService`: hỗ trợ `MediaEntityType.VIDEO` ↔ `MediaPurpose.VIDEO_SHOPPING` (tối đa `1` video/entity; giữ nguyên toàn bộ luồng attach/detach/outbox dùng chung; phần khóa dòng `videos` `FOR UPDATE` sẽ nối với `VideoRepository` ở Slice 3).
+- **Kiểm tra điều kiện gắn sản phẩm (`backend/`)**:
+  - `ProductRepository.findActivePublicById`: bổ sung kiểm tra `p.store.deletedAt IS NULL` (cùng `p.deletedAt IS NULL`, `p.status = 'ACTIVE'`, `p.store.status = 'ACTIVE'`, `p.category.status = 'ACTIVE'`).
+  - `ProductService.getEligiblePublicProduct`: cung cấp điểm kiểm tra sản phẩm công khai hợp lệ cho cả `CUSTOMER` và `SELLER` gắn sản phẩm thuộc bất kỳ Store nào.
+- **Chuẩn bị Slice 2 (chưa triển khai)**:
+  - Đã đề xuất SQL `V9__add_video_shopping.sql` (`videos`, `video_likes` với unique `(video_id, user_id)`, `video_comments`) cùng kế hoạch Entity/Repository.
+- **Kiểm thử thực tế**:
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" -Dtest=MediaValidationServiceTest test`: **5/5 passed** (`0 failures`, `0 errors`, `0 skipped`).
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **13/13 passed** (`MediaLinkServiceIntegrationTest`: 11 tests, `ReviewPersistenceAndMediaIntegrationTest`: 2 tests, `0 failures`, `0 errors`, `0 skipped`), xác nhận Media Review hoạt động bình thường.
+- **Trạng thái tiếp theo**: **Slice 1 hoàn thành – Slice 2 (`V9__add_video_shopping.sql`, Entity, Repository) chờ duyệt** (chưa commit/push).

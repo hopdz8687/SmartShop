@@ -7,5 +7,6 @@ public enum MediaPurpose {
     PRODUCT_IMAGE,
     PRODUCT_REVIEW,
     STORE_REVIEW,
-    RETURN_EVIDENCE
+    RETURN_EVIDENCE,
+    VIDEO_SHOPPING
 }

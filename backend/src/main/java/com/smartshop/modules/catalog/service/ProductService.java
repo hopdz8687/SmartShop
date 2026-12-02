@@ -126,6 +126,12 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
+    public Product getEligiblePublicProduct(Long productId) {
+        return productRepository.findActivePublicById(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Product not found"));
+    }
+
+    @Transactional(readOnly = true)
     public ProductDetailResponse getPublicProductDetail(Long productId) {
         Product product = productRepository.findActivePublicById(productId)
             .orElseThrow(() -> new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Product not found"));

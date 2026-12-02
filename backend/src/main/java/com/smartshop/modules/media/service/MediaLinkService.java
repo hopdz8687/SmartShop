@@ -355,6 +355,13 @@ public class MediaLinkService {
                     throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another customer's review media");
                 }
             }
+            case VIDEO -> {
+                // Slice 1: videos table/repository are deferred to Slice 2/3.
+                // Validate active non-deleted actor until Slice 3 wires videoRepository.lockByIdForUpdate(entityId) + owner check.
+                userRepository.lockByIdForUpdate(actorUserId)
+                    .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
+                    .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+            }
         }
     }
 
@@ -366,6 +373,7 @@ public class MediaLinkService {
             case RETURN_REQUEST -> purpose == MediaPurpose.RETURN_EVIDENCE;
             case PRODUCT_REVIEW -> purpose == MediaPurpose.PRODUCT_REVIEW;
             case STORE_REVIEW -> purpose == MediaPurpose.STORE_REVIEW;
+            case VIDEO -> purpose == MediaPurpose.VIDEO_SHOPPING;
         };
     }
 
@@ -402,6 +410,7 @@ public class MediaLinkService {
             case USER_AVATAR, STORE_LOGO, STORE_COVER -> mediaType == MediaType.IMAGE ? 1 : 0;
             case PRODUCT_IMAGE -> mediaType == MediaType.IMAGE ? 10 : 0;
             case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE -> mediaType == MediaType.IMAGE ? 5 : 1;
+            case VIDEO_SHOPPING -> mediaType == MediaType.VIDEO ? 1 : 0;
         };
     }
 }
