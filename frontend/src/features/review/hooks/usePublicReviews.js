@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { publicReviewApi } from '@/features/review/api/publicReviewApi'
 
 export const publicReviewKeys = {
@@ -40,7 +40,8 @@ export function usePublicReviewList({ targetType, targetId, filters }) {
       return res.data
     },
     enabled: Boolean(targetId),
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey?.[2] === String(targetId) ? previousData : undefined,
     staleTime: 30_000,
     retry: 1,
   })

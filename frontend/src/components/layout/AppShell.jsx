@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Sparkles,
+  Star,
   Store,
   Ticket,
   Truck,
@@ -119,6 +120,10 @@ export function AppShell({ children }) {
                 <NavLink to="/seller/vouchers" className={navLinkClass}>
                   <Ticket className="size-4" aria-hidden="true" />
                   Voucher
+                </NavLink>
+                <NavLink to="/seller/reviews" className={navLinkClass}>
+                  <Star className="size-4" aria-hidden="true" />
+                  Đánh giá
                 </NavLink>
                 <NavLink to="/seller/store" className={navLinkClass}>
                   <Store className="size-4" aria-hidden="true" />

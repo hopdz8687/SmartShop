@@ -19,6 +19,7 @@ export function ReviewCard({
   canReport = false,
   isReported = false,
   onReport,
+  footer = null,
 }) {
   const [expanded, setExpanded] = useState(false)
 
@@ -130,6 +131,7 @@ export function ReviewCard({
 
             <ReviewMediaGallery media={review.media} authorName={authorName} />
             <SellerReplyCard reply={review.sellerReply} />
+            {footer}
           </div>
         </div>
       </CardContent>

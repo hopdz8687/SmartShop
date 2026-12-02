@@ -51,3 +51,11 @@ export const reviewReportSchema = z.object({
     .optional()
     .or(z.literal('')),
 })
+
+export const sellerReplySchema = z.object({
+  replyText: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập nội dung phản hồi.')
+    .max(2000, 'Nội dung phản hồi không được vượt quá 2000 ký tự.'),
+})

@@ -60,6 +60,15 @@ export function mapReviewErrorMessage(err, fallback = 'Đã xảy ra lỗi. Vui 
   if (code === 'REVIEW_ALREADY_EXISTS') {
     return 'Bạn đã đánh giá mục này trước đó.'
   }
+  if (code === 'REVIEW_NOT_FOUND') {
+    return 'Đánh giá không tồn tại hoặc đã bị xóa.'
+  }
+  if (code === 'REVIEW_REPLY_NOT_FOUND') {
+    return 'Phản hồi không tồn tại hoặc đã bị xóa trước đó.'
+  }
+  if (code === 'UNAUTHORIZED' || err?.status === 401) {
+    return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+  }
   if (code === 'ACCESS_DENIED') {
     return err?.message || 'Bạn không có quyền thực hiện thao tác này.'
   }

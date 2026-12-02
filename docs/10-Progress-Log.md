@@ -1809,3 +1809,26 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.87s`, 0 errors).
   - *Lưu ý*: Chưa có automated frontend test framework và chưa chạy kiểm thử runtime trực tiếp trên trình duyệt sống trong phiên này.
 - **Trạng thái tiếp theo**: Chờ review **RV-05B-FIX1** (chưa commit/push).
+
+### RV-05C – Seller Reply Management UI (02/12/2026)
+
+- **Mục tiêu**: Triển khai giao diện Seller quản lý phản hồi đánh giá (`SellerReply`) cho Store Review và Product Review tại `/seller/reviews` (`FRONTEND ONLY`).
+- **File tạo mới**:
+  - `frontend/src/features/review/api/sellerReviewApi.js`: Client cho `PUT /api/v1/seller/reviews/{reviewType}/{reviewId}/reply` và `DELETE /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`.
+  - `frontend/src/features/review/hooks/useSellerReplies.js`: `useSellerMyStore`, `useSellerProductsForReview` (phân trang), `useUpsertSellerReplyMutation` và `useDeleteSellerReplyMutation` (invalidate đúng query Public Review tương ứng).
+  - `frontend/src/features/review/components/SellerReplyFormDialog.jsx`: Form tạo/sửa phản hồi (bắt buộc, trim khi submit, tối đa 2000 ký tự, bộ đếm ký tự, tách `SellerReplyFormContent` tránh reset form khi re-render, chặn `Escape` khi đang submit).
+  - `frontend/src/features/review/components/DeleteSellerReplyDialog.jsx`: Hộp thoại xác nhận xóa phản hồi của cửa hàng (giữ nguyên đánh giá của khách hàng).
+  - `frontend/src/features/review/pages/SellerReviewsPage.jsx`: Trang `/seller/reviews` gồm 2 tab `Đánh giá cửa hàng` và `Đánh giá sản phẩm` (chọn sản phẩm phân trang, chỉ tải Review khi chọn sản phẩm hợp lệ, giữ nguyên đánh giá của Customer, hỗ trợ tạo/sửa/xóa Reply, Skeleton/Empty/Error+Retry).
+- **File chỉnh sửa**:
+  - `frontend/src/features/review/schemas/reviewSchemas.js`: Bổ sung `sellerReplySchema`.
+  - `frontend/src/features/review/utils/reviewFormatters.js`: Bổ sung thông báo lỗi `REVIEW_NOT_FOUND`, `REVIEW_REPLY_NOT_FOUND`, `UNAUTHORIZED` (401).
+  - `frontend/src/features/review/hooks/usePublicReviews.js`: Giới hạn `placeholderData` chỉ giữ dữ liệu cũ khi cùng `targetId` (tránh nháy dữ liệu sản phẩm cũ khi đổi sản phẩm).
+  - `frontend/src/features/review/components/ReviewCard.jsx`: Bổ sung prop `footer` để gắn thanh thao tác Seller Reply.
+  - `frontend/src/routes/AppRouter.jsx`: Thêm route `/seller/reviews` dưới `ProtectedRoute` (`allowedRoles={['SELLER']}`).
+  - `frontend/src/components/layout/AppShell.jsx`: Thêm mục `Đánh giá` (`/seller/reviews`) vào điều hướng Seller.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 4 warnings sẵn có từ trước (**0 warnings ở toàn bộ file RV-05C**).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 2.77s`, 0 errors).
+  - *Lưu ý*: Chưa kiểm thử runtime trên trình duyệt sống với Backend thật trong phiên này.
+- **Giới hạn kỹ thuật**: Public Review API chỉ trả Review `VISIBLE`; do đó giao diện chưa thể liệt kê/xóa Reply thuộc Review `HIDDEN` nếu chưa có Seller Review Listing API riêng ở phase sau.
+- **Trạng thái tiếp theo**: Chờ review **RV-05C** (chưa commit/push) trước khi chuyển sang Admin Moderation UI (`RV-05D`).
