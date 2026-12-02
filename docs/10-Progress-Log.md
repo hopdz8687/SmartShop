@@ -1512,3 +1512,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Phạm vi**: Documentation only. Không sửa migration, Java, React hoặc database; không chạy lại test trong task đồng bộ tài liệu này.
 - **Kiểm thử được ghi nhận**: Theo báo cáo Agent RV-02-FIX1 trên `smartshop_test`: Flyway validate/migrate đến V8 thành công; `BackendApplicationTests` 1/1 PASS; xác minh nullable, index/FK và INSERT/ROLLBACK thành công.
 - **Trạng thái tiếp theo**: Chuyển sang RV-03 – Backend Review, bắt đầu bằng rà soát hiện trạng Entity/Repository và kế hoạch triển khai theo từng phần.
+
+### RV-03A – Backend Review: Read-only Audit & Implementation Plan (02/12/2026)
+
+- **Mục tiêu**: Rà soát hiện trạng Backend (`Entity`, `Repository`, `MediaLinkService`, `SecurityConfig`, `OrderItem`/`SellerOrder`/`ReturnRequest`) và lập kế hoạch triển khai `RV-03B` → `RV-03F` (Read-only audit, không sửa file hay DB).
+- **Kết quả chính**:
+  - Xác nhận module `review` chưa tồn tại; cần tạo `ProductReview`, `StoreReview`, `ReviewReply`, `ReviewReport`, `ReviewModerationLog`, bổ sung `OrderItemRepository.findWithOrderContextById`, mở khóa `PRODUCT_REVIEW`/`STORE_REVIEW` trong `MediaLinkService`, và cấu hình `SecurityConfig` cho các endpoint Review (`permitAll` public GET và `hasRole("CUSTOMER")`).
+  - Lộ trình triển khai được xác nhận: `RV-03B` (Entities/Repositories) → `RV-03C` (DTOs/Mappers) → `RV-03D` (Eligibility/CRUD/Public API/Statistics) → `RV-03E` (Seller Reply) → `RV-03F` (Customer Report & Admin Moderation).
+
+### RV-03B – Backend Review Entities, Enums & Repositories (02/12/2026)
+
+- **Mục tiêu**: Triển khai lớp persistence cho Product Review & Store Review khớp DDL `V1` + `V7` + `V8`, và mở khóa `MediaLinkService` cho `PRODUCT_REVIEW` / `STORE_REVIEW`.
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/review/entity/`: Tạo 5 enum (`ReviewType`, `ReviewStatus`, `ReviewReportReason`, `ReviewReportStatus`, `ReviewModerationAction`) và 5 entity (`ProductReview` map `reviews`, `StoreReview` map `store_reviews`, `ReviewReply`, `ReviewReport`, `ReviewModerationLog` với 4 trường nullable `reviewStatusBefore`, `reviewStatusAfter`, `reportStatusBefore`, `reportStatusAfter`).
+  - `backend/src/main/java/com/smartshop/modules/review/repository/`: Tạo 5 repository (`ProductReviewRepository`, `StoreReviewRepository`, `ReviewReplyRepository`, `ReviewReportRepository`, `ReviewModerationLogRepository`) với `lockByIdForUpdate`, batch lookup (`In`), kiểm tra tồn tại/ownership và `deleteByReviewTypeAndReviewId`.
+  - `backend/src/main/java/com/smartshop/modules/order/repository/OrderItemRepository.java`: Bổ sung `findWithOrderContextById(Long id)`.
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java`: Mở hỗ trợ `PRODUCT_REVIEW` và `STORE_REVIEW` (lock `FOR UPDATE` trên Review, kiểm tra `review.user.id == actorUserId`, khớp `MediaPurpose`, giữ nguyên giới hạn 5 ảnh + 1 video và `MediaDeleteOutbox`).
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewPersistenceAndMediaIntegrationTest.java` *(tạo mới)* & `MediaLinkServiceIntegrationTest.java`: Kiểm thử mapping `V1`+`V7`+`V8`, `ON DELETE SET NULL` trên `ReviewModerationLog`, khóa `FOR UPDATE`, `findWithOrderContextById`, và `MediaLinkService` attach/detach/ownership cho Review.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewPersistenceAndMediaIntegrationTest,MediaLinkServiceIntegrationTest,BackendApplicationTests"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 12, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái tiếp theo**: Chờ review **RV-03B** (chưa commit/push) trước khi sang **RV-03C** (DTO và Mapper).

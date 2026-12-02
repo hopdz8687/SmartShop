@@ -217,11 +217,11 @@ class MediaLinkServiceIntegrationTest {
         assertThatThrownBy(() -> mediaLinkService.attachMedia(
             sellerA.getId(),
             MediaEntityType.PRODUCT_REVIEW,
-            1L,
+            999999L,
             List.of(new MediaAttachItem(reviewMedia.getId(), 0))
         ))
-            .isInstanceOf(BusinessException.class)
-            .hasFieldOrPropertyWithValue("errorCode", "MEDIA_ENTITY_TYPE_UNSUPPORTED");
+            .isInstanceOf(com.smartshop.common.exception.ResourceNotFoundException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "REVIEW_NOT_FOUND");
 
         verifyNoInteractions(storageProvider);
     }

@@ -18,6 +18,10 @@ import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.returns.entity.ReturnRequest;
 import com.smartshop.modules.returns.repository.ReturnRequestRepository;
+import com.smartshop.modules.review.entity.ProductReview;
+import com.smartshop.modules.review.entity.StoreReview;
+import com.smartshop.modules.review.repository.ProductReviewRepository;
+import com.smartshop.modules.review.repository.StoreReviewRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
@@ -51,6 +55,8 @@ public class MediaLinkService {
     private final StoreRepository storeRepository;
     private final ProductRepository productRepository;
     private final ReturnRequestRepository returnRequestRepository;
+    private final ProductReviewRepository productReviewRepository;
+    private final StoreReviewRepository storeReviewRepository;
     private final Clock clock;
 
     @Autowired
@@ -61,7 +67,9 @@ public class MediaLinkService {
         UserRepository userRepository,
         StoreRepository storeRepository,
         ProductRepository productRepository,
-        ReturnRequestRepository returnRequestRepository
+        ReturnRequestRepository returnRequestRepository,
+        ProductReviewRepository productReviewRepository,
+        StoreReviewRepository storeReviewRepository
     ) {
         this(
             mediaFileRepository,
@@ -71,6 +79,8 @@ public class MediaLinkService {
             storeRepository,
             productRepository,
             returnRequestRepository,
+            productReviewRepository,
+            storeReviewRepository,
             Clock.system(APP_ZONE)
         );
     }
@@ -83,6 +93,8 @@ public class MediaLinkService {
         StoreRepository storeRepository,
         ProductRepository productRepository,
         ReturnRequestRepository returnRequestRepository,
+        ProductReviewRepository productReviewRepository,
+        StoreReviewRepository storeReviewRepository,
         Clock clock
     ) {
         this.mediaFileRepository = mediaFileRepository;
@@ -92,6 +104,8 @@ public class MediaLinkService {
         this.storeRepository = storeRepository;
         this.productRepository = productRepository;
         this.returnRequestRepository = returnRequestRepository;
+        this.productReviewRepository = productReviewRepository;
+        this.storeReviewRepository = storeReviewRepository;
         this.clock = clock;
     }
 
@@ -292,13 +306,6 @@ public class MediaLinkService {
                 "Target entityType and entityId are required"
             );
         }
-        if (entityType == MediaEntityType.PRODUCT_REVIEW || entityType == MediaEntityType.STORE_REVIEW) {
-            throw new BusinessException(
-                HttpStatus.BAD_REQUEST,
-                "MEDIA_ENTITY_TYPE_UNSUPPORTED",
-                "Review entities are not yet supported for media attachment"
-            );
-        }
     }
 
     private void lockAndAuthorizeTargetEntity(Long actorUserId, MediaEntityType entityType, Long entityId) {
@@ -334,11 +341,20 @@ public class MediaLinkService {
                     throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another customer's return evidence");
                 }
             }
-            case PRODUCT_REVIEW, STORE_REVIEW -> throw new BusinessException(
-                HttpStatus.BAD_REQUEST,
-                "MEDIA_ENTITY_TYPE_UNSUPPORTED",
-                "Review entities are not yet supported for media attachment"
-            );
+            case PRODUCT_REVIEW -> {
+                ProductReview review = productReviewRepository.lockByIdForUpdate(entityId)
+                    .orElseThrow(() -> new ResourceNotFoundException("REVIEW_NOT_FOUND", "Product review not found"));
+                if (!review.getUser().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another customer's review media");
+                }
+            }
+            case STORE_REVIEW -> {
+                StoreReview review = storeReviewRepository.lockByIdForUpdate(entityId)
+                    .orElseThrow(() -> new ResourceNotFoundException("REVIEW_NOT_FOUND", "Store review not found"));
+                if (!review.getUser().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another customer's review media");
+                }
+            }
         }
     }
 
@@ -348,7 +364,8 @@ public class MediaLinkService {
             case STORE -> purpose == MediaPurpose.STORE_LOGO || purpose == MediaPurpose.STORE_COVER;
             case PRODUCT -> purpose == MediaPurpose.PRODUCT_IMAGE;
             case RETURN_REQUEST -> purpose == MediaPurpose.RETURN_EVIDENCE;
-            case PRODUCT_REVIEW, STORE_REVIEW -> false;
+            case PRODUCT_REVIEW -> purpose == MediaPurpose.PRODUCT_REVIEW;
+            case STORE_REVIEW -> purpose == MediaPurpose.STORE_REVIEW;
         };
     }
 
