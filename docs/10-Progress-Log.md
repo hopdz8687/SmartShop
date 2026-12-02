@@ -1797,3 +1797,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.88s`, 0 errors).
 - **Phần chưa triển khai / chưa kiểm tra**: Seller Reply Management UI, Admin Moderation UI (`RV-05C`+); chưa chạy test trên trình duyệt sống với Backend/R2 thật trong phiên này.
 - **Trạng thái tiếp theo**: Chờ review **RV-05B** (chưa commit/push).
+
+### RV-05B-FIX1 – Stabilize Review Form State During Media Upload (02/12/2026)
+
+- **Nguyên nhân gốc**: `useEffect` trong `ReviewFormDialog.jsx` vừa reset form/media vừa đăng ký phím `Escape`, lại phụ thuộc vào `onClose`, `isSubmitting` và `mediaState.isUploading`, khiến form và danh sách `mediaIds` bị reset khi đang upload ảnh/video hoặc khi component cha re-render.
+- **File chỉnh sửa**:
+  - `frontend/src/features/review/components/ReviewFormDialog.jsx`: Tách phần nội dung form thành `ReviewFormContent` gắn `key={`${mode}-${targetType}-${initialReview?.id ?? 'new'}`}` để chỉ khởi tạo form/media khi mở dialog hoặc đổi đối tượng đánh giá; tách listener phím `Escape` sang `useEffect([open])` đọc `escapeStateRef` (`blocked: isSubmitting || isUploadingMedia`, `onClose`) để tránh stale closure và không reset state khi upload/submit; đồng thời loại bỏ hoàn toàn cảnh báo `set-state-in-effect` tại `ReviewFormDialog.jsx`.
+- **Rà soát `ReviewMediaPicker.jsx`**: Giữ nguyên API/validation/giới hạn (5 ảnh + 1 video), cleanup `URL.revokeObjectURL` khi unmount/xóa item, đồng bộ `mediaIds`/`isUploading`/`hasErrors` qua callback `useCallback` ổn định.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 4 warnings (3 warnings sẵn có ở file cũ + 1 warning ở `ReviewReportDialog.jsx`, **0 warnings ở `ReviewFormDialog.jsx`**).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.87s`, 0 errors).
+  - *Lưu ý*: Chưa có automated frontend test framework và chưa chạy kiểm thử runtime trực tiếp trên trình duyệt sống trong phiên này.
+- **Trạng thái tiếp theo**: Chờ review **RV-05B-FIX1** (chưa commit/push).

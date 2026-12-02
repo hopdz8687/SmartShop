@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -23,6 +23,190 @@ const RATING_LABELS = {
   5: 'Tuyệt vời',
 }
 
+function ReviewFormContent({
+  mode,
+  targetType,
+  initialReview,
+  isSubmitting,
+  errorMessage,
+  onCancel,
+  onSubmit,
+  onUploadingChange,
+}) {
+  const commentId = useId()
+  const [hoverRating, setHoverRating] = useState(0)
+  const [mediaState, setMediaState] = useState(() => ({
+    mediaIds: (initialReview?.media || []).map((m) => m.mediaId).filter((id) => id != null),
+    isUploading: false,
+    hasErrors: false,
+  }))
+
+  const {
+    control,
+    register,
+    setValue,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(reviewFormSchema),
+    defaultValues: {
+      rating: initialReview?.rating ?? 5,
+      comment: initialReview?.comment ?? '',
+    },
+  })
+
+  const currentRating = useWatch({ control, name: 'rating' }) || 0
+  const currentComment = useWatch({ control, name: 'comment' }) || ''
+
+  useEffect(() => {
+    onUploadingChange?.(mediaState.isUploading)
+    return () => onUploadingChange?.(false)
+  }, [mediaState.isUploading, onUploadingChange])
+
+  const handleMediaChange = useCallback((next) => {
+    setMediaState(next)
+  }, [])
+
+  const hints =
+    targetType === 'PRODUCT' ? PRODUCT_REVIEW_WRITING_HINTS : STORE_REVIEW_WRITING_HINTS
+  const mediaPurpose = targetType === 'PRODUCT' ? 'PRODUCT_REVIEW' : 'STORE_REVIEW'
+  const displayedRating = hoverRating || currentRating
+
+  const submitBlocked = isSubmitting || mediaState.isUploading || mediaState.hasErrors
+
+  const handleFormSubmit = (values) => {
+    if (submitBlocked) return
+    onSubmit?.({
+      rating: values.rating,
+      comment: values.comment?.trim() || '',
+      mediaIds: mediaState.mediaIds,
+    })
+  }
+
+  return (
+    <form onSubmit={handleSubmit(handleFormSubmit)} className="mt-4 space-y-5" noValidate>
+      <div className="space-y-2">
+        <Label>
+          Mức độ hài lòng <span className="text-destructive">*</span>
+        </Label>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="flex items-center gap-1"
+            role="radiogroup"
+            aria-label="Chọn số sao đánh giá"
+            onMouseLeave={() => setHoverRating(0)}
+          >
+            {[1, 2, 3, 4, 5].map((star) => {
+              const active = star <= displayedRating
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  role="radio"
+                  aria-checked={currentRating === star}
+                  aria-label={`${star} sao - ${RATING_LABELS[star]}`}
+                  onMouseEnter={() => setHoverRating(star)}
+                  onClick={() => setValue('rating', star, { shouldValidate: true })}
+                  className="flex size-11 items-center justify-center rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <Star
+                    className={cn(
+                      'size-7 transition-colors',
+                      active
+                        ? 'fill-star-filled text-star-filled'
+                        : 'fill-transparent text-star-empty',
+                    )}
+                    aria-hidden="true"
+                  />
+                </button>
+              )
+            })}
+          </div>
+          {displayedRating > 0 && (
+            <Badge variant="secondary" className="text-xs">
+              {RATING_LABELS[displayedRating]}
+            </Badge>
+          )}
+        </div>
+        {errors.rating && <p className="text-xs text-destructive">{errors.rating.message}</p>}
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          Gợi ý nội dung nhận xét (không chấm điểm riêng):
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {hints.map((hint) => (
+            <Badge key={hint} variant="outline" className="text-xs font-normal">
+              {hint}
+            </Badge>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor={commentId}>Nhận xét chi tiết (tùy chọn)</Label>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {currentComment.length}/2000
+          </span>
+        </div>
+        <textarea
+          id={commentId}
+          rows={4}
+          maxLength={2000}
+          disabled={isSubmitting}
+          placeholder="Chia sẻ trải nghiệm thực tế của bạn..."
+          className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
+          {...register('comment')}
+        />
+        {errors.comment && <p className="text-xs text-destructive">{errors.comment.message}</p>}
+      </div>
+
+      <ReviewMediaPicker
+        purpose={mediaPurpose}
+        initialMedia={initialReview?.media || []}
+        disabled={isSubmitting}
+        onChange={handleMediaChange}
+      />
+
+      {(mediaState.isUploading || mediaState.hasErrors) && (
+        <Alert className="border-warning/30 bg-warning/10">
+          <AlertCircle className="size-4 text-warning" aria-hidden="true" />
+          <AlertDescription className="text-xs text-foreground">
+            {mediaState.isUploading
+              ? 'Vui lòng chờ tệp phương tiện tải lên hoàn tất trước khi gửi đánh giá.'
+              : 'Có tệp tải lên thất bại. Vui lòng thử lại hoặc xóa tệp lỗi trước khi gửi.'}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {errorMessage && (
+        <Alert variant="destructive">
+          <AlertCircle className="size-4" aria-hidden="true" />
+          <AlertDescription className="text-xs">{errorMessage}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3.5">
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          disabled={isSubmitting || mediaState.isUploading}
+          onClick={onCancel}
+        >
+          Hủy
+        </Button>
+        <Button type="submit" className="min-h-11 gap-1.5" disabled={submitBlocked}>
+          {isSubmitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+          {mode === 'edit' ? 'Lưu thay đổi' : 'Gửi đánh giá'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 export function ReviewFormDialog({
   open,
   mode = 'create',
@@ -36,74 +220,33 @@ export function ReviewFormDialog({
   onClose,
   onSubmit,
 }) {
-  const commentId = useId()
-  const [hoverRating, setHoverRating] = useState(0)
-  const [mediaState, setMediaState] = useState({
-    mediaIds: [],
-    isUploading: false,
-    hasErrors: false,
-  })
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false)
+  const escapeStateRef = useRef({ blocked: false, onClose })
 
-  const {
-    control,
-    register,
-    setValue,
-    reset,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({
-    resolver: zodResolver(reviewFormSchema),
-    defaultValues: {
-      rating: 5,
-      comment: '',
-    },
-  })
-
-  const currentRating = useWatch({ control, name: 'rating' }) || 0
-  const currentComment = useWatch({ control, name: 'comment' }) || ''
+  useEffect(() => {
+    escapeStateRef.current = {
+      blocked: isSubmitting || isUploadingMedia,
+      onClose,
+    }
+  }, [isSubmitting, isUploadingMedia, onClose])
 
   useEffect(() => {
     if (!open) return undefined
-    reset({
-      rating: initialReview?.rating ?? 5,
-      comment: initialReview?.comment ?? '',
-    })
-    setHoverRating(0)
-    setMediaState({
-      mediaIds: (initialReview?.media || []).map((m) => m.mediaId).filter((id) => id != null),
-      isUploading: false,
-      hasErrors: false,
-    })
-
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !isSubmitting && !mediaState.isUploading) {
-        onClose?.()
+      if (event.key === 'Escape' && !escapeStateRef.current.blocked) {
+        escapeStateRef.current.onClose?.()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [open, initialReview, reset, onClose, isSubmitting, mediaState.isUploading])
+  }, [open])
 
-  const handleMediaChange = useCallback((next) => {
-    setMediaState(next)
-  }, [])
+  const handleClose = useCallback(() => {
+    if (isSubmitting || isUploadingMedia) return
+    onClose?.()
+  }, [isSubmitting, isUploadingMedia, onClose])
 
-  const hints =
-    targetType === 'PRODUCT' ? PRODUCT_REVIEW_WRITING_HINTS : STORE_REVIEW_WRITING_HINTS
-  const mediaPurpose = targetType === 'PRODUCT' ? 'PRODUCT_REVIEW' : 'STORE_REVIEW'
-  const displayedRating = hoverRating || currentRating
-
-  const submitBlocked =
-    isLoadingInitial || isSubmitting || mediaState.isUploading || mediaState.hasErrors
-
-  const handleFormSubmit = (values) => {
-    if (submitBlocked) return
-    onSubmit?.({
-      rating: values.rating,
-      comment: values.comment?.trim() || '',
-      mediaIds: mediaState.mediaIds,
-    })
-  }
+  const formKey = `${mode}-${targetType}-${initialReview?.id ?? 'new'}`
 
   return (
     <AnimatePresence>
@@ -117,7 +260,7 @@ export function ReviewFormDialog({
           aria-modal="true"
           aria-labelledby="review-form-dialog-title"
           className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-foreground/60 p-4 backdrop-blur-xs"
-          onClick={() => !isSubmitting && !mediaState.isUploading && onClose?.()}
+          onClick={handleClose}
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.98 }}
@@ -157,8 +300,8 @@ export function ReviewFormDialog({
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label="Đóng biểu mẫu đánh giá"
-                disabled={isSubmitting || mediaState.isUploading}
-                onClick={onClose}
+                disabled={isSubmitting || isUploadingMedia}
+                onClick={handleClose}
               >
                 <X className="size-4" aria-hidden="true" />
               </Button>
@@ -170,141 +313,17 @@ export function ReviewFormDialog({
                 <span>Đang tải nội dung đánh giá hiện tại...</span>
               </div>
             ) : (
-              <form
-                onSubmit={handleSubmit(handleFormSubmit)}
-                className="mt-4 space-y-5"
-                noValidate
-              >
-                <div className="space-y-2">
-                  <Label>
-                    Mức độ hài lòng <span className="text-destructive">*</span>
-                  </Label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div
-                      className="flex items-center gap-1"
-                      role="radiogroup"
-                      aria-label="Chọn số sao đánh giá"
-                      onMouseLeave={() => setHoverRating(0)}
-                    >
-                      {[1, 2, 3, 4, 5].map((star) => {
-                        const active = star <= displayedRating
-                        return (
-                          <button
-                            key={star}
-                            type="button"
-                            role="radio"
-                            aria-checked={currentRating === star}
-                            aria-label={`${star} sao - ${RATING_LABELS[star]}`}
-                            onMouseEnter={() => setHoverRating(star)}
-                            onClick={() =>
-                              setValue('rating', star, { shouldValidate: true })
-                            }
-                            className="flex size-11 items-center justify-center rounded-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                          >
-                            <Star
-                              className={cn(
-                                'size-7 transition-colors',
-                                active
-                                  ? 'fill-star-filled text-star-filled'
-                                  : 'fill-transparent text-star-empty',
-                              )}
-                              aria-hidden="true"
-                            />
-                          </button>
-                        )
-                      })}
-                    </div>
-                    {displayedRating > 0 && (
-                      <Badge variant="secondary" className="text-xs">
-                        {RATING_LABELS[displayedRating]}
-                      </Badge>
-                    )}
-                  </div>
-                  {errors.rating && (
-                    <p className="text-xs text-destructive">{errors.rating.message}</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Gợi ý nội dung nhận xét (không chấm điểm riêng):
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {hints.map((hint) => (
-                      <Badge key={hint} variant="outline" className="text-xs font-normal">
-                        {hint}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor={commentId}>Nhận xét chi tiết (tùy chọn)</Label>
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {currentComment.length}/2000
-                    </span>
-                  </div>
-                  <textarea
-                    id={commentId}
-                    rows={4}
-                    maxLength={2000}
-                    disabled={isSubmitting}
-                    placeholder="Chia sẻ trải nghiệm thực tế của bạn..."
-                    className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60"
-                    {...register('comment')}
-                  />
-                  {errors.comment && (
-                    <p className="text-xs text-destructive">{errors.comment.message}</p>
-                  )}
-                </div>
-
-                <ReviewMediaPicker
-                  key={`${open}-${mode}-${initialReview?.id || 'new'}`}
-                  purpose={mediaPurpose}
-                  initialMedia={initialReview?.media || []}
-                  disabled={isSubmitting}
-                  onChange={handleMediaChange}
-                />
-
-                {(mediaState.isUploading || mediaState.hasErrors) && (
-                  <Alert className="border-warning/30 bg-warning/10">
-                    <AlertCircle className="size-4 text-warning" aria-hidden="true" />
-                    <AlertDescription className="text-xs text-foreground">
-                      {mediaState.isUploading
-                        ? 'Vui lòng chờ tệp phương tiện tải lên hoàn tất trước khi gửi đánh giá.'
-                        : 'Có tệp tải lên thất bại. Vui lòng thử lại hoặc xóa tệp lỗi trước khi gửi.'}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {errorMessage && (
-                  <Alert variant="destructive">
-                    <AlertCircle className="size-4" aria-hidden="true" />
-                    <AlertDescription className="text-xs">{errorMessage}</AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={isSubmitting || mediaState.isUploading}
-                    onClick={onClose}
-                  >
-                    Hủy
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="min-h-11 gap-1.5"
-                    disabled={submitBlocked}
-                  >
-                    {isSubmitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-                    {mode === 'edit' ? 'Lưu thay đổi' : 'Gửi đánh giá'}
-                  </Button>
-                </div>
-              </form>
+              <ReviewFormContent
+                key={formKey}
+                mode={mode}
+                targetType={targetType}
+                initialReview={initialReview}
+                isSubmitting={isSubmitting}
+                errorMessage={errorMessage}
+                onCancel={handleClose}
+                onSubmit={onSubmit}
+                onUploadingChange={setIsUploadingMedia}
+              />
             )}
           </motion.div>
         </motion.div>
