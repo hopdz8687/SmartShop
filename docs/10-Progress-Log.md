@@ -1543,3 +1543,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 5, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái tiếp theo**: Chờ review **RV-03C** (chưa commit/push) trước khi sang **RV-03D** (Eligibility, Customer CRUD, Public API & Statistics).
+
+### RV-03D1 – Product Review Service (02/12/2026)
+
+- **Mục tiêu**: Triển khai `ProductReviewService` cho nghiệp vụ **Product Review CRUD** (CREATE, EDIT, HARD DELETE), kiểm tra ownership, `DELIVERED`, khóa `ReturnRequest` và tích hợp `MediaLinkService` (chưa triển khai Store Review, Seller Reply, Report, Moderation, Statistics, Controller hay Frontend).
+- **File tạo/sửa**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/ProductReviewService.java` *(tạo mới)*:
+    - **CREATE**: Kiểm tra sở hữu `OrderItem`, khóa `SellerOrder` bằng `lockByIdForUpdate()`, xác minh `DELIVERED`, khóa tạo khi `ReturnRequest` thuộc `REQUESTED|APPROVED|DISPUTED|RETURN_SHIPPED|RETURN_RECEIVED|REFUNDED`, chặn trùng `OrderItem` (bắt `DataIntegrityViolationException` → `409 REVIEW_ALREADY_EXISTS`), tạo `VISIBLE`, attach media (tối đa 5 ảnh + 1 video) qua `MediaLinkService.attachMedia()`.
+    - **EDIT**: Khóa `ProductReview` `FOR UPDATE`, kiểm tra tác giả, chặn khi `HIDDEN` (`409 REVIEW_HIDDEN`), khóa `SellerOrder` & chặn khi `ReturnRequest` thuộc nhóm khóa, cập nhật bản ghi hiện có + `editedAt`, reconcile diff `mediaIds` (detach/attach + giữ thứ tự `displayOrder`).
+    - **HARD DELETE**: Cho phép cả `VISIBLE` và `HIDDEN`, vẫn cho phép khi `ReturnRequest` đang xử lý hoặc `REFUNDED`; thực hiện đúng thứ tự trong transaction: khóa Review `FOR UPDATE` → `MediaLinkService.detachMedia()` khi Review còn tồn tại → xóa `ReviewReply` → xóa `ReviewReport` (giữ nguyên `review_moderation_logs` với `report_id = NULL`) → xóa vĩnh viễn Review.
+  - `backend/src/test/java/com/smartshop/modules/review/ProductReviewServiceIntegrationTest.java` *(tạo mới)*: 6 integration tests (valid create+media, ownership/non-DELIVERED/duplicate/ReturnRequest lock, edit+media diff/HIDDEN/ReturnRequest lock, Hard Delete `VISIBLE`/`HIDDEN` khi `REFUNDED` + bảo toàn moderation log + tạo lại Review, media ownership/limit rollback, concurrent create).
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 13, Failures: 0, Errors: 0, Skipped: 0**.
+- **Phần chưa triển khai**: Store Review, Seller Reply, Report, Admin Moderation, Statistics, Public/Customer Controller và Frontend.
+- **Trạng thái tiếp theo**: Chờ review **RV-03D1** (chưa commit/push).
