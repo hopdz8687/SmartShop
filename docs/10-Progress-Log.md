@@ -1832,3 +1832,28 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - *Lưu ý*: Chưa kiểm thử runtime trên trình duyệt sống với Backend thật trong phiên này.
 - **Giới hạn kỹ thuật**: Public Review API chỉ trả Review `VISIBLE`; do đó giao diện chưa thể liệt kê/xóa Reply thuộc Review `HIDDEN` nếu chưa có Seller Review Listing API riêng ở phase sau.
 - **Trạng thái tiếp theo**: Chờ review **RV-05C** (chưa commit/push) trước khi chuyển sang Admin Moderation UI (`RV-05D`).
+
+### RV-05D – Admin Review Moderation UI (02/12/2026)
+
+- **Phạm vi**: Frontend only (`frontend/`). Không thay đổi Backend, Database, API Contract hoặc Business Rules.
+- **Route & Navigation**:
+  - Thêm route `/admin/reviews` trong `frontend/src/routes/AppRouter.jsx` với `ProtectedRoute allowedRoles={['ADMIN']}`.
+  - Thêm mục điều hướng `Kiểm duyệt đánh giá` (icon `ShieldAlert`) trong `frontend/src/components/layout/AppShell.jsx` cho role `ADMIN`.
+- **Tích hợp API Admin Moderation**:
+  - `frontend/src/features/review/api/adminReviewApi.js`: tích hợp `GET /api/v1/admin/reviews/reports` (`status`, `page`, `size`), `PUT /api/v1/admin/reviews/reports/{reportId}` (`RESOLVE_HIDE` | `DISMISS`, `resolutionNote`), và `PUT /api/v1/admin/reviews/{reviewType}/{reviewId}/moderation` (`HIDE` | `UNHIDE`, `reason`).
+  - `frontend/src/features/review/hooks/useAdminReviewModeration.js`: `adminReviewKeys`, `useAdminReviewReports` (`keepPreviousData`), `useHandleReviewReportMutation`, `useModerateReviewMutation` (invalidate cả `adminReviewKeys.all` và `publicReviewKeys.all`).
+- **UI/UX Components, Validation & Formatters**:
+  - `frontend/src/features/review/schemas/reviewSchemas.js`: thêm `adminModerationNoteSchema` (optional note tối đa 1000 ký tự).
+  - `frontend/src/features/review/utils/reviewFormatters.js`: thêm `REVIEW_REPORT_NOT_FOUND`, `REVIEW_REPORT_ALREADY_HANDLED`, `REPORT_REASON_LABELS`, `getReportReasonLabel`.
+  - `frontend/src/features/review/components/AdminReviewReportStatusBadge.jsx`: badge trạng thái `PENDING`, `RESOLVED_HIDDEN`, `DISMISSED`.
+  - `frontend/src/features/review/components/AdminReviewReportDialog.jsx`: modal xác nhận `RESOLVE_HIDE` / `DISMISS` kèm `resolutionNote` (≤ 1000 ký tự).
+  - `frontend/src/features/review/components/AdminReviewModerationDialog.jsx`: modal xác nhận `UNHIDE` / `HIDE` trực tiếp theo `reviewType` và `reviewId` kèm `reason` (≤ 1000 ký tự).
+  - `frontend/src/features/review/components/AdminReviewReportCard.jsx`: hiển thị đầy đủ dữ liệu `ReviewReportResponse`, thao tác `Ẩn đánh giá` / `Bác bỏ báo cáo` cho `PENDING` và `Khôi phục đánh giá` (`UNHIDE`) cho `RESOLVED_HIDDEN`.
+  - `frontend/src/features/review/pages/AdminReviewModerationPage.jsx`: bộ lọc trạng thái (`Tất cả`, `Chờ xử lý`, `Đã ẩn đánh giá`, `Đã bác bỏ`), phân trang `ReviewPagination`, Skeleton/Empty/Error+Retry states.
+- **Giới hạn API được xử lý minh bạch**:
+  - Backend chưa có API lấy danh sách toàn bộ Review cho Admin, API lấy chi tiết nội dung Review đang `HIDDEN`, hoặc API lấy Moderation Logs. `ReviewReportResponse` cũng không trả `productId`/`storeId` nên UI hiển thị thông báo rõ ràng về giới hạn API thay vì suy đoán dữ liệu.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 4 pre-existing warnings ngoài phạm vi RV-05D (`button.jsx`, `ReviewReportDialog.jsx`, `StoreStatusBadge.jsx`, `SellerProductFormPage.jsx`), **0 warnings** trong các file RV-05D.
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built in 1.91s**, 0 errors (`dist/assets/index-A3oFQS3L.js`, `dist/assets/index-O7Ht9rdD.css`).
+  - **Chưa kiểm tra**: Chưa chạy kiểm thử trình duyệt thực tế với Backend đang chạy trong phiên này.
+- **Trạng thái tiếp theo**: Chờ review **RV-05D** (chưa commit/push).

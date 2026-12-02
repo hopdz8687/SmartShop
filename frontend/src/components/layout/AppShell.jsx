@@ -13,6 +13,7 @@ import {
   ReceiptText,
   RotateCcw,
   Scale,
+  ShieldAlert,
   ShoppingBag,
   ShoppingCart,
   Sparkles,
@@ -168,6 +169,10 @@ export function AppShell({ children }) {
                 <NavLink to="/admin/returns" className={navLinkClass}>
                   <RotateCcw className="size-4" aria-hidden="true" />
                   Đổi trả
+                </NavLink>
+                <NavLink to="/admin/reviews" className={navLinkClass}>
+                  <ShieldAlert className="size-4" aria-hidden="true" />
+                  Kiểm duyệt đánh giá
                 </NavLink>
               </>
             )}

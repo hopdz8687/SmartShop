@@ -59,3 +59,11 @@ export const sellerReplySchema = z.object({
     .min(1, 'Vui lòng nhập nội dung phản hồi.')
     .max(2000, 'Nội dung phản hồi không được vượt quá 2000 ký tự.'),
 })
+
+export const adminModerationNoteSchema = z.object({
+  note: z
+    .string()
+    .max(1000, 'Ghi chú / lý do không được vượt quá 1000 ký tự.')
+    .optional()
+    .or(z.literal('')),
+})

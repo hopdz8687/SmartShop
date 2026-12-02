@@ -23,6 +23,7 @@ import { SellerApplicationPage } from '@/features/store/pages/SellerApplicationP
 import { SellerStorePage } from '@/features/store/pages/SellerStorePage'
 import { StoreDetailPage } from '@/features/store/pages/StoreDetailPage'
 import { SellerReviewsPage } from '@/features/review/pages/SellerReviewsPage'
+import { AdminReviewModerationPage } from '@/features/review/pages/AdminReviewModerationPage'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
 import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
@@ -92,6 +93,7 @@ export function AppRouter() {
           <Route path="/admin/vouchers" element={<AdminVouchersPage />} />
           <Route path="/admin/returns" element={<AdminReturnsPage />} />
           <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />
+          <Route path="/admin/reviews" element={<AdminReviewModerationPage />} />
           <Route
             path="/admin/seller-applications"
             element={<AdminSellerApplicationsPage />}

@@ -66,6 +66,12 @@ export function mapReviewErrorMessage(err, fallback = 'Đã xảy ra lỗi. Vui 
   if (code === 'REVIEW_REPLY_NOT_FOUND') {
     return 'Phản hồi không tồn tại hoặc đã bị xóa trước đó.'
   }
+  if (code === 'REVIEW_REPORT_NOT_FOUND') {
+    return 'Báo cáo không tồn tại hoặc đã bị xóa.'
+  }
+  if (code === 'REVIEW_REPORT_ALREADY_HANDLED') {
+    return 'Báo cáo này đã được xử lý trước đó và không thể thao tác lại.'
+  }
   if (code === 'UNAUTHORIZED' || err?.status === 401) {
     return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
   }
@@ -73,4 +79,17 @@ export function mapReviewErrorMessage(err, fallback = 'Đã xảy ra lỗi. Vui 
     return err?.message || 'Bạn không có quyền thực hiện thao tác này.'
   }
   return err?.message || fallback
+}
+
+export const REPORT_REASON_LABELS = {
+  SPAM: 'Spam hoặc quảng cáo rác',
+  OFFENSIVE: 'Ngôn từ xúc phạm, công kích',
+  FAKE_REVIEW: 'Đánh giá giả mạo, sai sự thật',
+  INAPPROPRIATE_MEDIA: 'Hình ảnh / video không phù hợp',
+  OTHER: 'Lý do khác',
+}
+
+export function getReportReasonLabel(reasonCode) {
+  if (!reasonCode) return 'Không xác định'
+  return REPORT_REASON_LABELS[reasonCode] || reasonCode
 }
