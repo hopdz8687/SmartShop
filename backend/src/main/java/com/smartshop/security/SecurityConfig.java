@@ -64,7 +64,10 @@ public class SecurityConfig {
                     "/api/v1/products/{productId}/reviews",
                     "/api/v1/products/{productId}/reviews/summary",
                     "/api/v1/stores/{storeId}/reviews",
-                    "/api/v1/stores/{storeId}/reviews/summary"
+                    "/api/v1/stores/{storeId}/reviews/summary",
+                    "/api/v1/videos/feed",
+                    "/api/v1/videos/{videoId}",
+                    "/api/v1/videos/{videoId}/comments"
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/vouchers", "/api/v1/vouchers/{code}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll()
@@ -72,6 +75,13 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/seller/**").hasRole("SELLER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/shipping-providers").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers("/api/v1/users/me").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.GET, "/api/v1/users/me/videos").hasAnyRole("CUSTOMER", "SELLER")
+                .requestMatchers(HttpMethod.POST, "/api/v1/videos").hasAnyRole("CUSTOMER", "SELLER")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/videos/{videoId}").hasAnyRole("CUSTOMER", "SELLER")
+                .requestMatchers(HttpMethod.POST, "/api/v1/videos/{videoId}/likes").authenticated()
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/videos/{videoId}/likes").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/videos/{videoId}/comments").hasAnyRole("CUSTOMER", "SELLER")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/videos/{videoId}/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/seller-applications").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/seller-applications/*/cancel").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/seller-orders/*/cancel").hasRole("CUSTOMER")

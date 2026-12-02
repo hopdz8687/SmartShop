@@ -27,6 +27,8 @@ import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.video.entity.Video;
+import com.smartshop.modules.video.repository.VideoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,7 @@ public class MediaLinkService {
     private final ReturnRequestRepository returnRequestRepository;
     private final ProductReviewRepository productReviewRepository;
     private final StoreReviewRepository storeReviewRepository;
+    private final VideoRepository videoRepository;
     private final Clock clock;
 
     @Autowired
@@ -69,7 +72,8 @@ public class MediaLinkService {
         ProductRepository productRepository,
         ReturnRequestRepository returnRequestRepository,
         ProductReviewRepository productReviewRepository,
-        StoreReviewRepository storeReviewRepository
+        StoreReviewRepository storeReviewRepository,
+        VideoRepository videoRepository
     ) {
         this(
             mediaFileRepository,
@@ -81,6 +85,7 @@ public class MediaLinkService {
             returnRequestRepository,
             productReviewRepository,
             storeReviewRepository,
+            videoRepository,
             Clock.system(APP_ZONE)
         );
     }
@@ -95,6 +100,7 @@ public class MediaLinkService {
         ReturnRequestRepository returnRequestRepository,
         ProductReviewRepository productReviewRepository,
         StoreReviewRepository storeReviewRepository,
+        VideoRepository videoRepository,
         Clock clock
     ) {
         this.mediaFileRepository = mediaFileRepository;
@@ -106,6 +112,7 @@ public class MediaLinkService {
         this.returnRequestRepository = returnRequestRepository;
         this.productReviewRepository = productReviewRepository;
         this.storeReviewRepository = storeReviewRepository;
+        this.videoRepository = videoRepository;
         this.clock = clock;
     }
 
@@ -356,11 +363,11 @@ public class MediaLinkService {
                 }
             }
             case VIDEO -> {
-                // Slice 1: videos table/repository are deferred to Slice 2/3.
-                // Validate active non-deleted actor until Slice 3 wires videoRepository.lockByIdForUpdate(entityId) + owner check.
-                userRepository.lockByIdForUpdate(actorUserId)
-                    .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
-                    .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+                Video video = videoRepository.lockByIdForUpdate(entityId)
+                    .orElseThrow(() -> new ResourceNotFoundException("VIDEO_NOT_FOUND", "Video not found"));
+                if (!video.getUser().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's video media");
+                }
             }
         }
     }

@@ -6,12 +6,24 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
 public interface VideoLikeRepository extends JpaRepository<VideoLike, Long> {
 
     boolean existsByVideoIdAndUserId(Long videoId, Long userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        INSERT IGNORE INTO video_likes (video_id, user_id, created_at)
+        VALUES (:videoId, :userId, :createdAt)
+        """, nativeQuery = true)
+    int insertIgnore(
+        @Param("videoId") Long videoId,
+        @Param("userId") Long userId,
+        @Param("createdAt") LocalDateTime createdAt
+    );
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     int deleteByVideoIdAndUserId(Long videoId, Long userId);

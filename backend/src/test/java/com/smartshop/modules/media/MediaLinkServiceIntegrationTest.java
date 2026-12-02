@@ -31,6 +31,8 @@ import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.video.entity.Video;
+import com.smartshop.modules.video.repository.VideoRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +81,9 @@ class MediaLinkServiceIntegrationTest {
 
     @Autowired
     private ProductService productService;
+
+    @Autowired
+    private VideoRepository videoRepository;
 
     @MockitoBean
     private StorageProvider storageProvider;
@@ -369,23 +374,43 @@ class MediaLinkServiceIntegrationTest {
 
     @Test
     void attachesAndDetachesVideoShoppingMediaForVideoEntity() {
-        MediaFile video = createMedia(userB, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
-        long fakeVideoId = 9001L;
+        MediaFile videoMedia = createMedia(userB, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
+        Video targetVideo = videoRepository.saveAndFlush(Video.builder()
+            .user(userB)
+            .caption("Owned by userB")
+            .build());
+        Long videoId = targetVideo.getId();
+
+        assertThatThrownBy(() -> mediaLinkService.attachMedia(
+            userB.getId(),
+            MediaEntityType.VIDEO,
+            999999999L,
+            List.of(new MediaAttachItem(videoMedia.getId(), 0))
+        )).isInstanceOf(ResourceNotFoundException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "VIDEO_NOT_FOUND");
+
+        assertThatThrownBy(() -> mediaLinkService.attachMedia(
+            sellerA.getId(),
+            MediaEntityType.VIDEO,
+            videoId,
+            List.of(new MediaAttachItem(createMedia(sellerA, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false).getId(), 0))
+        )).isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "ACCESS_DENIED");
 
         List<MediaLink> links = mediaLinkService.attachMedia(
             userB.getId(),
             MediaEntityType.VIDEO,
-            fakeVideoId,
-            List.of(new MediaAttachItem(video.getId(), 0))
+            videoId,
+            List.of(new MediaAttachItem(videoMedia.getId(), 0))
         );
         assertThat(links).hasSize(1);
-        assertThat(mediaFileRepository.findById(video.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(mediaFileRepository.findById(videoMedia.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
 
         MediaFile secondVideo = createMedia(userB, MediaPurpose.VIDEO_SHOPPING, MediaType.VIDEO, MediaStatus.PENDING_ATTACH, false);
         assertThatThrownBy(() -> mediaLinkService.attachMedia(
             userB.getId(),
             MediaEntityType.VIDEO,
-            fakeVideoId,
+            videoId,
             List.of(new MediaAttachItem(secondVideo.getId(), 0))
         )).isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("errorCode", "MEDIA_ATTACHMENT_LIMIT_EXCEEDED");
@@ -394,15 +419,23 @@ class MediaLinkServiceIntegrationTest {
         assertThatThrownBy(() -> mediaLinkService.attachMedia(
             userB.getId(),
             MediaEntityType.VIDEO,
-            fakeVideoId + 1,
+            videoId,
             List.of(new MediaAttachItem(reviewVideo.getId(), 0))
         )).isInstanceOf(BusinessException.class)
             .hasFieldOrPropertyWithValue("errorCode", "MEDIA_PURPOSE_ENTITY_MISMATCH");
 
-        mediaLinkService.detachMedia(userB.getId(), MediaEntityType.VIDEO, fakeVideoId, List.of(video.getId()));
-        assertThat(mediaLinkRepository.existsByMediaId(video.getId())).isFalse();
-        assertThat(mediaFileRepository.findById(video.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
-        assertThat(outboxRepository.existsByMediaId(video.getId())).isTrue();
+        assertThatThrownBy(() -> mediaLinkService.detachMedia(
+            sellerA.getId(),
+            MediaEntityType.VIDEO,
+            videoId,
+            List.of(videoMedia.getId())
+        )).isInstanceOf(BusinessException.class)
+            .hasFieldOrPropertyWithValue("errorCode", "ACCESS_DENIED");
+
+        mediaLinkService.detachMedia(userB.getId(), MediaEntityType.VIDEO, videoId, List.of(videoMedia.getId()));
+        assertThat(mediaLinkRepository.existsByMediaId(videoMedia.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(videoMedia.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(videoMedia.getId())).isTrue();
     }
 
     @Test

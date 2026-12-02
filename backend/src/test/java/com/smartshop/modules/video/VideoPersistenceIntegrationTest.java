@@ -106,7 +106,7 @@ class VideoPersistenceIntegrationTest {
 
     @Test
     void persistsAndQueriesVideosWithDeterministicFeedOrderAndOptionalProduct() {
-        LocalDateTime sameTime = LocalDateTime.of(2026, 12, 2, 10, 0, 0);
+        LocalDateTime sameTime = LocalDateTime.now().plusDays(1);
 
         Video older = videoRepository.saveAndFlush(Video.builder()
             .user(publisher)

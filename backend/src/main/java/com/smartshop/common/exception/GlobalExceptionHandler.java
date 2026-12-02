@@ -10,6 +10,7 @@ import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -106,6 +107,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity
             .status(HttpStatus.CONTENT_TOO_LARGE)
             .body(ApiResponse.error("MEDIA_FILE_TOO_LARGE", "Uploaded file exceeds maximum allowed size"));
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity
+            .status(HttpStatus.METHOD_NOT_ALLOWED)
+            .body(ApiResponse.error("METHOD_NOT_ALLOWED", ex.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

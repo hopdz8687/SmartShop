@@ -1887,7 +1887,8 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử thực tế**:
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" -Dtest=MediaValidationServiceTest test`: **5/5 passed** (`0 failures`, `0 errors`, `0 skipped`).
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **13/13 passed** (`MediaLinkServiceIntegrationTest`: 11 tests, `ReviewPersistenceAndMediaIntegrationTest`: 2 tests, `0 failures`, `0 errors`, `0 skipped`), xác nhận Media Review hoạt động bình thường.
-- **Trạng thái tiếp theo**: **Slice 1 hoàn thành – Slice 2 (`V9__add_video_shopping.sql`, Entity, Repository) chờ duyệt** (chưa commit/push).
+- **Trạng thái tiếp theo**: **Slice 1 hoàn thành – Slice 2 (`V9__add_video_shopping.sql`, Entity, Repository) chờ duyệt** 
+(đã push commit )
 
 ### VD-02 (Slice 2) – Database Migration V9, Video Entities & Repositories (02/12/2026)
 
@@ -1900,3 +1901,22 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử thực tế**:
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=VideoPersistenceIntegrationTest,MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **15/15 passed** (`VideoPersistenceIntegrationTest`: 2 tests, `MediaLinkServiceIntegrationTest`: 11 tests, `ReviewPersistenceAndMediaIntegrationTest`: 2 tests, `0 failures`, `0 errors`, `0 skipped`).
 - **Tồn đọng / Bước tiếp theo**: Cần nối `MediaLinkService.lockAndAuthorizeTargetEntity` (`case VIDEO`) với `VideoRepository.lockByIdForUpdate` trong Slice 3. **Slice 2 hoàn thành – chờ duyệt để chuyển sang Slice 3 (Service & Controller)**.
+
+### VD-02 (Slice 3) – Backend Service, Controller, MediaLinkService Ownership & Security (02/12/2026)
+
+- **Phạm vi**: Triển khai đầy đủ tầng Service, Controller, DTO và phân quyền cho module `video` (chưa triển khai Frontend).
+- **MediaLinkService ownership**:
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java`: inject `VideoRepository`, hoàn thiện `case VIDEO` trong `lockAndAuthorizeTargetEntity` bằng `videoRepository.lockByIdForUpdate(entityId)` và kiểm tra `video.getUser().getId().equals(actorUserId)` (trả `403 ACCESS_DENIED` nếu không phải publisher).
+- **API & Nghiệp vụ (`com.smartshop.modules.video`)**:
+  - `POST /api/v1/videos`: `CUSTOMER` và `SELLER` publish video (`mediaId`, optional `caption` ≤ 2000 ký tự, optional `productId` cross-store qua `ProductService.getEligiblePublicProduct`), flush để lấy `videoId` rồi gắn Media qua `MediaLinkService.attachMedia`.
+  - `GET /api/v1/videos/feed` & `GET /api/v1/videos/{videoId}`: Guest và user đăng nhập truy cập; cursor pagination (`createdAt DESC, id DESC`) chống trùng/sót khi trùng timestamp, giới hạn `size` tối đa 20, batch-load Media/Likes/Comments/Product để tránh N+1, ẩn product summary nếu sản phẩm không còn khả dụng.
+  - `GET /api/v1/users/me/videos`: danh sách video cá nhân của publisher (phân trang, mới nhất trước).
+  - `POST /api/v1/videos/{videoId}/likes` & `DELETE /api/v1/videos/{videoId}/likes`: khóa `videos` `FOR UPDATE` + `VideoLikeRepository.insertIgnore` idempotent theo unique constraint `(video_id, user_id)`.
+  - `GET /api/v1/videos/{videoId}/comments`, `POST /api/v1/videos/{videoId}/comments`, `DELETE /api/v1/videos/{videoId}/comments/{commentId}`: Guest đọc công khai, `CUSTOMER`/`SELLER` tạo comment plain-text (trim, ≤ 1000 ký tự), chỉ tác giả xóa được comment.
+  - `DELETE /api/v1/videos/{videoId}`: chỉ publisher được hard-delete; thực hiện `lockByIdForUpdate` -> kiểm tra owner -> `MediaLinkService.detachMedia` (khi row `videos` còn tồn tại) -> `deleteByVideoId` Likes & Comments -> xóa `videos` trong cùng transaction; Media hết tham chiếu tự động qua `MediaDeleteOutbox`.
+- **Security & Exception Handling**:
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`: mở `permitAll` cho `GET` feed/detail/comments; khóa `POST/DELETE` và `/api/v1/users/me/videos` theo role.
+  - `backend/src/main/java/com/smartshop/common/exception/GlobalExceptionHandler.java`: xử lý `HttpRequestMethodNotSupportedException` trả `405 METHOD_NOT_ALLOWED`.
+- **Kiểm thử thực tế**:
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **25/25 passed** (`VideoShoppingIntegrationTest`: 5, `VideoPersistenceIntegrationTest`: 2, `MediaValidationServiceTest`: 5, `MediaLinkServiceIntegrationTest`: 11, `ReviewPersistenceAndMediaIntegrationTest`: 2; `0 failures`, `0 errors`, `0 skipped`).
+- **Tồn đọng / Bước tiếp theo**: **Slice 3 hoàn thành – chờ duyệt để chuyển sang VD-03 / Frontend**.
