@@ -1484,10 +1484,10 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 2.00s).
 - **Trạng thái**: Chờ review **MEDIA-04B-FIX4** (chưa commit/push).
 
-### RV-00 & RV-01 – Audit & Thiết kế Product Review / Store Review (02/12/2026)
+### RV-00 & RV-01 – Audit & Thiết kế Product Review / Store Review (Cập nhật 02/12/2026)
 
-- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và lập tài liệu thiết kế chi tiết `RV-01` (Design Only — không sửa code, không tạo/chạy migration).
+- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và hoàn thiện tài liệu thiết kế `RV-01` theo các quyết định nghiệp vụ đã được chủ dự án chốt (Design Only — không sửa code, không tạo/chạy migration).
 - **Tài liệu đã lập/cập nhật**:
-  - `docs/13-Review-Design.md` *(tạo mới)*: Ghi nhận các quyết định nghiệp vụ đã được chủ dự án xác nhận; đề xuất schema `V7` (`reviews` mở rộng + `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`), ma trận Return/Refund (`ADR-026`), API Contract, Media integration (`media_links`), Statistics query động, Test Plan và 5 câu hỏi còn mở.
-  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Phân tách rõ phần đã xác nhận, phần đề xuất chờ duyệt và câu hỏi còn mở.
-- **Trạng thái**: Chờ chủ dự án duyệt thiết kế **RV-01** và chốt 5 câu hỏi mở trước khi sang **RV-02**.
+  - `docs/13-Review-Design.md`: Cập nhật thiết kế **Hard Delete** (loại bỏ hoàn toàn soft-delete), cho phép tạo Review mới sau khi xóa, giữ `UNIQUE` trên `order_item_id`/`seller_order_id`, bảo toàn `review_moderation_logs` (`ON DELETE SET NULL`), thứ tự detach Media an toàn qua `MediaLinkService.detachMedia()` trước khi xóa bản ghi Review, Seller Reply tối đa 1 phản hồi/Review và sửa không giới hạn, ma trận ReturnRequest riêng cho `CREATE`/`EDIT`/`DELETE` (khóa `CREATE`/`EDIT` khi đang Return hoặc `REFUNDED`, cho phép `DELETE` khi đang Return), khóa sửa khi `HIDDEN`, Statistics động và Test Plan 10 nhóm.
+  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ các quyết định đã xác nhận, đề xuất kỹ thuật V7/API chờ duyệt và 3 điểm lưu ý trước RV-02.
+- **Trạng thái**: **RV-01** chờ chủ dự án duyệt thiết kế sửa đổi trước khi sang **RV-02**.

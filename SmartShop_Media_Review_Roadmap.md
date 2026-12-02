@@ -363,9 +363,11 @@ thống đã có thành phần tái sử dụng được.
                                                   `media_delete_outbox`), migrate và kiểm tra
                                                   thành công trên `smartshop_test`
 
-  02/12/2026              RV-00 & RV-01 (Design)  Đã audit RV-00; đã lập `docs/13-Review-Design.md`
-                                                  (ghi rõ quyết định chủ dự án đã xác nhận, đề xuất
-                                                  V7/API đang chờ duyệt và câu hỏi còn mở)
+  02/12/2026              RV-00 & RV-01 (Design)  Đã audit RV-00; đã cập nhật `docs/13-Review-Design.md`
+                                                  theo quyết định chốt (Hard Delete, tạo lại Review,
+                                                  Seller Reply sửa không giới hạn, Return khóa
+                                                  tạo/sửa nhưng cho xóa, Admin Moderation); chờ
+                                                  duyệt V7/API trước RV-02
   -----------------------------------------------------------------------
 
 ### Cập nhật tiến độ
