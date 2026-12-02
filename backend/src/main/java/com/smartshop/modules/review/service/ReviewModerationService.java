@@ -20,6 +20,9 @@ import com.smartshop.modules.review.repository.StoreReviewRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +78,33 @@ public class ReviewModerationService {
                 storeReview.setStatus(newStatus);
             }
         }
+    }
+
+    private static final int DEFAULT_PAGE = 0;
+    private static final int DEFAULT_SIZE = 10;
+    private static final int MAX_SIZE = 50;
+
+    @Transactional(readOnly = true)
+    public Page<ReviewReportResponse> getReportsForAdmin(
+        Long adminUserId,
+        ReviewReportStatus status,
+        Integer page,
+        Integer size
+    ) {
+        requireAdmin(adminUserId);
+        int effectivePage = page == null ? DEFAULT_PAGE : page;
+        if (effectivePage < 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "Page index must be >= 0");
+        }
+        int effectiveSize = size == null ? DEFAULT_SIZE : size;
+        if (effectiveSize <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE_SIZE", "Page size must be > 0");
+        }
+        Pageable pageable = PageRequest.of(effectivePage, Math.min(effectiveSize, MAX_SIZE));
+        Page<ReviewReport> reports = status != null
+            ? reviewReportRepository.findByStatusOrderByCreatedAtDescIdDesc(status, pageable)
+            : reviewReportRepository.findAllByOrderByCreatedAtDescIdDesc(pageable);
+        return reports.map(reviewMapper::toReportResponse);
     }
 
     @Transactional
