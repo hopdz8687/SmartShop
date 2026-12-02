@@ -1955,3 +1955,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử trình duyệt sống với Backend và Cloudflare R2 thật trong phiên này.
 - **Trạng thái tiếp theo**: **VD-04A hoàn thành – chờ duyệt** (chưa commit/push).
+
+### VD-04B – Publisher Experience Polish (Frontend) (02/12/2026)
+
+- **Phạm vi**: Rà soát và hoàn thiện UI/UX cho luồng đăng video & quản lý video cá nhân (`frontend/`), đồng bộ giữa `VideoCreatePage.jsx`, `MyVideosPage.jsx`, `VideoFeedPage.jsx`, `VideoDetailPage.jsx`.
+- **Cải tiến chính**:
+  - `VideoCreatePage.jsx`: thêm chỉ báo 2 bước (`1. Tải video lên` → `2. Xuất bản video`), nhãn nút retry phân biệt rõ lỗi upload (`Thử tải lên lại`) và lỗi tạo video (`Thử đăng lại` giữ nguyên `mediaId`), xử lý cắt tên file dài (`min-w-0 flex-1 truncate`) và `break-words`, nút `Đăng thêm video khác` sau khi xuất bản thành công.
+  - `MyVideosPage.jsx`: bổ sung CTA `Đăng video ngay` trong Empty state, thông báo xác nhận sau khi xóa video thành công, tự động lùi trang khi xóa item cuối ở `page > 0`, hiển thị giá sản phẩm trên tag và `break-words` cho caption.
+  - `VideoFeedPage.jsx`: bổ sung thông báo xác nhận khi xóa video của chính mình từ Feed.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file Video Shopping** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử E2E trên trình duyệt sống với dữ liệu video thực tế trong phiên này.
+- **Trạng thái tiếp theo**: **VD-04B hoàn thành – chờ duyệt trước khi chuyển sang VD-05** (chưa commit/push).

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clapperboard,
@@ -9,8 +10,10 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { DeleteVideoDialog } from '@/features/video/components/DeleteVideoDialog'
 import { GuestLoginPromptDialog } from '@/features/video/components/GuestLoginPromptDialog'
@@ -41,6 +44,7 @@ export function VideoFeedPage() {
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
+  const [deleteNotice, setDeleteNotice] = useState(null)
 
   const scrollContainerRef = useRef(null)
   const itemRefs = useRef(new Map())
@@ -141,6 +145,7 @@ export function VideoFeedPage() {
       await deleteVideoMutation.mutateAsync(deleteTarget.id)
       setDeleteTarget(null)
       setMobileCommentsOpen(false)
+      setDeleteNotice('Đã xóa video vĩnh viễn.')
     } catch (err) {
       setDeleteError(err?.message || 'Không thể xóa video. Vui lòng thử lại.')
     }
@@ -184,6 +189,23 @@ export function VideoFeedPage() {
             )}
           </div>
         </div>
+
+        {deleteNotice && (
+          <Alert className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 className="size-4" aria-hidden="true" />
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{deleteNotice}</span>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => setDeleteNotice(null)}
+                className="cursor-pointer rounded p-1 hover:bg-emerald-500/15"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
 
         {/* Feed Content */}
         {feedQuery.isLoading ? (

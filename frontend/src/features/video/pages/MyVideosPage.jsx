@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Film,
@@ -13,8 +14,10 @@ import {
   RefreshCw,
   ShoppingBag,
   Trash2,
+  X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -27,6 +30,7 @@ import {
 import {
   formatCompactCount,
   formatRelativeTime,
+  formatVideoPrice,
 } from '@/features/video/utils/videoFormatters'
 
 export function MyVideosPage() {
@@ -36,6 +40,7 @@ export function MyVideosPage() {
 
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
+  const [deleteSuccessMessage, setDeleteSuccessMessage] = useState(null)
 
   const pageData = myVideosQuery.data
   const videos = pageData?.content ?? []
@@ -47,6 +52,10 @@ export function MyVideosPage() {
     try {
       await deleteVideoMutation.mutateAsync(deleteTarget.id)
       setDeleteTarget(null)
+      setDeleteSuccessMessage('Đã xóa vĩnh viễn video khỏi SmartShop.')
+      if (videos.length === 1 && page > 0) {
+        setPage((p) => Math.max(0, p - 1))
+      }
     } catch (err) {
       setDeleteError(err?.message || 'Không thể xóa video. Vui lòng thử lại.')
     }
@@ -87,6 +96,23 @@ export function MyVideosPage() {
           </div>
         </div>
 
+        {deleteSuccessMessage && (
+          <Alert className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 className="size-4" aria-hidden="true" />
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{deleteSuccessMessage}</span>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => setDeleteSuccessMessage(null)}
+                className="cursor-pointer rounded p-1 hover:bg-emerald-500/15"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {myVideosQuery.isLoading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 6 }).map((_, idx) => (
@@ -123,11 +149,19 @@ export function MyVideosPage() {
             </div>
             <h2 className="text-base font-bold text-foreground">Bạn chưa đăng video nào</h2>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Các video bạn chia sẻ sẽ hiển thị tại đây để bạn theo dõi và quản lý.
+              Hãy chia sẻ video đầu tiên của bạn và gắn sản phẩm SmartShop yêu thích.
             </p>
-            <Button asChild className="mt-5 cursor-pointer">
-              <Link to="/videos">Khám phá Video Feed</Link>
-            </Button>
+            <div className="mt-5 flex flex-wrap justify-center gap-3">
+              <Button asChild className="cursor-pointer">
+                <Link to="/videos/create">
+                  <Plus className="size-4" aria-hidden="true" />
+                  Đăng video ngay
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="cursor-pointer">
+                <Link to="/videos">Khám phá Video Feed</Link>
+              </Button>
+            </div>
           </div>
         ) : (
           <>
@@ -168,9 +202,9 @@ export function MyVideosPage() {
                     </div>
                   </Link>
 
-                  <CardContent className="space-y-3 p-4">
-                    <div className="space-y-1">
-                      <p className="line-clamp-2 min-h-[2.5rem] text-sm font-medium text-foreground">
+                  <CardContent className="min-w-0 space-y-3 p-4">
+                    <div className="min-w-0 space-y-1">
+                      <p className="line-clamp-2 min-h-[2.5rem] break-words text-sm font-medium text-foreground">
                         {video.caption || 'Video không có mô tả'}
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -181,10 +215,17 @@ export function MyVideosPage() {
                     {video.product && (
                       <Link
                         to={`/products/${video.product.id}`}
-                        className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                        className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
                       >
-                        <ShoppingBag className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="truncate">{video.product.name}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <ShoppingBag className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                          <span className="truncate">{video.product.name}</span>
+                        </span>
+                        {formatVideoPrice(video.product.minPrice) && (
+                          <span className="shrink-0 font-semibold text-primary tabular-nums">
+                            {formatVideoPrice(video.product.minPrice)}
+                          </span>
+                        )}
                       </Link>
                     )}
 

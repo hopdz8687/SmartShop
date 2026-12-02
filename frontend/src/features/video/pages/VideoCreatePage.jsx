@@ -186,6 +186,18 @@ export function VideoCreatePage() {
     }
   }
 
+  const handleResetForNew = () => {
+    setSelectedFile(null)
+    setPreviewUrl(null)
+    setCaption('')
+    setSelectedProduct(null)
+    setUploadState({ status: 'idle', progress: null, error: null, media: null })
+    setPublishError(null)
+    setPublishedVideo(null)
+    setFileError(null)
+    setIsPlaying(false)
+  }
+
   return (
     <AppShell>
       <div className="space-y-6">
@@ -243,6 +255,14 @@ export function VideoCreatePage() {
                   className="cursor-pointer"
                 >
                   Về Video Feed
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleResetForNew}
+                  className="cursor-pointer"
+                >
+                  Đăng thêm video khác
                 </Button>
               </div>
             </CardContent>
@@ -349,8 +369,8 @@ export function VideoCreatePage() {
 
                     {/* Bottom file metadata */}
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate font-medium text-white/95">
+                      <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0 flex-1 truncate font-medium text-white/95">
                           {selectedFile.name}
                         </span>
                         <Badge variant="secondary" className="shrink-0 tabular-nums">
@@ -402,7 +422,9 @@ export function VideoCreatePage() {
               {uploadState.status === 'error' && uploadState.error && (
                 <Alert variant="destructive">
                   <AlertCircle className="size-4" aria-hidden="true" />
-                  <AlertDescription>{uploadState.error}</AlertDescription>
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-words">{uploadState.error}</span>
+                  </AlertDescription>
                 </Alert>
               )}
             </div>
@@ -450,10 +472,48 @@ export function VideoCreatePage() {
                   disabled={isBusy}
                 />
 
+                {/* 2-step status indicator */}
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/40 p-2.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        uploadState.status === 'uploaded'
+                          ? 'bg-emerald-600 text-white'
+                          : isUploading
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-muted-foreground/20 text-muted-foreground'
+                      }`}
+                    >
+                      1
+                    </span>
+                    <span className="truncate font-medium text-foreground">
+                      {uploadState.status === 'uploaded'
+                        ? 'Đã tải video lên'
+                        : isUploading
+                          ? 'Đang tải video...'
+                          : 'Tải video lên'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                        isPublishing
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-muted-foreground/20 text-muted-foreground'
+                      }`}
+                    >
+                      2
+                    </span>
+                    <span className="truncate font-medium text-foreground">
+                      {isPublishing ? 'Đang xuất bản...' : 'Xuất bản video'}
+                    </span>
+                  </div>
+                </div>
+
                 {publishError && (
                   <Alert variant="destructive">
                     <AlertCircle className="size-4" aria-hidden="true" />
-                    <AlertDescription>{publishError}</AlertDescription>
+                    <AlertDescription className="break-words">{publishError}</AlertDescription>
                   </Alert>
                 )}
 
@@ -470,7 +530,7 @@ export function VideoCreatePage() {
                   <Button
                     type="submit"
                     disabled={!canSubmit}
-                    className="min-w-[160px] cursor-pointer"
+                    className="min-w-[170px] cursor-pointer"
                   >
                     {isUploading ? (
                       <>
@@ -486,6 +546,11 @@ export function VideoCreatePage() {
                       <>
                         <RefreshCw className="size-4" aria-hidden="true" />
                         Thử đăng lại
+                      </>
+                    ) : uploadState.status === 'error' ? (
+                      <>
+                        <RefreshCw className="size-4" aria-hidden="true" />
+                        Thử tải lên lại
                       </>
                     ) : (
                       <>
