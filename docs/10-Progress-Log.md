@@ -1994,3 +1994,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt/thiết bị thật trong phiên này.
 - **Trạng thái tiếp theo**: **VD-04D hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
+
+### VD-04E – Responsive Navigation Redesign (Frontend) (03/12/2026)
+
+- **Phạm vi**: Thiết kế lại hệ thống điều hướng `AppShell` để thu gọn header 1 hàng (`56px`) và bổ sung Mobile Side Drawer (`frontend/`); không thay đổi Backend, API hoặc quyền truy cập.
+- **Thay đổi chính**:
+  - `frontend/src/components/layout/navigationConfig.js`: chuẩn hóa phân nhóm chức năng theo vai trò (`Guest`, `CUSTOMER`, `SELLER`, `ADMIN`) và danh sách primary links cho Desktop.
+  - `frontend/src/components/layout/MobileNavDrawer.jsx`: Side Drawer trượt từ cạnh trái trên mobile/tablet (`< lg`), nền trắng, overlay tối nhẹ, khóa cuộn body khi mở, hỗ trợ đóng bằng nút đóng, nhấn ngoài Drawer, `Escape` và tự đóng khi chuyển route.
+  - `frontend/src/components/layout/AppShell.jsx`: Header 1 hàng (`h-14`), nút hamburger bên trái trên mobile, menu chính + dropdown `Chức năng` phân nhóm trên desktop, giữ đầy đủ `Giỏ hàng`, `Tài khoản`, `Đăng xuất` (hoặc `Đăng nhập` / `Đăng ký` cho Guest); tự động ẩn header khi cuộn xuống và hiện lại khi cuộn lên.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file điều hướng mới/sửa** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử responsive trực tiếp trên trình duyệt ở các kích thước `375px`, `390px`, `768px`, `1366px`, `1920px` trong phiên này.
+- **Trạng thái tiếp theo**: **VD-04E hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
