@@ -191,9 +191,9 @@ CREATE TABLE review_moderation_logs (
 
 - Tách riêng trạng thái Review và trạng thái Report bằng bốn cột nullable: `review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`. Không dùng một cặp trạng thái chung vì một thao tác xử lý Report có thể đồng thời thay đổi cả hai đối tượng.
 - `HIDE` / `UNHIDE` trực tiếp: chỉ điền cặp `review_status_before/after`; cặp Report để `NULL`.
-- `RESOLVE_REPORT_HIDE`: điền cả hai cặp — ví dụ Review `VISIBLE → HIDDEN`, Report `PENDING → RESOLVED_HIDDEN`.
+- `RESOLVE_REPORT_HIDE`: ghi cặp Report `PENDING → RESOLVED_HIDDEN`; chỉ ghi cặp Review nếu hành động này thực sự làm Review đổi trạng thái (ví dụ `VISIBLE → HIDDEN`). Nếu Review đã `HIDDEN` từ trước do một thao tác kiểm duyệt khác, cặp Review để `NULL`.
 - `DISMISS_REPORT`: chỉ điền cặp `report_status_before/after` (ví dụ `PENDING → DISMISSED`); cặp Review để `NULL` vì Review không đổi trạng thái.
-- Quy tắc chung: cặp trạng thái của đối tượng không bị thay đổi trong hành động đó phải để `NULL`, không ghi lặp trạng thái cũ/mới giống nhau. Các cột này chỉ ghi metadata trạng thái, không lưu snapshot nội dung Review.
+- Quy tắc chung: chỉ ghi cặp trạng thái khi đối tượng thực sự chuyển trạng thái; cặp không thay đổi phải để `NULL`, không ghi lặp trạng thái cũ/mới giống nhau. Vì vậy `HIDE`/`UNHIDE` trực tiếp cũng chỉ tạo log khi có chuyển trạng thái thực tế; không tạo log chuyển trạng thái giả cho thao tác no-op. Các cột này chỉ ghi metadata trạng thái, không lưu snapshot nội dung Review.
 
 ---
 
