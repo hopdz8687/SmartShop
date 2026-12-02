@@ -1532,3 +1532,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewPersistenceAndMediaIntegrationTest,MediaLinkServiceIntegrationTest,BackendApplicationTests"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 12, Failures: 0, Errors: 0, Skipped: 0**.
 - **Trạng thái tiếp theo**: Chờ review **RV-03B** (chưa commit/push) trước khi sang **RV-03C** (DTO và Mapper).
+
+### RV-03C – Review DTO & Mapper (02/12/2026)
+
+- **Mục tiêu**: Triển khai Request/Response DTO và `ReviewMapper` cho module Review (chưa triển khai Service, Controller hay REST API).
+- **Thay đổi**:
+  - `backend/src/main/java/com/smartshop/modules/review/dto/`: Tạo 4 Request DTO (`ProductReviewRequest`, `StoreReviewRequest`, `ReviewReplyRequest`, `ReviewReportRequest` với Jakarta Validation `rating 1..5`, `comment/replyText <= 2000`, `reasonDetail <= 1000`, `mediaIds <= 6`) và 7 Response DTO (`ProductReviewResponse`, `StoreReviewResponse`, `ReviewReplyResponse`, `ReviewMediaResponse`, `ReviewSummaryResponse`, `ReviewReportResponse`, `ReviewModerationLogResponse`).
+  - `backend/src/main/java/com/smartshop/modules/review/mapper/ReviewMapper.java` *(tạo mới)*: Stateless `@Component` map Entity → Response DTO (`edited = editedAt != null`, giữ 4 trường status nullable của `ReviewModerationLog`, nhận sẵn `media` và `sellerReply`, không tự query Repository).
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewDtoAndMapperTest.java` *(tạo mới)*: Unit test mapping & validation.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`): **BUILD SUCCESS** — **Tests run: 5, Failures: 0, Errors: 0, Skipped: 0**.
+- **Trạng thái tiếp theo**: Chờ review **RV-03C** (chưa commit/push) trước khi sang **RV-03D** (Eligibility, Customer CRUD, Public API & Statistics).
