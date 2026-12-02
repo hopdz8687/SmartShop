@@ -15,6 +15,14 @@ import java.util.Optional;
 
 public interface ReviewReportRepository extends JpaRepository<ReviewReport, Long> {
 
+    interface ReviewTargetProjection {
+        ReviewType getReviewType();
+        Long getReviewId();
+    }
+
+    @Query("SELECT rp.reviewType AS reviewType, rp.reviewId AS reviewId FROM ReviewReport rp WHERE rp.id = :id")
+    Optional<ReviewTargetProjection> findTargetById(@Param("id") Long id);
+
     @Query(value = "SELECT * FROM review_reports WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<ReviewReport> lockByIdForUpdate(@Param("id") Long id);
 

@@ -1590,4 +1590,25 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 22, Failures: 0, Errors: 0, Skipped: 0**.
 - **Phần chưa triển khai**: Customer Report & Admin Moderation (`RV-03F`), Public List/Filter/Statistics, Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
-- **Trạng thái tiếp theo**: Chờ review **RV-03E** (chưa commit/push).
+- **Trạng thái tiếp theo**: Đã commit trên `main` (`191f6b0`).
+
+### RV-03F – Customer Report & Admin Moderation Service (02/12/2026)
+
+- **Mục tiêu**: Triển khai `ReviewReportService` (Customer Report) và `ReviewModerationService` (Admin `HIDE`, `UNHIDE`, `RESOLVE_REPORT_HIDE`, `DISMISS_REPORT`) cùng `ReviewModerationLog` 4 trường trạng thái nullable và bộ Integration Test đầy đủ (chưa triển khai Controller, SecurityConfig, Public Listing/Filter/Statistics hay Frontend).
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/ReviewReportService.java`:
+    - `createReport(customerUserId, reviewType, reviewId, request)`: xác thực người dùng đăng nhập (`401`), validate `reasonCode` và `reasonDetail` (≤ 1000 ký tự), khóa Review mục tiêu `FOR UPDATE` (`404 REVIEW_NOT_FOUND`), chặn báo cáo trùng kể cả sau `DISMISSED` (`409 REVIEW_REPORT_ALREADY_EXISTS`), bắt riêng constraint `uk_review_reports_unique_reporter`, giữ nguyên trạng thái Review.
+  - `backend/src/main/java/com/smartshop/modules/review/service/ReviewModerationService.java`:
+    - Kiểm tra quyền `ADMIN` qua `UserRoleRepository.findWithRoleByUserId()` (`401 UNAUTHORIZED` / `403 ACCESS_DENIED`).
+    - `hideReview(adminUserId, reviewType, reviewId, reason)`: khóa Review `FOR UPDATE`, chuyển `VISIBLE → HIDDEN`, ghi log (`review: VISIBLE→HIDDEN`, `report: NULL/NULL`); no-op không ghi log nếu đã `HIDDEN`; giữ nguyên Media, Reply, Report.
+    - `unhideReview(adminUserId, reviewType, reviewId, reason)`: khóa Review `FOR UPDATE`, chuyển `HIDDEN → VISIBLE`, ghi log (`review: HIDDEN→VISIBLE`, `report: NULL/NULL`); no-op không ghi log nếu đã `VISIBLE`.
+    - `resolveReportAndHideReview(adminUserId, reportId, resolutionNote)`: đọc `findTargetById(reportId)` (scalar projection tránh stale L1 cache) → khóa Review cha `FOR UPDATE` → khóa `ReviewReport` `FOR UPDATE`; chỉ xử lý `PENDING → RESOLVED_HIDDEN` (`409 REVIEW_REPORT_ALREADY_HANDLED` nếu đã kết thúc); ẩn Review nếu đang `VISIBLE` (ghi cả 2 cặp trạng thái) hoặc giữ nguyên nếu đã `HIDDEN` (cặp Review để `NULL`).
+    - `dismissReport(adminUserId, reportId, resolutionNote)`: khóa Review cha `FOR UPDATE` → khóa `ReviewReport` `FOR UPDATE`; chuyển `PENDING → DISMISSED`, không đổi trạng thái Review, ghi cặp `report: PENDING→DISMISSED` và `review: NULL/NULL`.
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewReportServiceIntegrationTest.java`: 3 integration tests bao phủ `PRODUCT`/`STORE` report, 404, 401, 400 (`reasonCode`/`reasonDetail`), 409 trùng lặp kể cả sau `DISMISSED`, nhiều customer báo cáo cùng review, concurrency và transaction rollback.
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewModerationServiceIntegrationTest.java`: 4 integration tests bao phủ `HIDE`/`UNHIDE` + no-op, `RESOLVE_REPORT_HIDE` (khi `VISIBLE` và khi đã `HIDDEN`), `DISMISS_REPORT`, kiểm tra đủ 4 trường trạng thái nullable, phân quyền Admin/Customer/Seller/no-role, 404/409 terminal report, concurrency giữa 2 Admin, transaction rollback và bảo toàn `ReviewModerationLog` (`report_id = NULL`) sau Hard Delete Review.
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/review/repository/ReviewReportRepository.java`: Bổ sung `ReviewTargetProjection` và `findTargetById(Long id)` để lấy `(reviewType, reviewId)` không nạp entity `ReviewReport` vào Hibernate L1 cache trước khi khóa `FOR UPDATE`.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 29, Failures: 0, Errors: 0, Skipped: 0**.
+- **Phần chưa triển khai**: Public Review Listing, Filter & Statistics (`RV-03G`), Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-03F** (chưa commit/push).
