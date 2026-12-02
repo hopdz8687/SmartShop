@@ -1571,4 +1571,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 18, Failures: 0, Errors: 0, Skipped: 0** (`StoreReviewServiceIntegrationTest`: 5/5, `ProductReviewServiceIntegrationTest`: 6/6, `ReviewPersistenceAndMediaIntegrationTest`: 2/2, `ReviewDtoAndMapperTest`: 4/4, `BackendApplicationTests`: 1/1).
 - **Vấn đề còn tồn tại / Phần chưa triển khai**: Seller Reply (`RV-03E`), Customer Report & Admin Moderation (`RV-03F`), Public List/Filter/Statistics, Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
-- **Trạng thái tiếp theo**: Chờ review **RV-03D2** (chưa commit/push).
+- **Trạng thái tiếp theo**: Đã commit trên `main` (`7a3b0a5`).
+
+### RV-03E – Seller Reply Service (02/12/2026)
+
+- **Mục tiêu**: Triển khai `ReviewReplyService` cho nghiệp vụ **Seller Reply** (CREATE, EDIT, DELETE) trên cả `PRODUCT` và `STORE` Review (chưa triển khai Controller, SecurityConfig, Report, Moderation, Statistics hay Frontend).
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/ReviewReplyService.java`:
+    - **CREATE (`createReply`)**: Khóa Review cha (`ProductReview` hoặc `StoreReview`) bằng `lockByIdForUpdate()`, kiểm tra Store sở hữu (`product.store.user.id` với `PRODUCT`, `store.user.id` với `STORE` — trả `403 ACCESS_DENIED` nếu khác Seller), chặn `HIDDEN` (`409 REVIEW_HIDDEN`), kiểm tra Reply trùng và bắt `DataIntegrityViolationException` (`409 REVIEW_REPLY_ALREADY_EXISTS`), validate `replyText` (blank / > 2000 ký tự → `400`).
+    - **EDIT (`updateReply`)**: Khóa Review cha `FOR UPDATE`, kiểm tra Store sở hữu, chặn `HIDDEN` (`409 REVIEW_HIDDEN`), khóa `ReviewReply` (`lockByReviewTypeAndReviewIdForUpdate`), cho phép sửa không giới hạn số lần, giữ nguyên `createdAt` và cập nhật `updatedAt`, không thay đổi rating/comment của Customer.
+    - **DELETE (`deleteReply`)**: Khóa Review cha `FOR UPDATE`, kiểm tra Store sở hữu, cho phép xóa cứng Reply trên cả Review `VISIBLE` và `HIDDEN`, bảo toàn Review gốc, Media, Report và Moderation Log.
+  - `backend/src/test/java/com/smartshop/modules/review/ReviewReplyServiceIntegrationTest.java`: 4 integration tests bao phủ CREATE (`PRODUCT`/`STORE`, trùng `409`, cross-seller `403`, missing `404`, invalid `400`, `HIDDEN` `409`, concurrent create), EDIT (multi-edit, giữ `createdAt`, cập nhật `updatedAt`, cross-seller `403`, `HIDDEN` `409`, missing `404`) và DELETE (`VISIBLE` & `HIDDEN`, cross-seller `403`, missing `404`, bảo toàn Review/Media/ModerationLog).
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/review/repository/ReviewReplyRepository.java`: Bổ sung `lockByReviewTypeAndReviewIdForUpdate(String reviewType, Long reviewId)`.
+- **Kiểm tra bổ sung**:
+  - Xác nhận RV-03D2 đã commit trên `main` (`7a3b0a5`).
+  - Rà soát thứ tự khóa `StoreReviewService.updateStoreReview()` (`StoreReview FOR UPDATE` → `SellerOrder FOR UPDATE` → `MediaLinkService`): không tạo chu trình deadlock với `createStoreReview()`, `deleteStoreReview()`, `ReviewReplyService` hay `ReturnService.createReturnRequest()`.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 22, Failures: 0, Errors: 0, Skipped: 0**.
+- **Phần chưa triển khai**: Customer Report & Admin Moderation (`RV-03F`), Public List/Filter/Statistics, Controller/SecurityConfig và Frontend; chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-03E** (chưa commit/push).

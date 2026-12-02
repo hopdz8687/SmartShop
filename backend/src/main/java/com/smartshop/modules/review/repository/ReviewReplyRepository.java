@@ -15,6 +15,15 @@ public interface ReviewReplyRepository extends JpaRepository<ReviewReply, Long> 
 
     Optional<ReviewReply> findByReviewTypeAndReviewId(ReviewType reviewType, Long reviewId);
 
+    @Query(
+        value = "SELECT * FROM review_replies WHERE review_type = :reviewType AND review_id = :reviewId FOR UPDATE",
+        nativeQuery = true
+    )
+    Optional<ReviewReply> lockByReviewTypeAndReviewIdForUpdate(
+        @Param("reviewType") String reviewType,
+        @Param("reviewId") Long reviewId
+    );
+
     List<ReviewReply> findByReviewTypeAndReviewIdIn(ReviewType reviewType, Collection<Long> reviewIds);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
