@@ -44,6 +44,20 @@ import {
 } from '@/features/payment/hooks/useVnPay'
 import { mapVnPayErrorMessage } from '@/features/payment/utils/vnpayFormatters'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
+import { customerReviewApi } from '@/features/review/api/customerReviewApi'
+import { DeleteReviewDialog } from '@/features/review/components/DeleteReviewDialog'
+import { OrderReviewEligibilityBar } from '@/features/review/components/OrderReviewEligibilityBar'
+import { ReviewFormDialog } from '@/features/review/components/ReviewFormDialog'
+import {
+  useCreateProductReviewMutation,
+  useCreateStoreReviewMutation,
+  useDeleteProductReviewMutation,
+  useDeleteStoreReviewMutation,
+  useOrderReviewStatus,
+  useUpdateProductReviewMutation,
+  useUpdateStoreReviewMutation,
+} from '@/features/review/hooks/useCustomerReviews'
+import { mapReviewErrorMessage } from '@/features/review/utils/reviewFormatters'
 
 export function OrderDetailPage() {
   const { id } = useParams()
@@ -53,9 +67,40 @@ export function OrderDetailPage() {
   const [returnTarget, setReturnTarget] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const [vnpayError, setVnpayError] = useState(null)
+  const [reviewFormTarget, setReviewFormTarget] = useState(null)
+  const [editingInitialReview, setEditingInitialReview] = useState(null)
+  const [isLoadingEditReview, setIsLoadingEditReview] = useState(false)
+  const [reviewFormError, setReviewFormError] = useState(null)
+  const [deleteReviewTarget, setDeleteReviewTarget] = useState(null)
+  const [deleteReviewError, setDeleteReviewError] = useState(null)
   const createReturnMutation = useCreateReturnMutation()
   const createVnPayMutation = useCreateVnPayPaymentMutation()
   const retryVnPayMutation = useRetryVnPayPaymentMutation()
+
+  const createProductReviewMutation = useCreateProductReviewMutation({
+    orderId: id,
+    productId: reviewFormTarget?.productId,
+  })
+  const updateProductReviewMutation = useUpdateProductReviewMutation({
+    orderId: id,
+    productId: reviewFormTarget?.productId,
+  })
+  const deleteProductReviewMutation = useDeleteProductReviewMutation({
+    orderId: id,
+    productId: deleteReviewTarget?.productId,
+  })
+  const createStoreReviewMutation = useCreateStoreReviewMutation({
+    orderId: id,
+    storeId: reviewFormTarget?.storeId,
+  })
+  const updateStoreReviewMutation = useUpdateStoreReviewMutation({
+    orderId: id,
+    storeId: reviewFormTarget?.storeId,
+  })
+  const deleteStoreReviewMutation = useDeleteStoreReviewMutation({
+    orderId: id,
+    storeId: deleteReviewTarget?.storeId,
+  })
 
   const orderQuery = useQuery({
     queryKey: ['orders', 'detail', id],
@@ -89,6 +134,152 @@ export function OrderDetailPage() {
   })
 
   const order = orderQuery.data
+  const reviewStatusQuery = useOrderReviewStatus(id, Boolean(order?.id))
+
+  const sellerReviewStatusById = new Map()
+  const itemReviewStatusById = new Map()
+  for (const soStatus of reviewStatusQuery.data?.sellerOrders || []) {
+    sellerReviewStatusById.set(soStatus.sellerOrderId, soStatus)
+    for (const itemStatus of soStatus.items || []) {
+      itemReviewStatusById.set(itemStatus.orderItemId, itemStatus)
+    }
+  }
+
+  const openCreateReview = ({ targetType, sellerOrderId, orderItemId, productId, storeId, title, subtitle }) => {
+    setReviewFormError(null)
+    setEditingInitialReview(null)
+    setIsLoadingEditReview(false)
+    setReviewFormTarget({
+      mode: 'create',
+      targetType,
+      sellerOrderId,
+      orderItemId,
+      productId,
+      storeId,
+      reviewId: null,
+      title,
+      subtitle,
+    })
+  }
+
+  const openEditReview = async ({
+    targetType,
+    sellerOrderId,
+    orderItemId,
+    productId,
+    storeId,
+    reviewId,
+    title,
+    subtitle,
+  }) => {
+    setReviewFormError(null)
+    setEditingInitialReview(null)
+    setIsLoadingEditReview(true)
+    setReviewFormTarget({
+      mode: 'edit',
+      targetType,
+      sellerOrderId,
+      orderItemId,
+      productId,
+      storeId,
+      reviewId,
+      title,
+      subtitle,
+    })
+
+    try {
+      const existing = await customerReviewApi.findExistingReviewForEdit({
+        targetType,
+        targetId: targetType === 'PRODUCT' ? productId : storeId,
+        reviewId,
+      })
+      if (!existing) {
+        setReviewFormError('Không thể tải nội dung đánh giá hiện tại. Vui lòng thử lại.')
+      } else {
+        setEditingInitialReview(existing)
+      }
+    } catch (err) {
+      setReviewFormError(mapReviewErrorMessage(err, 'Không thể tải đánh giá hiện tại.'))
+    } finally {
+      setIsLoadingEditReview(false)
+    }
+  }
+
+  const isReviewSubmitting =
+    createProductReviewMutation.isPending ||
+    updateProductReviewMutation.isPending ||
+    createStoreReviewMutation.isPending ||
+    updateStoreReviewMutation.isPending
+
+  const isDeleteReviewPending =
+    deleteProductReviewMutation.isPending || deleteStoreReviewMutation.isPending
+
+  const handleReviewFormSubmit = async ({ rating, comment, mediaIds }) => {
+    if (!reviewFormTarget) return
+    setReviewFormError(null)
+    setFeedback(null)
+
+    try {
+      if (reviewFormTarget.mode === 'create') {
+        if (reviewFormTarget.targetType === 'PRODUCT') {
+          await createProductReviewMutation.mutateAsync({
+            orderItemId: reviewFormTarget.orderItemId,
+            rating,
+            comment: comment || undefined,
+            mediaIds,
+          })
+        } else {
+          await createStoreReviewMutation.mutateAsync({
+            sellerOrderId: reviewFormTarget.sellerOrderId,
+            rating,
+            comment: comment || undefined,
+            mediaIds,
+          })
+        }
+        setFeedback({ type: 'success', message: 'Đã gửi đánh giá thành công.' })
+      } else {
+        const payload = {
+          rating,
+          comment: comment || undefined,
+          mediaIds,
+        }
+        if (reviewFormTarget.targetType === 'PRODUCT') {
+          await updateProductReviewMutation.mutateAsync({
+            reviewId: reviewFormTarget.reviewId,
+            payload,
+          })
+        } else {
+          await updateStoreReviewMutation.mutateAsync({
+            reviewId: reviewFormTarget.reviewId,
+            payload,
+          })
+        }
+        setFeedback({ type: 'success', message: 'Đã cập nhật đánh giá thành công.' })
+      }
+      setReviewFormTarget(null)
+      setEditingInitialReview(null)
+    } catch (err) {
+      setReviewFormError(mapReviewErrorMessage(err, 'Không thể lưu đánh giá.'))
+    }
+  }
+
+  const handleConfirmDeleteReview = async () => {
+    if (!deleteReviewTarget) return
+    setDeleteReviewError(null)
+    setFeedback(null)
+
+    try {
+      if (deleteReviewTarget.targetType === 'PRODUCT') {
+        await deleteProductReviewMutation.mutateAsync(deleteReviewTarget.reviewId)
+      } else {
+        await deleteStoreReviewMutation.mutateAsync(deleteReviewTarget.reviewId)
+      }
+      setDeleteReviewTarget(null)
+      setFeedback({ type: 'success', message: 'Đã xóa đánh giá thành công.' })
+    } catch (err) {
+      setDeleteReviewError(mapReviewErrorMessage(err, 'Không thể xóa đánh giá.'))
+    }
+  }
   const appliedVouchers = Array.isArray(order?.appliedVouchers)
     ? order.appliedVouchers
     : []
@@ -340,47 +531,130 @@ export function OrderDetailPage() {
                   <CardContent className="divide-y divide-border/50 pt-2">
                     <CustomerShipmentTracking shipment={so.shipment} />
 
-                    {(so.items || []).map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
-                            {item.productImage ? (
-                              <img
-                                src={item.productImage}
-                                alt={item.productName}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
-                                <Package className="size-6" aria-hidden="true" />
+                    {(so.items || []).map((item) => {
+                      const itemReviewStatus = itemReviewStatusById.get(item.id)
+                      const productEligibility = itemReviewStatus?.productReview
+                      return (
+                        <div key={item.id} className="space-y-2.5 py-3.5">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
+                                {item.productImage ? (
+                                  <img
+                                    src={item.productImage}
+                                    alt={item.productName}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+                                    <Package className="size-6" aria-hidden="true" />
+                                  </div>
+                                )}
                               </div>
-                            )}
+
+                              <div className="min-w-0 space-y-0.5">
+                                <p className="font-medium text-foreground">
+                                  {item.productName}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {item.variantDescription || 'Mặc định'} • SKU:{' '}
+                                  <span className="font-mono">{item.sku}</span>
+                                </p>
+                                <p className="text-xs text-muted-foreground tabular-nums">
+                                  {formatCurrency(item.unitPrice)} × {item.quantity}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-left sm:text-right">
+                              <p className="text-sm font-bold text-foreground tabular-nums">
+                                {formatCurrency(item.subtotal)}
+                              </p>
+                            </div>
                           </div>
 
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="font-medium text-foreground">
-                              {item.productName}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {item.variantDescription || 'Mặc định'} • SKU:{' '}
-                              <span className="font-mono">{item.sku}</span>
-                            </p>
-                            <p className="text-xs text-muted-foreground tabular-nums">
-                              {formatCurrency(item.unitPrice)} × {item.quantity}
-                            </p>
-                          </div>
+                          {productEligibility && (
+                            <OrderReviewEligibilityBar
+                              eligibility={productEligibility}
+                              label="Đánh giá sản phẩm"
+                              onCreate={() =>
+                                openCreateReview({
+                                  targetType: 'PRODUCT',
+                                  sellerOrderId: so.id,
+                                  orderItemId: item.id,
+                                  productId: itemReviewStatus?.productId ?? item.productId,
+                                  storeId: so.storeId,
+                                  title: item.productName,
+                                  subtitle: item.variantDescription || 'Mặc định',
+                                })
+                              }
+                              onEdit={() =>
+                                openEditReview({
+                                  targetType: 'PRODUCT',
+                                  sellerOrderId: so.id,
+                                  orderItemId: item.id,
+                                  productId: itemReviewStatus?.productId ?? item.productId,
+                                  storeId: so.storeId,
+                                  reviewId: productEligibility.reviewId,
+                                  title: item.productName,
+                                  subtitle: item.variantDescription || 'Mặc định',
+                                })
+                              }
+                              onDelete={() => {
+                                setDeleteReviewError(null)
+                                setDeleteReviewTarget({
+                                  targetType: 'PRODUCT',
+                                  reviewId: productEligibility.reviewId,
+                                  productId: itemReviewStatus?.productId ?? item.productId,
+                                  label: `đánh giá sản phẩm "${item.productName}"`,
+                                })
+                              }}
+                            />
+                          )}
                         </div>
+                      )
+                    })}
 
-                        <div className="text-left sm:text-right">
-                          <p className="text-sm font-bold text-foreground tabular-nums">
-                            {formatCurrency(item.subtotal)}
-                          </p>
-                        </div>
+                    {reviewStatusQuery.isLoading ? (
+                      <div className="py-3">
+                        <Skeleton className="h-11 w-full rounded-lg" />
                       </div>
-                    ))}
+                    ) : sellerReviewStatusById.get(so.id)?.storeReview ? (
+                      <div className="py-3">
+                        <OrderReviewEligibilityBar
+                          eligibility={sellerReviewStatusById.get(so.id).storeReview}
+                          label={`Đánh giá cửa hàng ${so.storeName}`}
+                          onCreate={() =>
+                            openCreateReview({
+                              targetType: 'STORE',
+                              sellerOrderId: so.id,
+                              storeId: so.storeId,
+                              title: so.storeName,
+                              subtitle: `Đơn cửa hàng ${so.sellerOrderCode}`,
+                            })
+                          }
+                          onEdit={() =>
+                            openEditReview({
+                              targetType: 'STORE',
+                              sellerOrderId: so.id,
+                              storeId: so.storeId,
+                              reviewId: sellerReviewStatusById.get(so.id).storeReview.reviewId,
+                              title: so.storeName,
+                              subtitle: `Đơn cửa hàng ${so.sellerOrderCode}`,
+                            })
+                          }
+                          onDelete={() => {
+                            setDeleteReviewError(null)
+                            setDeleteReviewTarget({
+                              targetType: 'STORE',
+                              reviewId: sellerReviewStatusById.get(so.id).storeReview.reviewId,
+                              storeId: so.storeId,
+                              label: `đánh giá cửa hàng "${so.storeName}"`,
+                            })
+                          }}
+                        />
+                      </div>
+                    ) : null}
 
                     <div className="flex flex-col gap-3 pt-3 text-sm sm:flex-row sm:items-end sm:justify-between">
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -566,6 +840,40 @@ export function OrderDetailPage() {
             // Lỗi hiển thị trực tiếp trong CreateReturnDialog
           }
         }}
+      />
+
+      <ReviewFormDialog
+        open={Boolean(reviewFormTarget)}
+        mode={reviewFormTarget?.mode || 'create'}
+        targetType={reviewFormTarget?.targetType || 'PRODUCT'}
+        targetTitle={reviewFormTarget?.title || ''}
+        targetSubtitle={reviewFormTarget?.subtitle || ''}
+        initialReview={editingInitialReview}
+        isLoadingInitial={isLoadingEditReview}
+        isSubmitting={isReviewSubmitting}
+        errorMessage={reviewFormError}
+        onClose={() => {
+          if (!isReviewSubmitting) {
+            setReviewFormTarget(null)
+            setEditingInitialReview(null)
+            setReviewFormError(null)
+          }
+        }}
+        onSubmit={handleReviewFormSubmit}
+      />
+
+      <DeleteReviewDialog
+        open={Boolean(deleteReviewTarget)}
+        targetLabel={deleteReviewTarget?.label || 'đánh giá này'}
+        isPending={isDeleteReviewPending}
+        errorMessage={deleteReviewError}
+        onClose={() => {
+          if (!isDeleteReviewPending) {
+            setDeleteReviewTarget(null)
+            setDeleteReviewError(null)
+          }
+        }}
+        onConfirm={handleConfirmDeleteReview}
       />
     </AppShell>
   )

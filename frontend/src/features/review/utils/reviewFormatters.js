@@ -34,3 +34,34 @@ export function formatAverageRating(value) {
   if (typeof value !== 'number' || Number.isNaN(value)) return '0.0'
   return value.toFixed(1)
 }
+
+export const REVIEW_LOCK_REASON_MESSAGES = {
+  ORDER_NOT_DELIVERED: 'Chỉ có thể đánh giá sau khi đơn hàng giao thành công.',
+  REVIEW_HIDDEN: 'Đánh giá đang bị ẩn và không thể chỉnh sửa.',
+  REVIEW_LOCKED_BY_RETURN: 'Đánh giá đang bị khóa do yêu cầu trả hàng/hoàn tiền.',
+}
+
+export function getReviewLockReasonMessage(lockReason) {
+  if (!lockReason) return null
+  return REVIEW_LOCK_REASON_MESSAGES[lockReason] || 'Hiện không thể thao tác đánh giá này.'
+}
+
+export function mapReviewErrorMessage(err, fallback = 'Đã xảy ra lỗi. Vui lòng thử lại.') {
+  const code = err?.errorCode
+  if (code === 'REVIEW_REPORT_ALREADY_EXISTS' || code === 'REPORT_ALREADY_EXISTS') {
+    return 'Bạn đã báo cáo đánh giá này trước đó rồi.'
+  }
+  if (code === 'REVIEW_HIDDEN') {
+    return 'Đánh giá đang bị ẩn nên không thể chỉnh sửa.'
+  }
+  if (code === 'REVIEW_LOCKED_BY_RETURN') {
+    return 'Đánh giá đang bị khóa do yêu cầu trả hàng/hoàn tiền.'
+  }
+  if (code === 'REVIEW_ALREADY_EXISTS') {
+    return 'Bạn đã đánh giá mục này trước đó.'
+  }
+  if (code === 'ACCESS_DENIED') {
+    return err?.message || 'Bạn không có quyền thực hiện thao tác này.'
+  }
+  return err?.message || fallback
+}

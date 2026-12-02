@@ -1769,3 +1769,31 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors** (3 warnings sẵn có ở file cũ).
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.95s`, 0 errors).
 - **Trạng thái tiếp theo**: Chờ review **RV-05A-FIX1** (chưa commit/push).
+
+### RV-05B – Customer Review UI (Product Review & Store Review) (02/12/2026)
+
+- **Mục tiêu**: Triển khai giao diện Customer xem trạng thái đánh giá đơn hàng, tạo/sửa/xóa Product Review & Store Review kèm upload ảnh/video và gửi báo cáo vi phạm (`FRONTEND ONLY`).
+- **API đã tích hợp**:
+  - `GET /api/v1/orders/{orderId}/review-status`
+  - `POST /api/v1/reviews/products`, `PUT /api/v1/reviews/products/{reviewId}`, `DELETE /api/v1/reviews/products/{reviewId}`
+  - `POST /api/v1/reviews/stores`, `PUT /api/v1/reviews/stores/{reviewId}`, `DELETE /api/v1/reviews/stores/{reviewId}`
+  - `POST /api/v1/reviews/{reviewType}/{reviewId}/reports`
+  - Tái sử dụng `mediaApi.uploadMedia` (`PRODUCT_REVIEW` / `STORE_REVIEW`) và `publicReviewApi`.
+- **File tạo mới**:
+  - `frontend/src/features/review/api/customerReviewApi.js`
+  - `frontend/src/features/review/hooks/useCustomerReviews.js`
+  - `frontend/src/features/review/schemas/reviewSchemas.js`
+  - `frontend/src/features/review/components/ReviewMediaPicker.jsx`: Chọn/upload tối đa 5 ảnh + 1 video, preview, tiến trình %, retry, xóa media và giữ media cũ khi Edit.
+  - `frontend/src/features/review/components/ReviewFormDialog.jsx`: Form Create/Edit dùng chung cho Product & Store Review (1–5 sao, 4 gợi ý viết nhận xét không chấm điểm riêng, comment ≤ 2000 ký tự, `ReviewMediaPicker`).
+  - `frontend/src/features/review/components/DeleteReviewDialog.jsx`: Hộp thoại xác nhận xóa vĩnh viễn Review.
+  - `frontend/src/features/review/components/ReviewReportDialog.jsx`: Hộp thoại báo cáo đánh giá (`SPAM`, `OFFENSIVE`, `FAKE_REVIEW`, `INAPPROPRIATE_MEDIA`, `OTHER`, `reasonDetail` ≤ 1000 ký tự, bước xác nhận và xử lý 403/409).
+  - `frontend/src/features/review/components/OrderReviewEligibilityBar.jsx`: Hiển thị trạng thái đánh giá, `lockReason` (`ORDER_NOT_DELIVERED`, `REVIEW_HIDDEN`, `REVIEW_LOCKED_BY_RETURN`) và nút thao tác theo đúng cờ `canCreate`/`canEdit`/`canDelete` từ Backend.
+- **File chỉnh sửa**:
+  - `frontend/src/features/review/utils/reviewFormatters.js`: Bổ sung `getReviewLockReasonMessage` và `mapReviewErrorMessage`.
+  - `frontend/src/features/review/components/ReviewCard.jsx` & `ReviewSection.jsx`: Bổ sung nút `Báo cáo` chỉ hiển thị cho `CUSTOMER` và `ReviewReportDialog`.
+  - `frontend/src/features/order/pages/OrderDetailPage.jsx`: Tích hợp `useOrderReviewStatus`, `OrderReviewEligibilityBar` ở cấp `SellerOrder` (Store Review) và `OrderItem` (Product Review), cùng `ReviewFormDialog` và `DeleteReviewDialog`.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 5 warnings (3 warnings sẵn có + 2 warning `set-state-in-effect` khi reset state trong modal open effect).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`built in 1.88s`, 0 errors).
+- **Phần chưa triển khai / chưa kiểm tra**: Seller Reply Management UI, Admin Moderation UI (`RV-05C`+); chưa chạy test trên trình duyệt sống với Backend/R2 thật trong phiên này.
+- **Trạng thái tiếp theo**: Chờ review **RV-05B** (chưa commit/push).

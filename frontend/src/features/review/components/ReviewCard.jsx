@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Flag } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { ReviewMediaGallery } from '@/features/review/components/ReviewMediaGallery'
 import { SellerReplyCard } from '@/features/review/components/SellerReplyCard'
@@ -12,7 +13,13 @@ import {
 
 const COMMENT_COLLAPSE_THRESHOLD = 260
 
-export function ReviewCard({ review, targetType = 'PRODUCT' }) {
+export function ReviewCard({
+  review,
+  targetType = 'PRODUCT',
+  canReport = false,
+  isReported = false,
+  onReport,
+}) {
   const [expanded, setExpanded] = useState(false)
 
   if (!review) return null
@@ -63,11 +70,32 @@ export function ReviewCard({ review, targetType = 'PRODUCT' }) {
                 </div>
               </div>
 
-              {targetType === 'PRODUCT' && review.variantDescription && (
-                <Badge variant="outline" className="text-xs text-muted-foreground">
-                  Phân loại: {review.variantDescription}
-                </Badge>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {targetType === 'PRODUCT' && review.variantDescription && (
+                  <Badge variant="outline" className="text-xs text-muted-foreground">
+                    Phân loại: {review.variantDescription}
+                  </Badge>
+                )}
+
+                {canReport && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isReported}
+                    onClick={() => onReport?.(review)}
+                    aria-label={
+                      isReported
+                        ? 'Bạn đã báo cáo đánh giá này'
+                        : `Báo cáo đánh giá của ${authorName}`
+                    }
+                    className="min-h-11 gap-1 px-2.5 text-xs text-muted-foreground hover:text-destructive sm:min-h-9"
+                  >
+                    <Flag className="size-3.5" aria-hidden="true" />
+                    <span>{isReported ? 'Đã báo cáo' : 'Báo cáo'}</span>
+                  </Button>
+                )}
+              </div>
             </div>
 
             {commentText ? (

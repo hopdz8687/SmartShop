@@ -8,11 +8,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ReviewCard } from '@/features/review/components/ReviewCard'
 import { ReviewFilterBar } from '@/features/review/components/ReviewFilterBar'
 import { ReviewPagination } from '@/features/review/components/ReviewPagination'
+import { ReviewReportDialog } from '@/features/review/components/ReviewReportDialog'
 import { ReviewSummary } from '@/features/review/components/ReviewSummary'
 import {
   usePublicReviewList,
   usePublicReviewSummary,
 } from '@/features/review/hooks/usePublicReviews'
+import { useAuth } from '@/hooks/useAuth'
 
 const DEFAULT_FILTERS = {
   rating: null,
@@ -46,7 +48,11 @@ function ReviewListSkeleton() {
 }
 
 export function ReviewSection({ targetType = 'PRODUCT', targetId, title }) {
+  const { user } = useAuth()
+  const isCustomer = (user?.roles || []).includes('CUSTOMER')
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [reportTarget, setReportTarget] = useState(null)
+  const [reportedIds, setReportedIds] = useState(() => new Set())
 
   const summaryQuery = usePublicReviewSummary({ targetType, targetId })
   const listQuery = usePublicReviewList({ targetType, targetId, filters })
@@ -198,7 +204,19 @@ export function ReviewSection({ targetType = 'PRODUCT', targetId, title }) {
             className="space-y-3"
           >
             {reviews.map((review) => (
-              <ReviewCard key={review.id} review={review} targetType={targetType} />
+              <ReviewCard
+                key={review.id}
+                review={review}
+                targetType={targetType}
+                canReport={isCustomer}
+                isReported={reportedIds.has(review.id)}
+                onReport={(rev) =>
+                  setReportTarget({
+                    reviewId: rev.id,
+                    authorName: rev.authorName || 'Khách hàng SmartShop',
+                  })
+                }
+              />
             ))}
           </motion.div>
         </AnimatePresence>
@@ -216,6 +234,23 @@ export function ReviewSection({ targetType = 'PRODUCT', targetId, title }) {
           }))
         }
       />
+
+      {isCustomer && (
+        <ReviewReportDialog
+          open={Boolean(reportTarget)}
+          reviewType={targetType}
+          reviewId={reportTarget?.reviewId}
+          authorName={reportTarget?.authorName}
+          onClose={() => setReportTarget(null)}
+          onReported={(reportedId) =>
+            setReportedIds((prev) => {
+              const next = new Set(prev)
+              next.add(reportedId)
+              return next
+            })
+          }
+        />
+      )}
     </section>
   )
 }
