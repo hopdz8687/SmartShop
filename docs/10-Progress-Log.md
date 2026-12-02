@@ -1491,3 +1491,13 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `docs/13-Review-Design.md`: Cập nhật đầy đủ quy tắc đã chốt: (1) Customer được Hard Delete Review kể cả khi đang `HIDDEN` và tạo lại Review mới nếu đủ điều kiện, bảo toàn `review_moderation_logs`; (2) `ReturnRequest = REFUNDED` khóa `CREATE`/`EDIT` nhưng vẫn cho phép `DELETE`; (3) Seller Reply tối đa 1 phản hồi/Review, cho phép tạo/sửa không giới hạn khi `VISIBLE` (chặn tạo/sửa khi `HIDDEN`), cho phép Seller xóa Reply của Store mình **kể cả khi Review đang `HIDDEN`**, xóa cùng transaction khi Review bị Hard Delete.
   - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ các quyết định đã xác nhận, tách biệt phần đề xuất kỹ thuật V7/API Contract đang chờ Project Owner duyệt cuối.
 - **Trạng thái**: **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER REVIEW.**
+
+### RV-01-FIX1 – Tách trạng thái Review/Report trong Moderation Log (02/12/2026)
+
+- **Quyết định Project Owner**: Chốt phương án A — tách riêng trạng thái Review và Report trong Moderation Log để một hành động có thể ghi nhận đầy đủ cả hai chuyển trạng thái.
+- **Thay đổi tài liệu**:
+  - `docs/13-Review-Design.md`: Bổ sung bốn trường nullable `review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`; cập nhật SQL dự kiến V7 và quy ước ghi log: `HIDE`/`UNHIDE` ghi cặp Review, `RESOLVE_REPORT_HIDE` ghi cả hai cặp, `DISMISS_REPORT` chỉ ghi cặp Report; cặp không thay đổi để `NULL`.
+  - `docs/12-Decision-Log.md`: Ghi nhận Quyết định 6.
+  - Đồng bộ Test Plan/metadata audit, không còn dùng cặp trường chung `previous_status`/`new_status`.
+- **Phạm vi**: Documentation only. **Không** tạo/chạy Migration V7, không sửa Backend/Frontend, không chạy test vì không có thay đổi code.
+- **Trạng thái tiếp theo**: RV-01 vẫn chờ Project Owner phê duyệt cuối Schema V7 và API Contract trước khi bắt đầu RV-02.
