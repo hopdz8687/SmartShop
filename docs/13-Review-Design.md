@@ -1,7 +1,7 @@
 # 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Bản hoàn thiện chờ duyệt cuối)
 
 **Ngày cập nhật:** 02/12/2026  
-**Trạng thái:** **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER REVIEW**  
+**Trạng thái:** **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER APPROVAL**  
 **Tham chiếu:** `AGENTS.md`, `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`, `docs/02-Requirements.md`, `docs/06-Database-Design.md`, `docs/12-Decision-Log.md` (ADR-019, ADR-020, ADR-026), kết quả audit `RV-00`, `V1__init_schema.sql`, `V4__add_return_requests_table.sql`, `V6__add_media_management.sql`.
 
 > [!IMPORTANT]
@@ -45,9 +45,11 @@
      - Review `VISIBLE`: Cho phép **Tạo**, **Sửa** và **Xóa** Reply của Store mình.
      - Review `HIDDEN`: **Không cho phép Tạo/Sửa** Reply; **vẫn cho phép Xóa** Reply của Store mình.
    - Khi Customer Hard Delete Review, Reply tương ứng phải được xóa cùng transaction.
-4. **Moderation**:
+4. **Moderation & Customer Report**:
    - Review mới mặc định có trạng thái `VISIBLE`.
    - Admin chỉ ẩn Review (`HIDDEN`) khi có vi phạm hoặc sau khi xử lý báo cáo; Admin có thể khôi phục Review (`UNHIDE` về `VISIBLE`).
+   - **Giới hạn Customer Report**: Mỗi Customer chỉ được tạo tối đa **một Report** cho cùng một Review (áp dụng cho cả Product Review và Store Review). Nếu Report trước đó đã được Admin xử lý với trạng thái `DISMISSED`, Customer **vẫn không được gửi Report mới** cho Review đó; không tự động mở lại quyền báo cáo sau `DISMISSED`.
+   - **Moderation Log chỉ lưu metadata**: `review_moderation_logs` chỉ lưu metadata kiểm duyệt (`review_type`, `review_id`, `target_author_user_id`, `report_id`, Admin thực hiện, hành động kiểm duyệt, trạng thái trước/sau, lý do/ghi chú nếu có, thời điểm thực hiện); **không** lưu snapshot nội dung Review, comment, rating hay media; không bổ sung cơ chế lưu trữ nội dung Review đã bị Hard Delete. Sau khi Review bị Hard Delete, hệ thống bảo toàn metadata kiểm duyệt nhưng không còn nội dung Review gốc để hiển thị lại từ Moderation Log.
 5. **Return / Refund**:
    - Khi `ReturnRequest` đang xử lý (`REQUESTED`, `APPROVED`, `DISPUTED`, `RETURN_SHIPPED`, `RETURN_RECEIVED`): **khóa `CREATE` và `EDIT`**, nhưng **vẫn cho phép Customer Hard Delete** Review của chính mình.
    - Khi `ReturnRequest = REFUNDED`: **khóa `CREATE` và `EDIT`**, nhưng **vẫn cho phép Customer Hard Delete** Review của chính mình (không áp dụng nhầm quy tắc khóa `CREATE`/`EDIT` cho `DELETE`).
@@ -77,12 +79,13 @@
    - Customer có thể Hard Delete khi Review đang `VISIBLE` hoặc `HIDDEN`.
    - Customer có thể Hard Delete khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`) hoặc đã `REFUNDED`.
    - Sau khi Hard Delete Review `VISIBLE` hoặc `HIDDEN`, nếu `SellerOrder = DELIVERED` và không có `ReturnRequest` đang xử lý/`REFUNDED`, Customer tạo lại Review mới thành công với trạng thái mặc định `VISIBLE`.
-4. **Xử lý Reply, Reports và bảo toàn `review_moderation_logs`**:
-   - `review_replies` và `review_reports` thuộc về Review bị xóa nên bị xóa cùng transaction theo `(review_type, review_id)`.
-   - `review_moderation_logs` **được bảo toàn vĩnh viễn**:
+4. **Xử lý Reply, Reports và bảo toàn `review_moderation_logs` (chỉ metadata)**:
+   - `review_replies` và `review_reports` thuộc về Review bị xóa nên bị xóa cùng transaction theo `(review_type, review_id)` khi Customer Hard Delete Review gốc. *(Khi Review vẫn còn tồn tại, **không** xóa Report đã `DISMISSED` để tránh mở lại quyền Report).*
+   - `review_moderation_logs` **chỉ lưu metadata kiểm duyệt** và **được bảo toàn vĩnh viễn** sau khi Review hoặc Report bị xóa:
+     - **Không** lưu snapshot nội dung Review, `comment`, `rating` hoặc media. Sau khi Review bị Hard Delete, hệ thống **không còn nội dung Review gốc** để hiển thị lại từ Moderation Log.
      - Không sử dụng `ON DELETE CASCADE`.
-     - Khóa ngoại `fk_review_mod_logs_report` dùng **`ON DELETE SET NULL`** — khi `review_reports` bị xóa do Hard Delete Review, `report_id` trong log tự động chuyển thành `NULL`, toàn bộ bản ghi lịch sử kiểm duyệt vẫn được giữ nguyên.
-     - Bảng `review_moderation_logs` lưu `target_author_user_id` (`FK -> users(id)`), `review_type`, `review_id`, `action`, `previous_status`, `new_status`, `reason`, `actor_user_id`, `created_at` để truy vết đầy đủ sau khi Review đã bị xóa vĩnh viễn.
+     - Khóa ngoại `fk_review_mod_logs_report` dùng **`ON DELETE SET NULL`** — khi `review_reports` bị xóa do Hard Delete Review, `report_id` trong log tự động chuyển thành `NULL`, toàn bộ metadata kiểm duyệt vẫn được giữ nguyên.
+     - Bảng `review_moderation_logs` lưu metadata: `review_type`, `review_id`, `target_author_user_id` (`FK -> users(id)`), `report_id`, `actor_user_id`, `action`, `previous_status`, `new_status`, `reason`, `created_at`.
 5. **Thứ tự xử lý Hard Delete an toàn với `MediaLinkService` và concurrency**:
    - `MediaLinkService.detachMedia(actorUserId, entityType, entityId, mediaIds)` yêu cầu bản ghi Review đích phải còn tồn tại khi gọi `lockAndAuthorizeTargetEntity()` (`FOR UPDATE`) trước khi khóa `media_files` theo ID tăng dần, xóa `media_links`, kiểm tra `existsByMediaId()`, và chỉ chuyển media không còn tham chiếu sang `PENDING_DELETE` + tạo `MediaDeleteOutbox`.
    - Thứ tự bắt buộc trong **một `@Transactional` duy nhất**:
@@ -187,8 +190,8 @@ CREATE TABLE review_moderation_logs (
 | Chức năng | Quyền hạn | Quy tắc & Audit Trail |
 |---|---|---|
 | **Seller Reply** `[ĐÃ XÁC NHẬN]` | Chỉ `SELLER` sở hữu `Store` của Review (`review.product.store.user.id == actorUserId` hoặc `storeReview.store.user.id == actorUserId`) | Tối đa 1 Reply chính thức/Review. Seller được tạo, sửa không giới hạn số lần (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình. Không được sửa nội dung, `rating` hay media của Customer. Khi Review `HIDDEN`: **không cho phép tạo/sửa** Reply, **vẫn cho phép xóa** Reply của Store mình. Khi Customer Hard Delete Review, Reply bị xóa cùng transaction. |
-| **Customer Report** `[ĐỀ XUẤT KỸ THUẬT]` | `CUSTOMER` đã đăng nhập (không cho tự report Review của chính mình) | Chỉ report Review đang `VISIBLE`. Tạo row `review_reports` với `status = PENDING`. Chống report trùng bằng `uk_review_reports_unique_reporter`. |
-| **Admin Moderation** `[ĐÃ XÁC NHẬN + ĐỀ XUẤT]` | `ADMIN` | Review mặc định `VISIBLE`. Admin ẩn (`VISIBLE → HIDDEN`) hoặc khôi phục (`HIDDEN → VISIBLE`) kèm `reason`; xử lý `review_reports` (`PENDING → RESOLVED_HIDDEN` kèm ẩn Review, hoặc `PENDING → DISMISSED` giữ nguyên Review). Mọi thao tác ghi `review_moderation_logs`. |
+| **Customer Report** `[ĐÃ XÁC NHẬN + ĐỀ XUẤT]` | `CUSTOMER` đã đăng nhập (không cho tự report Review của chính mình) | Chỉ report Review đang `VISIBLE`. Mỗi Customer chỉ được gửi tối đa **1 Report** cho cùng 1 Review (kể cả Product Review lẫn Store Review), ràng buộc bởi `uk_review_reports_unique_reporter (review_type, review_id, reporter_user_id)`. Nếu Report cũ đã bị xử lý `DISMISSED`, **không** mở lại quyền Report và **không** xóa Report đã `DISMISSED` khi Review còn tồn tại; Report mới bị từ chối với `409 REPORT_ALREADY_EXISTS`. |
+| **Admin Moderation** `[ĐÃ XÁC NHẬN + ĐỀ XUẤT]` | `ADMIN` | Review mặc định `VISIBLE`. Admin ẩn (`VISIBLE → HIDDEN`) hoặc khôi phục (`HIDDEN → VISIBLE`) kèm `reason`; xử lý `review_reports` (`PENDING → RESOLVED_HIDDEN` kèm ẩn Review, hoặc `PENDING → DISMISSED` giữ nguyên Review). Mọi thao tác ghi metadata vào `review_moderation_logs` (không lưu snapshot nội dung Review). |
 | **Review `HIDDEN`** `[ĐÃ XÁC NHẬN]` | `CUSTOMER` / `PUBLIC` | Customer **không được sửa** Review đang `HIDDEN` (`409 REVIEW_HIDDEN`), chỉ Admin được `UNHIDE`. Customer **vẫn được Hard Delete** Review `HIDDEN` của mình. Review `HIDDEN` không hiển thị công khai và không tính trong Statistics. |
 
 ---
@@ -257,7 +260,8 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
 ### 5.4. Customer Report & Admin Moderation
 - **`POST /api/v1/reviews/{reviewType}/{reviewId}/reports`** (`CUSTOMER`)
   - Request: `{ reasonCode (SPAM|OFFENSIVE|FAKE_REVIEW|INAPPROPRIATE_MEDIA|OTHER), reasonDetail (max 1000, optional) }`.
-  - Errors: `401`, `403` tự report Review của mình, `404` Review không tồn tại/không `VISIBLE`, `409 REPORT_ALREADY_EXISTS`.
+  - Mỗi Customer chỉ được gửi tối đa 1 Report cho cùng 1 Review (`uk_review_reports_unique_reporter`). Nếu Customer đã từng Report Review này (dù đang `PENDING`, `RESOLVED_HIDDEN` hay đã `DISMISSED`), hệ thống từ chối với `409 REPORT_ALREADY_EXISTS`.
+  - Errors: `401`, `403 ACCESS_DENIED` tự report Review của mình, `404 REVIEW_NOT_FOUND` (Review không tồn tại/không `VISIBLE`), `409 REPORT_ALREADY_EXISTS`.
 - **`GET /api/v1/admin/reviews/reports`** (`ADMIN`) — danh sách báo cáo phân trang theo `status` (`PENDING`, `RESOLVED_HIDDEN`, `DISMISSED`).
 - **`PUT /api/v1/admin/reviews/reports/{reportId}`** (`ADMIN`) — xử lý báo cáo (`action: RESOLVE_HIDE | DISMISS`, `resolutionNote`), ghi `review_moderation_logs`.
 - **`PUT /api/v1/admin/reviews/{reviewType}/{reviewId}/moderation`** (`ADMIN`) — ẩn/hiện trực tiếp (`action: HIDE | UNHIDE`, `reason`), ghi `review_moderation_logs`.
@@ -308,11 +312,20 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
    - **Seller không thể xóa Reply của Store khác** (`403 ACCESS_DENIED`).
 6. **Hard Delete Transaction Integrity & Moderation Logs**:
    - **Customer Hard Delete Review thì `review_replies` và `review_reports` bị xóa cùng transaction**.
-   - **`review_moderation_logs` vẫn tồn tại sau Hard Delete** (kiểm tra `report_id` chuyển `NULL` nếu có report liên quan bị xóa, dữ liệu audit log còn nguyên).
+   - **Moderation Log tồn tại sau khi Report bị xóa** và **`report_id` chuyển `NULL` khi Report liên quan bị xóa** (`ON DELETE SET NULL`).
+   - **Moderation Log tồn tại sau khi Review bị Hard Delete**.
+   - **Metadata kiểm duyệt vẫn được bảo toàn** (`review_type`, `review_id`, `target_author_user_id`, `actor_user_id`, `action`, `previous_status`, `new_status`, `reason`, `created_at`).
+   - **Không có snapshot nội dung Review trong Moderation Log** (không lưu `comment`, `rating`, media của Review).
 7. **Media Cleanup & Rollback**:
    - Chặn gắn media của user khác (`403`), sai purpose (`400`), vượt quá 5 ảnh hoặc 1 video (`400`).
    - **Kiểm tra Media cleanup và rollback khi Hard Delete thất bại**: khi xóa thành công thì `media_links` bị xóa và chỉ media hết tham chiếu mới vào `MediaDeleteOutbox` (media còn được entity khác tham chiếu giữ nguyên `ATTACHED`); nếu bước xóa cuối cùng gặp lỗi thì rollback toàn bộ (Review, Reply, Reports, `media_links`, `MediaDeleteOutbox`).
-8. **Customer Report & Admin Moderation**: Report Review `VISIBLE`, chặn report trùng (`409`) và tự report (`403`); Admin `HIDE`/`UNHIDE` & xử lý report có ghi `review_moderation_logs`.
+8. **Customer Report & Admin Moderation**:
+   - **Customer Report lần đầu thành công** (cho cả Product Review và Store Review).
+   - **Customer gửi Report trùng khi Report trước còn `PENDING` bị từ chối** (`409 REPORT_ALREADY_EXISTS`).
+   - **Customer gửi Report trùng sau khi Report trước `DISMISSED` vẫn bị từ chối** (`409 REPORT_ALREADY_EXISTS`, không tự động mở lại quyền Report).
+   - **Customer khác vẫn có thể Report cùng Review nếu chưa từng Report**.
+   - **Không thể Report Review của chính mình** (`403 ACCESS_DENIED`).
+   - Admin `HIDE`/`UNHIDE` & xử lý report (`RESOLVE_HIDE`, `DISMISS`) có ghi metadata vào `review_moderation_logs`.
 9. **Statistics, Filter & Pagination**: Phân trang, lọc `rating`, `hasComment`, `IMAGE`, `VIDEO`, `IMAGE_AND_VIDEO`; Review `HIDDEN` và Review đã Hard Delete không xuất hiện trong list hay statistics.
 10. **Concurrency**:
     - Hai request song song tạo Review trên cùng `orderItemId`/`sellerOrderId` → 1 thành công (`201`), 1 nhận `409`.
