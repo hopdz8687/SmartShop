@@ -39,7 +39,8 @@ export function VideoFeedPage() {
   )
 
   const [activeIndex, setActiveIndex] = useState(0)
-  const [isMuted, setIsMuted] = useState(true)
+  const [isMuted, setIsMuted] = useState(false)
+  const [autoplayMutedFallback, setAutoplayMutedFallback] = useState(false)
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false)
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -137,6 +138,30 @@ export function VideoFeedPage() {
       currentlyLiked: Boolean(video.likedByMe),
     })
   }
+
+  const handleDoubleTapLike = (video) => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('thích video này')
+      return
+    }
+    if (video.likedByMe || toggleLikeMutation.isPending) {
+      return
+    }
+    toggleLikeMutation.mutate({
+      videoId: video.id,
+      currentlyLiked: false,
+    })
+  }
+
+  const handleToggleMute = useCallback(() => {
+    setAutoplayMutedFallback(false)
+    setIsMuted((m) => !m)
+  }, [])
+
+  const handleAutoplayBlocked = useCallback(() => {
+    setIsMuted(true)
+    setAutoplayMutedFallback(true)
+  }, [])
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
@@ -297,8 +322,11 @@ export function VideoFeedPage() {
                       isActive={isActive}
                       shouldLoadMedia={shouldLoadMedia}
                       isMuted={isMuted}
-                      onToggleMute={() => setIsMuted((m) => !m)}
+                      autoplayMutedFallback={autoplayMutedFallback}
+                      onToggleMute={handleToggleMute}
+                      onAutoplayBlocked={handleAutoplayBlocked}
                       onLike={handleLike}
+                      onDoubleTapLike={handleDoubleTapLike}
                       onOpenComments={() => setMobileCommentsOpen(true)}
                       onRequestDelete={(target) => {
                         setDeleteError(null)

@@ -339,7 +339,8 @@ Do not issue one extra query per feed item.
 - Only the active/near-visible item should play.
 - Pause videos that leave the active viewport.
 - Avoid multiple simultaneous playback sessions.
-- Respect browser autoplay policy; start muted if autoplay is used.
+- Respect browser autoplay policy: prioritize unmuted autoplay (`isMuted = false`) while maintaining a global mute state across the feed; if the browser blocks unmuted autoplay, gracefully fall back to muted autoplay and show a clear unmute control.
+- Support double-tap/double-click on the video surface to Like (one-way Like only, never unlike) with a heart burst animation at the tap position, without triggering single-tap Play/Pause.
 - Provide manual play/pause and mute controls.
 - Use `IntersectionObserver` if compatible with the existing React structure; no new player dependency is expected for MVP.
 - Keep the Feed player frame at a consistent `9:16` portrait aspect ratio (`aspect-ratio: 9 / 16`), while rendering the `<video>` element with `object-fit: contain` on a black background so portrait (`9:16`), square (`1:1`), and landscape (`16:9`) videos display in full without cropping or stretching.

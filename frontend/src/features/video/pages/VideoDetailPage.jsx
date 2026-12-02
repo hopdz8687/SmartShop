@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -24,7 +24,8 @@ export function VideoDetailPage() {
   const toggleLikeMutation = useToggleLikeMutation()
   const deleteVideoMutation = useDeleteVideoMutation()
 
-  const [isMuted, setIsMuted] = useState(true)
+  const [isMuted, setIsMuted] = useState(false)
+  const [autoplayMutedFallback, setAutoplayMutedFallback] = useState(false)
   const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false)
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -43,6 +44,30 @@ export function VideoDetailPage() {
       currentlyLiked: Boolean(target.likedByMe),
     })
   }
+
+  const handleDoubleTapLike = (target) => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('thích video này')
+      return
+    }
+    if (target.likedByMe || toggleLikeMutation.isPending) {
+      return
+    }
+    toggleLikeMutation.mutate({
+      videoId: target.id,
+      currentlyLiked: false,
+    })
+  }
+
+  const handleToggleMute = useCallback(() => {
+    setAutoplayMutedFallback(false)
+    setIsMuted((m) => !m)
+  }, [])
+
+  const handleAutoplayBlocked = useCallback(() => {
+    setIsMuted(true)
+    setAutoplayMutedFallback(true)
+  }, [])
 
   const handleConfirmDelete = async () => {
     if (!video) return
@@ -96,8 +121,11 @@ export function VideoDetailPage() {
               isActive
               shouldLoadMedia
               isMuted={isMuted}
-              onToggleMute={() => setIsMuted((m) => !m)}
+              autoplayMutedFallback={autoplayMutedFallback}
+              onToggleMute={handleToggleMute}
+              onAutoplayBlocked={handleAutoplayBlocked}
               onLike={handleLike}
+              onDoubleTapLike={handleDoubleTapLike}
               onOpenComments={() => setMobileCommentsOpen(true)}
               onRequestDelete={() => {
                 setDeleteError(null)

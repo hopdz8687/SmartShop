@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   ExternalLink,
@@ -9,7 +9,6 @@ import {
   Maximize2,
   MessageCircle,
   Minimize2,
-  Pause,
   Play,
   RefreshCw,
   ShoppingBag,
@@ -30,8 +29,11 @@ export function VideoPlayerStage({
   isActive,
   shouldLoadMedia = true,
   isMuted,
+  autoplayMutedFallback = false,
   onToggleMute,
+  onAutoplayBlocked,
   onLike,
+  onDoubleTapLike,
   onOpenComments,
   onRequestDelete,
   isOwner = false,
@@ -39,12 +41,16 @@ export function VideoPlayerStage({
 }) {
   const stageRef = useRef(null)
   const videoRef = useRef(null)
+  const tapTimerRef = useRef(null)
+  const lastTapRef = useRef({ time: 0, x: 0, y: 0 })
+  const burstTimersRef = useRef([])
   const [userPaused, setUserPaused] = useState(false)
   const [isBuffering, setIsBuffering] = useState(false)
   const [hasError, setHasError] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isLandscape, setIsLandscape] = useState(false)
+  const [heartBursts, setHeartBursts] = useState([])
 
   const mediaUrl = video?.media?.url
 
@@ -59,16 +65,37 @@ export function VideoPlayerStage({
     if (!el || !mediaUrl || !shouldLoadMedia) return
 
     if (isActive && !userPaused) {
+      el.muted = isMuted
       const playPromise = el.play()
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          setIsPlaying(false)
+          if (!el.muted) {
+            el.muted = true
+            onAutoplayBlocked?.()
+            el.play().catch(() => {
+              setIsPlaying(false)
+            })
+          } else {
+            setIsPlaying(false)
+          }
         })
       }
     } else {
       el.pause()
     }
-  }, [isActive, userPaused, mediaUrl, shouldLoadMedia])
+  }, [isActive, userPaused, mediaUrl, shouldLoadMedia, isMuted, onAutoplayBlocked])
+
+  useEffect(() => {
+    const timers = burstTimersRef.current
+    return () => {
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current)
+      }
+      for (const timerId of timers) {
+        clearTimeout(timerId)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const unlockOrientationSafely = () => {
@@ -144,11 +171,58 @@ export function VideoPlayerStage({
     if (!el || hasError) return
     if (el.paused) {
       setUserPaused(false)
+      el.muted = isMuted
       el.play().catch(() => {})
     } else {
       setUserPaused(true)
       el.pause()
     }
+  }
+
+  const spawnHeartBurst = (clientX, clientY) => {
+    const rect = stageRef.current?.getBoundingClientRect()
+    const x = rect ? clientX - rect.left : 180
+    const y = rect ? clientY - rect.top : 300
+    const burstId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+
+    setHeartBursts((prev) => [...prev.slice(-4), { id: burstId, x, y }])
+    const timerId = setTimeout(() => {
+      setHeartBursts((prev) => prev.filter((item) => item.id !== burstId))
+    }, 750)
+    burstTimersRef.current.push(timerId)
+  }
+
+  const handleVideoSurfaceClick = (e) => {
+    const now = Date.now()
+    const { clientX, clientY } = e
+    const prev = lastTapRef.current
+    const isDoubleTap =
+      now - prev.time <= 260 &&
+      Math.hypot(clientX - prev.x, clientY - prev.y) <= 48
+
+    if (isDoubleTap) {
+      if (tapTimerRef.current) {
+        clearTimeout(tapTimerRef.current)
+        tapTimerRef.current = null
+      }
+      lastTapRef.current = { time: 0, x: 0, y: 0 }
+      spawnHeartBurst(clientX, clientY)
+      if (onDoubleTapLike) {
+        onDoubleTapLike(video)
+      } else if (!video.likedByMe) {
+        onLike?.(video)
+      }
+      return
+    }
+
+    lastTapRef.current = { time: now, x: clientX, y: clientY }
+    if (tapTimerRef.current) {
+      clearTimeout(tapTimerRef.current)
+    }
+    tapTimerRef.current = setTimeout(() => {
+      tapTimerRef.current = null
+      handleTogglePlay()
+    }, 240)
   }
 
   const handleRetryVideo = (e) => {
@@ -183,7 +257,7 @@ export function VideoPlayerStage({
           loop
           muted={isMuted}
           preload="metadata"
-          onClick={handleTogglePlay}
+          onClick={handleVideoSurfaceClick}
           onLoadedMetadata={(e) => {
             const { videoWidth, videoHeight } = e.currentTarget
             setIsLandscape(Boolean(videoWidth && videoHeight && videoWidth > videoHeight))
@@ -243,6 +317,18 @@ export function VideoPlayerStage({
               <Volume2 className="size-5" aria-hidden="true" />
             )}
           </button>
+          {autoplayMutedFallback && isMuted && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleMute?.()
+              }}
+              className="cursor-pointer rounded-full bg-black/60 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              Nhấn để bật âm thanh
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
@@ -284,7 +370,7 @@ export function VideoPlayerStage({
       {!isPlaying && !isBuffering && !hasError && isActive && (
         <button
           type="button"
-          onClick={handleTogglePlay}
+          onClick={handleVideoSurfaceClick}
           aria-label="Phát video"
           className="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/15 transition-opacity"
         >
@@ -294,6 +380,24 @@ export function VideoPlayerStage({
         </button>
       )}
 
+      {/* Double-tap heart burst animation */}
+      <AnimatePresence>
+        {heartBursts.map((burst) => (
+          <motion.div
+            key={burst.id}
+            aria-hidden="true"
+            initial={{ opacity: 0, scale: 0.4, y: 0 }}
+            animate={{ opacity: [0, 1, 1, 0], scale: [0.4, 1.25, 1.05, 1.35], y: -24 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.7, ease: 'easeOut' }}
+            style={{ left: burst.x, top: burst.y }}
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
+          >
+            <Heart className="size-20 fill-rose-500 text-rose-500 drop-shadow-[0_6px_18px_rgba(244,63,94,0.6)]" />
+          </motion.div>
+        ))}
+      </AnimatePresence>
+
       {/* Bottom gradient scrim for guaranteed >= 4.5:1 contrast */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
 
@@ -302,20 +406,6 @@ export function VideoPlayerStage({
         className="absolute right-3 bottom-5 z-10 flex flex-col items-center gap-4"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Play/Pause quick button */}
-        <button
-          type="button"
-          onClick={handleTogglePlay}
-          aria-label={isPlaying ? 'Tạm dừng video' : 'Phát video'}
-          className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        >
-          {isPlaying ? (
-            <Pause className="size-5" aria-hidden="true" />
-          ) : (
-            <Play className="ml-0.5 size-5 fill-current" aria-hidden="true" />
-          )}
-        </button>
-
         {/* Like button */}
         <div className="flex flex-col items-center gap-1">
           <motion.button

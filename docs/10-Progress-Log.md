@@ -1981,3 +1981,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên thiết bị/trình duyệt thật trong phiên này (đã chuẩn bị checklist kiểm thử thủ công cho người dùng).
 - **Trạng thái tiếp theo**: **VD-04C hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
+
+### VD-04D – Video Interaction Experience (Frontend) (03/12/2026)
+
+- **Phạm vi**: Nâng cấp tương tác xem video (`frontend/` + cập nhật `docs/15-Video-Shopping-Technical-Design.md`); không thay đổi Backend, Database hoặc Media API.
+- **Thay đổi chính**:
+  - `VideoFeedPage.jsx` & `VideoDetailPage.jsx`: ưu tiên âm thanh bật mặc định (`isMuted = false`) dùng chung toàn Feed, giữ trạng thái âm thanh người dùng chọn khi cuộn chuyển video; khi trình duyệt chặn autoplay có âm thanh thì tự động fallback sang muted autoplay và hiển thị nút `Nhấn để bật âm thanh`.
+  - `VideoPlayerStage.jsx`: loại bỏ nút Play/Pause dư thừa phía trên nút Like trong Action Rail (giữ Play/Pause trung tâm & chạm video); bổ sung tương tác double-tap / double-click lên vùng video để Like (chỉ Like nếu chưa Like, không gọi trùng và không Unlike nếu đã Like) kèm hiệu ứng tim phóng to/mờ dần tại vị trí nhấn mà không kích hoạt nhầm Play/Pause.
+  - `docs/15-Video-Shopping-Technical-Design.md`: cập nhật mục 9.3 ghi nhận quy tắc ưu tiên bật âm thanh + muted fallback và double-tap to Like.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file Video Shopping** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt/thiết bị thật trong phiên này.
+- **Trạng thái tiếp theo**: **VD-04D hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
