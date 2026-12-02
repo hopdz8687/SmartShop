@@ -1622,3 +1622,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Lệnh & kết quả kiểm thử**:
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 30, Failures: 0, Errors: 0, Skipped: 0**.
 - **Audit RV-03G**: Phát hiện mục `5. API Contract` (`5.1`) và `7. Review Statistics Design` trong `docs/13-Review-Design.md` vẫn gắn nhãn `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]` (chưa đồng bộ với dòng tóm tắt ở `docs/12-Decision-Log.md` mục 162); **dừng chưa triển khai RV-03G**, chờ Project Owner xác nhận.
+
+### RV-03G1 – Public Review Query Service & Repository (02/12/2026)
+
+- **Mục tiêu**: Triển khai Repository queries, batch loading chống N+1, `PublicReviewQueryService` và Integration Tests cho Public Review Listing, Filter, Pagination và Statistics (chưa tạo Controller, SecurityConfig hay Frontend).
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/service/PublicReviewQueryService.java`:
+    - `getProductReviews(...)` & `getStoreReviews(...)`: xác minh `Product` tồn tại (`404 PRODUCT_NOT_FOUND`) / `Store` tồn tại và `ACTIVE` (`404 STORE_NOT_FOUND`), validate `rating` (1–5), `mediaFilter` (`ALL`/`IMAGE`/`VIDEO`/`IMAGE_AND_VIDEO`), `hasComment`, `sort=newest`, `page >= 0`, `size` (`1..50`, cap tối đa `50`), chỉ lấy Review `VISIBLE`, sắp xếp `created_at DESC, id DESC`, batch-load media (`MediaLinkRepository.findEntityMediaLinksByEntityIds`) và reply (`ReviewReplyRepository.findWithStoreByReviewTypeAndReviewIdIn`), map qua `ReviewMapper`.
+    - `getProductReviewSummary(productId)` & `getStoreReviewSummary(storeId)`: tính thống kê động từ aggregate queries (`VISIBLE` only), `averageRating` làm tròn `HALF_UP` 1 chữ số thập phân (`0.0` nếu rỗng), `ratingCounts` đủ key `1..5`, cùng `withImageCount`, `withVideoCount`, `withImageAndVideoCount`.
+  - `backend/src/test/java/com/smartshop/modules/review/PublicReviewQueryServiceIntegrationTest.java`: 3 integration tests (sử dụng Hibernate `Statistics` và `@MockitoBean StorageProvider`) bao phủ visibility `VISIBLE`/`HIDDEN`, `404 PRODUCT_NOT_FOUND`/`STORE_NOT_FOUND`, filters (`rating`, `mediaFilter`, `hasComment`), pagination/size cap `50`, stable sort `created_at DESC, id DESC`, chống N+1 (`<= 5` prepared statements), và statistics độc lập cho Product/Store.
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/modules/review/repository/ProductReviewRepository.java`: Bổ sung `findPublicVisibleReviews(...)` (`@EntityGraph({"user", "orderItem"})` + `EXISTS` subquery cho `mediaFilter`), `findVisibleRatingCountsByProductId(...)` và `findVisibleMediaStatsByProductId(...)`.
+  - `backend/src/main/java/com/smartshop/modules/review/repository/StoreReviewRepository.java`: Bổ sung `findPublicVisibleReviews(...)` (`@EntityGraph({"user"})` + `EXISTS` subquery cho `mediaFilter`), `findVisibleRatingCountsByStoreId(...)` và `findVisibleMediaStatsByStoreId(...)`.
+  - `backend/src/main/java/com/smartshop/modules/review/repository/ReviewReplyRepository.java`: Bổ sung `findWithStoreByReviewTypeAndReviewIdIn(...)` (`@EntityGraph({"store"})`).
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=PublicReviewQueryServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 33, Failures: 0, Errors: 0, Skipped: 0**.
+- **Phần chưa triển khai**: Public/Customer/Seller/Admin Controllers & `SecurityConfig` (`RV-04`), Frontend (`RV-05`–`RV-07`); chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-03G1** (chưa commit/push).

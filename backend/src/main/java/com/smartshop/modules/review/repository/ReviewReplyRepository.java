@@ -2,6 +2,7 @@ package com.smartshop.modules.review.repository;
 
 import com.smartshop.modules.review.entity.ReviewReply;
 import com.smartshop.modules.review.entity.ReviewType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -25,6 +26,9 @@ public interface ReviewReplyRepository extends JpaRepository<ReviewReply, Long> 
     );
 
     List<ReviewReply> findByReviewTypeAndReviewIdIn(ReviewType reviewType, Collection<Long> reviewIds);
+
+    @EntityGraph(attributePaths = {"store"})
+    List<ReviewReply> findWithStoreByReviewTypeAndReviewIdIn(ReviewType reviewType, Collection<Long> reviewIds);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM ReviewReply rr WHERE rr.reviewType = :reviewType AND rr.reviewId = :reviewId")
