@@ -1,0 +1,348 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import {
+  AlertCircle,
+  ExternalLink,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Pause,
+  Play,
+  RefreshCw,
+  ShoppingBag,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  formatCompactCount,
+  formatRelativeTime,
+  formatVideoPrice,
+  getPublisherInitials,
+} from '@/features/video/utils/videoFormatters'
+
+export function VideoPlayerStage({
+  video,
+  isActive,
+  shouldLoadMedia = true,
+  isMuted,
+  onToggleMute,
+  onLike,
+  onOpenComments,
+  onRequestDelete,
+  isOwner = false,
+  showDetailLink = true,
+}) {
+  const videoRef = useRef(null)
+  const [userPaused, setUserPaused] = useState(false)
+  const [isBuffering, setIsBuffering] = useState(false)
+  const [hasError, setHasError] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(false)
+
+  const mediaUrl = video?.media?.url
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el) return
+    el.muted = isMuted
+  }, [isMuted])
+
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el || !mediaUrl || !shouldLoadMedia) return
+
+    if (isActive && !userPaused) {
+      const playPromise = el.play()
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          setIsPlaying(false)
+        })
+      }
+    } else {
+      el.pause()
+    }
+  }, [isActive, userPaused, mediaUrl, shouldLoadMedia])
+
+  const handleTogglePlay = () => {
+    const el = videoRef.current
+    if (!el || hasError) return
+    if (el.paused) {
+      setUserPaused(false)
+      el.play().catch(() => {})
+    } else {
+      setUserPaused(true)
+      el.pause()
+    }
+  }
+
+  const handleRetryVideo = (e) => {
+    e.stopPropagation()
+    setHasError(false)
+    setIsBuffering(true)
+    const el = videoRef.current
+    if (el) {
+      el.load()
+      el.play().catch(() => {})
+    }
+  }
+
+  const product = video?.product
+  const formattedPrice = product ? formatVideoPrice(product.minPrice) : null
+
+  return (
+    <div className="relative flex aspect-[9/16] h-[calc(100dvh-9rem)] max-h-[760px] w-full max-w-[420px] select-none items-center justify-center overflow-hidden rounded-2xl border border-border/50 bg-slate-950 text-white shadow-2xl">
+      {/* Video element */}
+      {shouldLoadMedia && mediaUrl && !hasError ? (
+        <video
+          ref={videoRef}
+          src={mediaUrl}
+          playsInline
+          loop
+          muted={isMuted}
+          preload="metadata"
+          onClick={handleTogglePlay}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onWaiting={() => setIsBuffering(true)}
+          onCanPlay={() => setIsBuffering(false)}
+          onPlaying={() => setIsBuffering(false)}
+          onError={() => {
+            setIsBuffering(false)
+            setHasError(true)
+          }}
+          className="h-full w-full cursor-pointer object-cover"
+        />
+      ) : (
+        <div
+          onClick={handleTogglePlay}
+          className="flex h-full w-full flex-col items-center justify-center gap-3 bg-slate-900/95 p-6 text-center"
+        >
+          {hasError ? (
+            <>
+              <AlertCircle className="size-10 text-rose-400" aria-hidden="true" />
+              <p className="text-sm font-medium text-white/90">Không thể phát video này</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={handleRetryVideo}
+                className="cursor-pointer"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Thử phát lại
+              </Button>
+            </>
+          ) : (
+            <Loader2 className="size-8 animate-spin text-white/60" aria-hidden="true" />
+          )}
+        </div>
+      )}
+
+      {/* Top controls: Mute + Detail */}
+      <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center justify-between">
+        <div className="pointer-events-auto flex items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleMute?.()
+            }}
+            aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {isMuted ? (
+              <VolumeX className="size-5" aria-hidden="true" />
+            ) : (
+              <Volume2 className="size-5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2">
+          {showDetailLink && (
+            <Link
+              to={`/videos/${video.id}`}
+              onClick={(e) => e.stopPropagation()}
+              aria-label="Mở trang chi tiết video"
+              className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ExternalLink className="size-4" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Buffering or Paused center indicator */}
+      {isBuffering && !hasError && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="flex size-14 items-center justify-center rounded-full bg-black/50 backdrop-blur-sm">
+            <Loader2 className="size-7 animate-spin text-white" aria-hidden="true" />
+          </div>
+        </div>
+      )}
+
+      {!isPlaying && !isBuffering && !hasError && isActive && (
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          aria-label="Phát video"
+          className="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/15 transition-opacity"
+        >
+          <span className="flex size-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform hover:scale-105">
+            <Play className="ml-1 size-7 fill-current" aria-hidden="true" />
+          </span>
+        </button>
+      )}
+
+      {/* Bottom gradient scrim for guaranteed >= 4.5:1 contrast */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+
+      {/* Right-side TikTok action rail */}
+      <div
+        className="absolute right-3 bottom-5 z-10 flex flex-col items-center gap-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Play/Pause quick button */}
+        <button
+          type="button"
+          onClick={handleTogglePlay}
+          aria-label={isPlaying ? 'Tạm dừng video' : 'Phát video'}
+          className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          {isPlaying ? (
+            <Pause className="size-5" aria-hidden="true" />
+          ) : (
+            <Play className="ml-0.5 size-5 fill-current" aria-hidden="true" />
+          )}
+        </button>
+
+        {/* Like button */}
+        <div className="flex flex-col items-center gap-1">
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.85 }}
+            onClick={() => onLike?.(video)}
+            aria-label={video.likedByMe ? 'Bỏ thích video' : 'Thích video'}
+            aria-pressed={Boolean(video.likedByMe)}
+            className={`flex size-11 cursor-pointer items-center justify-center rounded-full backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              video.likedByMe
+                ? 'bg-rose-500/25 text-rose-500'
+                : 'bg-black/45 text-white hover:bg-black/65'
+            }`}
+          >
+            <Heart
+              className={`size-6 ${video.likedByMe ? 'fill-rose-500 text-rose-500' : ''}`}
+              aria-hidden="true"
+            />
+          </motion.button>
+          <span className="text-xs font-semibold text-white drop-shadow tabular-nums">
+            {formatCompactCount(video.likeCount)}
+          </span>
+        </div>
+
+        {/* Comment button */}
+        <div className="flex flex-col items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onOpenComments?.(video)}
+            aria-label={`Mở bình luận (${video.commentCount || 0})`}
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <MessageCircle className="size-6" aria-hidden="true" />
+          </button>
+          <span className="text-xs font-semibold text-white drop-shadow tabular-nums">
+            {formatCompactCount(video.commentCount)}
+          </span>
+        </div>
+
+        {/* Owner delete button */}
+        {isOwner && (
+          <button
+            type="button"
+            onClick={() => onRequestDelete?.(video)}
+            aria-label="Xóa video của tôi"
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-rose-300 backdrop-blur-md transition-colors hover:bg-rose-600/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <Trash2 className="size-5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* Bottom-left metadata + caption + Product Card */}
+      <div
+        className="absolute right-16 bottom-4 left-4 z-10 space-y-2.5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Publisher */}
+        <div className="flex items-center gap-2.5">
+          {video.publisher?.avatarUrl ? (
+            <img
+              src={video.publisher.avatarUrl}
+              alt={video.publisher.fullName || 'Người đăng'}
+              className="size-9 shrink-0 rounded-full border border-white/40 object-cover"
+            />
+          ) : (
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-white/30 bg-primary text-xs font-bold text-primary-foreground">
+              {getPublisherInitials(video.publisher?.fullName)}
+            </span>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <p className="truncate text-sm font-bold text-white drop-shadow">
+                {video.publisher?.fullName || 'Người dùng SmartShop'}
+              </p>
+              {isOwner && (
+                <span className="rounded-full bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
+                  Của bạn
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-white/75">{formatRelativeTime(video.createdAt)}</p>
+          </div>
+        </div>
+
+        {/* Caption */}
+        {video.caption && (
+          <p className="line-clamp-3 text-sm leading-snug text-white/95 drop-shadow">
+            {video.caption}
+          </p>
+        )}
+
+        {/* Compact Product Card */}
+        {product && (
+          <Link
+            to={`/products/${product.id}`}
+            className="group flex items-center gap-2.5 rounded-xl border border-white/20 bg-black/60 p-2 backdrop-blur-md transition-colors hover:border-primary/70 hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {product.primaryImageUrl ? (
+              <img
+                src={product.primaryImageUrl}
+                alt={product.name}
+                className="size-11 shrink-0 rounded-lg bg-white/10 object-cover"
+              />
+            ) : (
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white/80">
+                <ShoppingBag className="size-5" aria-hidden="true" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-white group-hover:text-blue-300">
+                {product.name}
+              </p>
+              {formattedPrice && (
+                <p className="mt-0.5 text-xs font-bold text-amber-300 tabular-nums">
+                  {formattedPrice}
+                </p>
+              )}
+            </div>
+            <span className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground">
+              Xem SP
+            </span>
+          </Link>
+        )}
+      </div>
+    </div>
+  )
+}

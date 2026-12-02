@@ -24,6 +24,9 @@ import { SellerStorePage } from '@/features/store/pages/SellerStorePage'
 import { StoreDetailPage } from '@/features/store/pages/StoreDetailPage'
 import { SellerReviewsPage } from '@/features/review/pages/SellerReviewsPage'
 import { AdminReviewModerationPage } from '@/features/review/pages/AdminReviewModerationPage'
+import { VideoFeedPage } from '@/features/video/pages/VideoFeedPage'
+import { VideoDetailPage } from '@/features/video/pages/VideoDetailPage'
+import { MyVideosPage } from '@/features/video/pages/MyVideosPage'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
 import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
@@ -42,6 +45,9 @@ export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/videos" element={<VideoFeedPage />} />
+        <Route path="/videos/:videoId" element={<VideoDetailPage />} />
+
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -58,6 +64,7 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER']} />}>
           <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/videos/me" element={<MyVideosPage />} />
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER']} />}>

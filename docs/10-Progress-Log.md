@@ -1920,3 +1920,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử thực tế**:
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest" test` (với MariaDB thực tế): **25/25 passed** (`VideoShoppingIntegrationTest`: 5, `VideoPersistenceIntegrationTest`: 2, `MediaValidationServiceTest`: 5, `MediaLinkServiceIntegrationTest`: 11, `ReviewPersistenceAndMediaIntegrationTest`: 2; `0 failures`, `0 errors`, `0 skipped`).
 - **Tồn đọng / Bước tiếp theo**: **Slice 3 hoàn thành – chờ duyệt để chuyển sang VD-03 / Frontend**.
+
+### VD-03 – Frontend Video Shopping UI (Feed, Player, Likes, Comments, Product Card & My Videos) (02/12/2026)
+
+- **Phạm vi**: Frontend (`frontend/`) tích hợp trực tiếp Backend API từ VD-02 Slice 3; không thay đổi Backend hoặc Database.
+- **API & Hooks**:
+  - `frontend/src/features/video/api/videoApi.js`: `getFeed`, `getVideoDetail`, `getMyVideos`, `deleteVideo`, `likeVideo`, `unlikeVideo`, `getComments`, `createComment`, `deleteComment`.
+  - `frontend/src/features/video/hooks/useVideos.js`: `useVideoFeed` (`useInfiniteQuery` với `nextCursor`), `useVideoDetail`, `useMyVideosQuery`, `useToggleLikeMutation` (optimistic update + rollback), `useVideoCommentsQuery`, `useCreateCommentMutation`, `useDeleteCommentMutation`, `useDeleteVideoMutation`.
+- **UI/UX Components & Pages**:
+  - `VideoPlayerStage.jsx`: khung dọc 9:16 lấy cảm hứng TikTok trên nền tối tương phản cao, tự động phát duy nhất 1 video active theo `IntersectionObserver` và tạm dừng video ngoài viewport, giới hạn preload trong cửa sổ `±2`, nút Mute toàn cục, nút Play/Pause, loading/error retry, Action Rail bên phải (`44x44px`+) và Product Card gọn liên kết `/products/:id`.
+  - `VideoCommentsPanel.jsx`: panel bình luận cố định bên phải trên desktop và bottom sheet trên mobile/tablet; hỗ trợ Guest đọc, `CUSTOMER`/`SELLER` bình luận (≤ 1000 ký tự), phân trang và xóa bình luận của chính mình.
+  - `GuestLoginPromptDialog.jsx`, `DeleteVideoDialog.jsx`, `VideoFeedSkeleton.jsx`, `videoFormatters.js`.
+  - `VideoFeedPage.jsx` (`/videos`), `VideoDetailPage.jsx` (`/videos/:videoId`), `MyVideosPage.jsx` (`/videos/me`).
+  - `AppRouter.jsx` & `AppShell.jsx`: mở route `/videos` và `/videos/:videoId` cho cả Guest và user đăng nhập; hỗ trợ header Guest ("Đăng nhập" / "Đăng ký") và link điều hướng `Video`.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong các file VD-03** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử trình duyệt sống với Backend đang chạy trong phiên này.
+- **Trạng thái tiếp theo**: **VD-03 hoàn thành – chờ duyệt / chuyển sang VD-04 (Upload & Product Tagging UI)** (chưa commit/push).

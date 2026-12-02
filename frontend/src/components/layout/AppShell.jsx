@@ -3,9 +3,11 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Banknote,
+  Clapperboard,
   ClipboardCheck,
   FolderTree,
   Loader2,
+  LogIn,
   LogOut,
   MapPin,
   MessageSquare,
@@ -36,7 +38,7 @@ function navLinkClass({ isActive }) {
 
 export function AppShell({ children }) {
   const navigate = useNavigate()
-  const { user, logout } = useAuth()
+  const { user, isAuthenticated, logout } = useAuth()
   const cartQuery = useCartQuery()
   const [loggingOut, setLoggingOut] = useState(false)
 
@@ -74,10 +76,17 @@ export function AppShell({ children }) {
               Sản phẩm
             </NavLink>
 
-            <NavLink to="/account" className={navLinkClass}>
-              <UserIcon className="size-4" aria-hidden="true" />
-              Tài khoản
+            <NavLink to="/videos" className={navLinkClass}>
+              <Clapperboard className="size-4" aria-hidden="true" />
+              Video
             </NavLink>
+
+            {isAuthenticated && (
+              <NavLink to="/account" className={navLinkClass}>
+                <UserIcon className="size-4" aria-hidden="true" />
+                Tài khoản
+              </NavLink>
+            )}
 
             {isCustomer && (
               <>
@@ -179,48 +188,64 @@ export function AppShell({ children }) {
           </nav>
 
           <div className="order-2 flex items-center gap-2 sm:order-3">
-            <NavLink
-              to="/cart"
-              aria-label={`Giỏ hàng (${totalCartItems} sản phẩm)`}
-              className={({ isActive }) =>
-                `inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'border-primary bg-secondary text-primary font-semibold'
-                    : 'border-border bg-card text-foreground hover:bg-muted'
-                }`
-              }
-            >
-              <ShoppingCart className="size-4 text-primary" aria-hidden="true" />
-              <span className="hidden md:inline">Giỏ hàng</span>
-              <span className="inline-flex min-w-[1.35rem] items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-bold leading-none text-primary-foreground tabular-nums">
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
-                    key={totalCartItems}
-                    initial={{ scale: 0.75, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.75, opacity: 0 }}
-                    transition={{ duration: 0.18 }}
-                  >
-                    {totalCartItems}
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-            </NavLink>
+            {isAuthenticated ? (
+              <>
+                <NavLink
+                  to="/cart"
+                  aria-label={`Giỏ hàng (${totalCartItems} sản phẩm)`}
+                  className={({ isActive }) =>
+                    `inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'border-primary bg-secondary text-primary font-semibold'
+                        : 'border-border bg-card text-foreground hover:bg-muted'
+                    }`
+                  }
+                >
+                  <ShoppingCart className="size-4 text-primary" aria-hidden="true" />
+                  <span className="hidden md:inline">Giỏ hàng</span>
+                  <span className="inline-flex min-w-[1.35rem] items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-bold leading-none text-primary-foreground tabular-nums">
+                    <AnimatePresence mode="popLayout" initial={false}>
+                      <motion.span
+                        key={totalCartItems}
+                        initial={{ scale: 0.75, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.75, opacity: 0 }}
+                        transition={{ duration: 0.18 }}
+                      >
+                        {totalCartItems}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
+                </NavLink>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleLogout}
-              disabled={loggingOut}
-              className="cursor-pointer"
-            >
-              {loggingOut ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <LogOut className="size-4" aria-hidden="true" />
-              )}
-              <span className="hidden sm:inline">Đăng xuất</span>
-            </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="cursor-pointer"
+                >
+                  {loggingOut ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <LogOut className="size-4" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">Đăng xuất</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button asChild variant="outline" size="sm" className="cursor-pointer">
+                  <NavLink to="/login">
+                    <LogIn className="size-4" aria-hidden="true" />
+                    Đăng nhập
+                  </NavLink>
+                </Button>
+                <Button asChild size="sm" className="cursor-pointer">
+                  <NavLink to="/register">Đăng ký</NavLink>
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </header>
