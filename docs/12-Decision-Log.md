@@ -141,3 +141,21 @@ Mỗi thay đổi cần ghi:
 ### Quy trình triển khai đã thống nhất
 Chuẩn bị toolchain/framework/dependencies và Agent instructions → smoke test → phân tích nghiệp vụ/API Contract → Frontend Design System/UI với Mock Data → Backend theo API Contract → tích hợp → kiểm thử và nghiệm thu.
 
+### Review & Moderation (RV-01 – Ngày 02/12/2026)
+
+#### 1. Quyết định đã được chủ dự án xác nhận
+- **Product Review**: Chỉ Customer sở hữu `OrderItem` đánh giá khi `SellerOrder` = `DELIVERED`; tối đa 1 Review/`OrderItem`; `rating` `1–5` bắt buộc; `comment` tùy chọn; 4 tiêu chí chỉ là gợi ý viết nhận xét (không chấm sao riêng).
+- **Store Review**: Chỉ Customer sở hữu `SellerOrder` đánh giá Store khi `SellerOrder` = `DELIVERED`; tối đa 1 Review/`SellerOrder`; `rating` `1–5` bắt buộc; `comment` tùy chọn; 4 tiêu chí chỉ là gợi ý viết nhận xét (không chấm sao riêng).
+- **Quy tắc chung**: Customer sửa không giới hạn (cập nhật bản ghi hiện có); Customer xóa được Review của mình; tạm khóa tạo/sửa Review khi Return/Refund đang xử lý trên `SellerOrder`; **Seller Reply** và **Admin Moderation** thuộc MVP; Statistics tính động bằng Backend query (chưa cache); ảnh/video dùng Media module hiện có (`media_links`).
+
+#### 2. Đề xuất kỹ thuật đang chờ duyệt (xem `docs/13-Review-Design.md`)
+- Migration `V7` dự kiến: mở rộng `reviews` (`status` thêm `DELETED`, `edited_at`, `deleted_at`, `deleted_by_user_id`) và thêm `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs` (chưa tạo file migration).
+- API Contract (Public list/filter/summary, Customer CRUD + eligibility, Seller Reply, Customer Report, Admin Moderation) và cơ chế detach media khi xóa mềm / giữ nguyên media khi ẩn `HIDDEN`.
+
+#### 3. Câu hỏi còn mở
+1. Sau khi Customer xóa Review (`DELETED`), có cho phép đánh giá lại cùng `OrderItem`/`SellerOrder` không?
+2. Khi `ReturnRequest = REFUNDED`, có khóa tạo/sửa Review hay mở lại?
+3. Khi `ReturnRequest` đang xử lý (`REQUESTED`..`RETURN_RECEIVED`), có khóa cả thao tác **Xóa** Review không?
+4. Review đã bị Admin ẩn (`HIDDEN`) có cho Customer sửa nữa không?
+5. Seller có được phản hồi tối đa 1 reply (sửa được) hay nhiều reply cho mỗi Review?
+

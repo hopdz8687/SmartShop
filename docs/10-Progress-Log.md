@@ -1483,3 +1483,11 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings có sẵn ở file khác.
   - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/` built in 2.00s).
 - **Trạng thái**: Chờ review **MEDIA-04B-FIX4** (chưa commit/push).
+
+### RV-00 & RV-01 – Audit & Thiết kế Product Review / Store Review (02/12/2026)
+
+- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và lập tài liệu thiết kế chi tiết `RV-01` (Design Only — không sửa code, không tạo/chạy migration).
+- **Tài liệu đã lập/cập nhật**:
+  - `docs/13-Review-Design.md` *(tạo mới)*: Ghi nhận các quyết định nghiệp vụ đã được chủ dự án xác nhận; đề xuất schema `V7` (`reviews` mở rộng + `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`), ma trận Return/Refund (`ADR-026`), API Contract, Media integration (`media_links`), Statistics query động, Test Plan và 5 câu hỏi còn mở.
+  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Phân tách rõ phần đã xác nhận, phần đề xuất chờ duyệt và câu hỏi còn mở.
+- **Trạng thái**: Chờ chủ dự án duyệt thiết kế **RV-01** và chốt 5 câu hỏi mở trước khi sang **RV-02**.

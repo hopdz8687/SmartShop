@@ -362,6 +362,10 @@ thống đã có thành phần tái sử dụng được.
                           V6)                     (`media_files`, `media_links`,
                                                   `media_delete_outbox`), migrate và kiểm tra
                                                   thành công trên `smartshop_test`
+
+  02/12/2026              RV-00 & RV-01 (Design)  Đã audit RV-00; đã lập `docs/13-Review-Design.md`
+                                                  (ghi rõ quyết định chủ dự án đã xác nhận, đề xuất
+                                                  V7/API đang chờ duyệt và câu hỏi còn mở)
   -----------------------------------------------------------------------
 
 ### Cập nhật tiến độ
@@ -371,8 +375,8 @@ thống đã có thành phần tái sử dụng được.
 -   [ ] MEDIA-02 -- Backend Media. *(Đã hoàn thành DB Migration V6 ngày 01/12/2026: `backend/src/main/resources/db/migration/V6__add_media_management.sql` — 3 bảng `media_files`, `media_links`, `media_delete_outbox`; `BackendApplicationTests` & Flyway v6 PASS trên `smartshop_test`; chưa đụng `smartshop_dev`. Còn lại: Java entities/repositories/services/controllers & R2 StorageProvider).*
 -   [ ] MEDIA-03 -- Xóa an toàn và cleanup.
 -   [ ] MEDIA-04 -- Frontend upload dùng chung.
--   [ ] RV-00 -- Audit Review.
--   [ ] RV-01 -- Chốt thiết kế Review.
+-   [x] RV-00 -- Audit Review.
+-   [x] RV-01 -- Lập thiết kế Review (`docs/13-Review-Design.md` – chờ duyệt trước khi code RV-02).
 -   [ ] RV-02 -- Backend Product Review.
 -   [ ] RV-03 -- Frontend Product Review.
 -   [ ] RV-04 -- Backend Store Review.
