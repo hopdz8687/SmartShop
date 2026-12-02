@@ -1,13 +1,13 @@
-# 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Bản hoàn thiện chờ duyệt cuối)
+# 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Đã duyệt; Schema V7–V8 đã triển khai)
 
 **Ngày cập nhật:** 02/12/2026  
-**Trạng thái:** **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER APPROVAL**  
+**Trạng thái:** **RV-01 – APPROVED; RV-02 SCHEMA V7–V8 IMPLEMENTED**  
 **Tham chiếu:** `AGENTS.md`, `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`, `docs/02-Requirements.md`, `docs/06-Database-Design.md`, `docs/12-Decision-Log.md` (ADR-019, ADR-020, ADR-026), kết quả audit `RV-00`, `V1__init_schema.sql`, `V4__add_return_requests_table.sql`, `V6__add_media_management.sql`.
 
 > [!IMPORTANT]
 > Tài liệu này phân tách rõ:
 > - **[ĐÃ XÁC NHẬN]**: Các quyết định nghiệp vụ đã được Project Owner chốt chính thức.
-> - **[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]**: Thiết kế Schema V7, API Contract, thứ tự thực thi và chi tiết kỹ thuật đang chờ Project Owner duyệt trước khi sang `RV-02`.
+> - **[ĐÃ DUYỆT / ĐÃ TRIỂN KHAI]**: Schema V7–V8 và API Contract đã được Project Owner chốt; V7 và V8 đã được tạo, áp dụng trên `smartshop_test` và push lên `main`.
 
 ---
 
@@ -66,7 +66,7 @@
 - `V6__add_media_management.sql` đã có `media_files` và `media_links(media_id, entity_type, entity_id, display_order)` với `MediaEntityType.PRODUCT_REVIEW`, `MediaEntityType.STORE_REVIEW` — **tái sử dụng trực tiếp**, không tạo bảng `review_media` riêng.
 - Không tạo bảng `review_criteria_ratings` vì không có điểm sao riêng từng tiêu chí `[ĐÃ XÁC NHẬN]`.
 
-### 2.2. Thiết kế Hard Delete, Tạo lại Review & Bảo toàn Audit `[ĐỀ XUẤT KỸ THUẬT – CHỜ DUYỆT]`
+### 2.2. Thiết kế Hard Delete, Tạo lại Review & Bảo toàn Audit `[ĐÃ DUYỆT]`
 1. **Không dùng soft-delete**:
    - Không có `status = DELETED`, `deleted_at` hay `deleted_by_user_id` trên `reviews` và `store_reviews`.
    - `reviews` giữ nguyên `status ENUM('VISIBLE','HIDDEN') NOT NULL DEFAULT 'VISIBLE'`, bổ sung `edited_at DATETIME(3) NULL`.
@@ -97,10 +97,10 @@
      6. Xóa vĩnh viễn bản ghi `reviews` / `store_reviews` và `flush()`.
      7. Khi transaction commit thành công, `MediaDeleteOutbox` worker chạy bất đồng bộ để xóa file vật lý trên R2. Nếu bất kỳ bước nào lỗi, toàn bộ transaction rollback (Review, Reply, Reports, `media_links`, `MediaDeleteOutbox` được khôi phục nguyên vẹn).
 
-### 2.3. SQL dự kiến cho Migration V7 `[ĐỀ XUẤT KỸ THUẬT – CHƯA TẠO FILE / CHƯA CHẠY]`
+### 2.3. Schema Migration V7–V8 `[ĐÃ TRIỂN KHAI]`
 
 ```sql
--- Proposed V7__add_review_management.sql (DRAFT FOR REVIEW ONLY)
+-- V7__add_review_management.sql (implemented)
 -- Compatible with MySQL 8 / MariaDB 10.11 (InnoDB, DATETIME(3))
 
 ALTER TABLE reviews
@@ -171,8 +171,8 @@ CREATE TABLE review_moderation_logs (
   action ENUM('HIDE','UNHIDE','RESOLVE_REPORT_HIDE','DISMISS_REPORT') NOT NULL,
   review_status_before VARCHAR(20) NULL,
   review_status_after VARCHAR(20) NULL,
-  report_status_before VARCHAR(30) NULL,
-  report_status_after VARCHAR(30) NULL,
+  report_status_before VARCHAR(20) NULL,
+  report_status_after VARCHAR(20) NULL,
   reason VARCHAR(1000) NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   KEY idx_review_mod_logs_target_created (review_type, review_id, created_at),
@@ -182,6 +182,18 @@ CREATE TABLE review_moderation_logs (
   CONSTRAINT fk_review_mod_logs_actor FOREIGN KEY (actor_user_id) REFERENCES users(id)
 ) ENGINE=InnoDB;
 ```
+
+
+
+**Migration V8 – sửa tính nullable của Moderation Log (đã triển khai):**
+
+```sql
+ALTER TABLE review_moderation_logs
+  MODIFY COLUMN review_status_before VARCHAR(20) NULL,
+  MODIFY COLUMN review_status_after VARCHAR(20) NULL;
+```
+
+V8 không thay đổi các bảng, index hoặc foreign key khác. Sau V8, cả bốn cột trạng thái (`review_status_before`, `review_status_after`, `report_status_before`, `report_status_after`) đều nullable, đúng quy tắc chỉ ghi cặp trạng thái của đối tượng thực sự thay đổi.
 
 > **Lưu ý mapping Java (ADR-020)**: Toàn bộ `BIGINT` map sang `Long`, enum map `@Enumerated(EnumType.STRING)`.
 
@@ -347,7 +359,7 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
 
 ---
 
-## 9. Rủi ro kỹ thuật & Nội dung vẫn cần Project Owner duyệt
+## 9. Rủi ro kỹ thuật & Các lưu ý triển khai
 
 ### 9.1. Rủi ro kỹ thuật cần lưu ý
 1. **Quan hệ đa hình `(review_type, review_id)` trên `review_replies`, `review_reports`, `review_moderation_logs`**: Không có FK vật lý trỏ đồng thời 2 bảng `reviews` và `store_reviews`. Service phải luôn khóa bản ghi Review gốc `FOR UPDATE` trước mọi thao tác và xóa sạch `review_replies`/`review_reports` trong cùng transaction khi Hard Delete.
@@ -356,6 +368,8 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
 4. **Concurrency SellerOrder & Double-Delete**: Khóa `SellerOrder` (`lockByIdForUpdate`) đồng bộ với `ReturnService`; khóa Review (`lockByIdForUpdate`) khi sửa/xóa Review hoặc tạo/sửa/xóa Reply.
 5. **Tạo lại Review `VISIBLE` sau khi xóa Review `HIDDEN`**: Đã được Project Owner xác nhận cho phép; hệ thống giữ lại toàn bộ lịch sử ẩn trước đó trong `review_moderation_logs` (theo `target_author_user_id`, `review_type`, `review_id`) để Admin theo dõi nếu user tái phạm.
 
-### 9.2. Nội dung vẫn cần Project Owner duyệt trước khi sang RV-02
-1. **Phê duyệt Schema Migration `V7` dự kiến** (`reviews.edited_at`, `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`).
-2. **Phê duyệt API Contract** tại mục 5 (đường dẫn, payload, response DTO, mã lỗi).
+### 9.2. Trạng thái phê duyệt và triển khai
+- Project Owner đã phê duyệt Schema V7 và API Contract tại mục 5.
+- Migration V7 (`V7__add_review_management.sql`) và V8 (`V8__fix_review_moderation_log_nullable_status.sql`) đã được áp dụng trên `smartshop_test`; Agent báo cáo Flyway validate thành công 8 migrations, `BackendApplicationTests` 1/1 PASS và kiểm tra INSERT/ROLLBACK cho trường hợp `DISMISS_REPORT` có cặp Review `NULL`.
+- V8 là migration bổ sung, không sửa V7 đã áp dụng. Kết quả test trên database được ghi nhận từ báo cáo Agent; tài liệu không khẳng định đã chạy lại độc lập trong lần đồng bộ này.
+- Các rủi ro đa hình, thứ tự detach media và concurrency tại mục 9.1 vẫn là yêu cầu bắt buộc khi triển khai Backend.
