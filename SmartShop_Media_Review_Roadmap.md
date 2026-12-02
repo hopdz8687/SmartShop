@@ -364,11 +364,12 @@ thống đã có thành phần tái sử dụng được.
                                                   thành công trên `smartshop_test`
 
   02/12/2026              RV-00 & RV-01 (Design)  Đã audit RV-00; đã cập nhật `docs/13-Review-Design.md`
-                                                  theo 3 quyết định chốt của Project Owner (Hard Delete
+                                                  theo quyết định chốt của Project Owner (Hard Delete
                                                   cả `HIDDEN` + tạo lại Review + giữ moderation logs;
                                                   `REFUNDED` khóa tạo/sửa nhưng cho xóa; Seller Reply
-                                                  tạo/sửa không giới hạn/xóa); **RV-01 – DESIGN
-                                                  UPDATED, WAITING FOR FINAL OWNER REVIEW**
+                                                  tạo/sửa không giới hạn khi `VISIBLE` và được xóa
+                                                  kể cả khi `HIDDEN`); **RV-01 – DESIGN UPDATED,
+                                                  READY FOR FINAL OWNER REVIEW**
   -----------------------------------------------------------------------
 
 ### Cập nhật tiến độ

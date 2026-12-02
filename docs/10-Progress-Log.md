@@ -1486,8 +1486,8 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 
 ### RV-00 & RV-01 – Audit & Thiết kế Product Review / Store Review (Cập nhật 02/12/2026)
 
-- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và hoàn thiện tài liệu thiết kế `RV-01` theo 3 quyết định nghiệp vụ mới đã được Project Owner xác nhận (Design Only — không sửa code, không tạo/chạy migration).
+- **Mục tiêu**: Audit hiện trạng Review (`RV-00`, read-only) và hoàn thiện tài liệu thiết kế `RV-01` theo các quyết định nghiệp vụ cuối cùng của Project Owner (Design Only — không sửa code, không tạo/chạy migration).
 - **Tài liệu đã lập/cập nhật**:
-  - `docs/13-Review-Design.md`: Cập nhật đầy đủ 3 quyết định mới: (1) Customer được Hard Delete Review kể cả khi đang `HIDDEN` và tạo lại Review mới nếu đủ điều kiện, bảo toàn `review_moderation_logs`; (2) `ReturnRequest = REFUNDED` khóa `CREATE`/`EDIT` nhưng vẫn cho phép `DELETE`; (3) Seller Reply tối đa 1 phản hồi/Review, cho phép tạo, sửa không giới hạn và xóa Reply của Store mình, chặn tạo/sửa khi `HIDDEN`, xóa cùng transaction khi Review bị Hard Delete. Bổ sung đủ 12 test cases trong Test Plan và phân tích rủi ro kỹ thuật.
-  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ 3 quyết định đã xác nhận, phân tách rõ phần đề xuất kỹ thuật V7/API Contract đang chờ duyệt.
-- **Trạng thái**: **RV-01 – DESIGN UPDATED, WAITING FOR FINAL OWNER REVIEW.**
+  - `docs/13-Review-Design.md`: Cập nhật đầy đủ quy tắc đã chốt: (1) Customer được Hard Delete Review kể cả khi đang `HIDDEN` và tạo lại Review mới nếu đủ điều kiện, bảo toàn `review_moderation_logs`; (2) `ReturnRequest = REFUNDED` khóa `CREATE`/`EDIT` nhưng vẫn cho phép `DELETE`; (3) Seller Reply tối đa 1 phản hồi/Review, cho phép tạo/sửa không giới hạn khi `VISIBLE` (chặn tạo/sửa khi `HIDDEN`), cho phép Seller xóa Reply của Store mình **kể cả khi Review đang `HIDDEN`**, xóa cùng transaction khi Review bị Hard Delete.
+  - `docs/12-Decision-Log.md` & `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`: Đồng bộ các quyết định đã xác nhận, tách biệt phần đề xuất kỹ thuật V7/API Contract đang chờ Project Owner duyệt cuối.
+- **Trạng thái**: **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER REVIEW.**

@@ -1,7 +1,7 @@
 # 13. Thiết kế chi tiết Product Review & Store Review (RV-01 – Bản hoàn thiện chờ duyệt cuối)
 
 **Ngày cập nhật:** 02/12/2026  
-**Trạng thái:** **RV-01 – DESIGN UPDATED, WAITING FOR FINAL OWNER REVIEW**  
+**Trạng thái:** **RV-01 – DESIGN UPDATED, READY FOR FINAL OWNER REVIEW**  
 **Tham chiếu:** `AGENTS.md`, `SMARTSHOP_MEDIA_REVIEW_ROADMAP.md`, `docs/02-Requirements.md`, `docs/06-Database-Design.md`, `docs/12-Decision-Log.md` (ADR-019, ADR-020, ADR-026), kết quả audit `RV-00`, `V1__init_schema.sql`, `V4__add_return_requests_table.sql`, `V6__add_media_management.sql`.
 
 > [!IMPORTANT]
@@ -41,7 +41,9 @@
    - Seller sở hữu Store được **tạo Reply**, **sửa không giới hạn số lần** (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình.
    - Seller không được thao tác Reply của Store khác.
    - Không được sửa nội dung, `rating` hoặc media của Customer thông qua chức năng Reply.
-   - Không cho phép tạo/sửa Reply khi Review đang `HIDDEN`.
+   - Quy tắc theo trạng thái Review:
+     - Review `VISIBLE`: Cho phép **Tạo**, **Sửa** và **Xóa** Reply của Store mình.
+     - Review `HIDDEN`: **Không cho phép Tạo/Sửa** Reply; **vẫn cho phép Xóa** Reply của Store mình.
    - Khi Customer Hard Delete Review, Reply tương ứng phải được xóa cùng transaction.
 4. **Moderation**:
    - Review mới mặc định có trạng thái `VISIBLE`.
@@ -184,7 +186,7 @@ CREATE TABLE review_moderation_logs (
 
 | Chức năng | Quyền hạn | Quy tắc & Audit Trail |
 |---|---|---|
-| **Seller Reply** `[ĐÃ XÁC NHẬN]` | Chỉ `SELLER` sở hữu `Store` của Review (`review.product.store.user.id == actorUserId` hoặc `storeReview.store.user.id == actorUserId`) | Tối đa 1 Reply chính thức/Review. Seller được tạo, sửa không giới hạn số lần (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình. Không được sửa nội dung, `rating` hay media của Customer. Không cho tạo/sửa Reply khi Review đang `HIDDEN`. Khi Customer Hard Delete Review, Reply bị xóa cùng transaction. |
+| **Seller Reply** `[ĐÃ XÁC NHẬN]` | Chỉ `SELLER` sở hữu `Store` của Review (`review.product.store.user.id == actorUserId` hoặc `storeReview.store.user.id == actorUserId`) | Tối đa 1 Reply chính thức/Review. Seller được tạo, sửa không giới hạn số lần (`updated_at` cập nhật mỗi lần sửa) và **xóa Reply** của Store mình. Không được sửa nội dung, `rating` hay media của Customer. Khi Review `HIDDEN`: **không cho phép tạo/sửa** Reply, **vẫn cho phép xóa** Reply của Store mình. Khi Customer Hard Delete Review, Reply bị xóa cùng transaction. |
 | **Customer Report** `[ĐỀ XUẤT KỸ THUẬT]` | `CUSTOMER` đã đăng nhập (không cho tự report Review của chính mình) | Chỉ report Review đang `VISIBLE`. Tạo row `review_reports` với `status = PENDING`. Chống report trùng bằng `uk_review_reports_unique_reporter`. |
 | **Admin Moderation** `[ĐÃ XÁC NHẬN + ĐỀ XUẤT]` | `ADMIN` | Review mặc định `VISIBLE`. Admin ẩn (`VISIBLE → HIDDEN`) hoặc khôi phục (`HIDDEN → VISIBLE`) kèm `reason`; xử lý `review_reports` (`PENDING → RESOLVED_HIDDEN` kèm ẩn Review, hoặc `PENDING → DISMISSED` giữ nguyên Review). Mọi thao tác ghi `review_moderation_logs`. |
 | **Review `HIDDEN`** `[ĐÃ XÁC NHẬN]` | `CUSTOMER` / `PUBLIC` | Customer **không được sửa** Review đang `HIDDEN` (`409 REVIEW_HIDDEN`), chỉ Admin được `UNHIDE`. Customer **vẫn được Hard Delete** Review `HIDDEN` của mình. Review `HIDDEN` không hiển thị công khai và không tính trong Statistics. |
@@ -247,7 +249,8 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
   - Tạo mới nếu chưa có Reply, hoặc cập nhật Reply hiện có (không giới hạn số lần, `updated_at` cập nhật mỗi lần sửa).
   - Errors: `401`, `403 ACCESS_DENIED` không sở hữu Store của Review, `404 REVIEW_NOT_FOUND`, `409 REVIEW_HIDDEN` (không cho tạo/sửa Reply khi Review đang `HIDDEN`).
 - **`DELETE /api/v1/seller/reviews/{reviewType}/{reviewId}/reply`** (`SELLER`, `reviewType = PRODUCT | STORE`)
-  - Xóa Reply của Store sở hữu Review. Khóa Review đích `FOR UPDATE` trước khi xóa Reply để đồng bộ với xóa đồng thời.
+  - Xóa Reply của Store sở hữu Review; **được phép thực hiện kể cả khi Review đang ở trạng thái `HIDDEN`**.
+  - Kiểm tra quyền sở hữu Store và khóa bản ghi Review đích `FOR UPDATE` trước khi xóa Reply để đồng bộ với thao tác xóa đồng thời.
   - Response: `200 OK` (`ApiResponse.ok("Seller reply deleted", null)`).
   - Errors: `401`, `403 ACCESS_DENIED` không sở hữu Store, `404 REVIEW_NOT_FOUND` (Review không tồn tại) hoặc `404 REVIEW_REPLY_NOT_FOUND` (Reply không tồn tại / đã bị xóa bởi request đồng thời).
 
@@ -298,10 +301,11 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
    - Mở lại `CREATE`/`EDIT` khi `ReturnRequest` là `REJECTED` hoặc `CANCELLED`.
 5. **Seller Reply**:
    - **Seller tạo Reply** cho Review `VISIBLE` của Store mình thành công.
-   - **Seller sửa Reply nhiều lần** (kiểm tra `updated_at` cập nhật, nội dung/`rating`/media của Customer giữ nguyên).
-   - **Seller xóa Reply của Store mình** thành công.
+   - **Seller sửa Reply nhiều lần** khi Review `VISIBLE` (kiểm tra `updated_at` cập nhật, nội dung/`rating`/media của Customer giữ nguyên).
+   - **Seller xóa Reply khi Review `VISIBLE` thành công**.
+   - **Seller xóa Reply khi Review `HIDDEN` thành công**.
+   - **Seller không thể tạo/sửa Reply khi Review `HIDDEN`** (`409 REVIEW_HIDDEN`).
    - **Seller không thể xóa Reply của Store khác** (`403 ACCESS_DENIED`).
-   - Chặn tạo/sửa Reply khi Review đang `HIDDEN` (`409 REVIEW_HIDDEN`).
 6. **Hard Delete Transaction Integrity & Moderation Logs**:
    - **Customer Hard Delete Review thì `review_replies` và `review_reports` bị xóa cùng transaction**.
    - **`review_moderation_logs` vẫn tồn tại sau Hard Delete** (kiểm tra `report_id` chuyển `NULL` nếu có report liên quan bị xóa, dữ liệu audit log còn nguyên).
@@ -330,4 +334,3 @@ Tất cả response bọc trong `ApiResponse<T>` hiện có.
 ### 9.2. Nội dung vẫn cần Project Owner duyệt trước khi sang RV-02
 1. **Phê duyệt Schema Migration `V7` dự kiến** (`reviews.edited_at`, `store_reviews`, `review_replies`, `review_reports`, `review_moderation_logs`).
 2. **Phê duyệt API Contract** tại mục 5 (đường dẫn, payload, response DTO, mã lỗi).
-3. **Xác nhận chi tiết kỹ thuật nhỏ**: Seller xóa Reply (`DELETE .../reply`) có được thực hiện ngay cả khi Review đang `HIDDEN` không (hiện đề xuất cho phép Seller xóa Reply của chính mình miễn Review còn tồn tại, còn tạo/sửa Reply thì chặn khi `HIDDEN`).
