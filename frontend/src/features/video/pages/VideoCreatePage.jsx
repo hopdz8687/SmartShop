@@ -314,7 +314,7 @@ export function VideoCreatePage() {
                 </label>
               ) : (
                 <div className="space-y-3">
-                  <div className="relative mx-auto flex aspect-[9/16] max-h-[620px] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-2xl border border-border bg-slate-950 text-white shadow-xl">
+                  <div className="relative mx-auto flex aspect-[9/16] max-h-[620px] w-full max-w-[360px] items-center justify-center overflow-hidden rounded-2xl border border-border bg-black text-white shadow-xl">
                     <video
                       ref={previewVideoRef}
                       src={previewUrl}
@@ -324,7 +324,7 @@ export function VideoCreatePage() {
                       onPlay={() => setIsPlaying(true)}
                       onPause={() => setIsPlaying(false)}
                       onClick={handleTogglePreviewPlay}
-                      className="h-full w-full cursor-pointer object-cover"
+                      className="h-full w-full cursor-pointer bg-black object-contain"
                     />
 
                     {/* Top preview controls */}

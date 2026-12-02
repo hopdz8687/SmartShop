@@ -6,7 +6,9 @@ import {
   ExternalLink,
   Heart,
   Loader2,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Pause,
   Play,
   RefreshCw,
@@ -35,11 +37,14 @@ export function VideoPlayerStage({
   isOwner = false,
   showDetailLink = true,
 }) {
+  const stageRef = useRef(null)
   const videoRef = useRef(null)
   const [userPaused, setUserPaused] = useState(false)
   const [isBuffering, setIsBuffering] = useState(false)
   const [hasError, setHasError] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isLandscape, setIsLandscape] = useState(false)
 
   const mediaUrl = video?.media?.url
 
@@ -64,6 +69,75 @@ export function VideoPlayerStage({
       el.pause()
     }
   }, [isActive, userPaused, mediaUrl, shouldLoadMedia])
+
+  useEffect(() => {
+    const unlockOrientationSafely = () => {
+      try {
+        window.screen?.orientation?.unlock?.()
+      } catch {
+        // Ignore if Orientation API unlock is unsupported
+      }
+    }
+
+    const handleFullscreenChange = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null
+      const activeHere = Boolean(stageRef.current && fsEl === stageRef.current)
+      setIsFullscreen(activeHere)
+      if (!activeHere) {
+        unlockOrientationSafely()
+      }
+    }
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
+      unlockOrientationSafely()
+    }
+  }, [])
+
+  const handleToggleFullscreen = async (e) => {
+    e.stopPropagation()
+    const stageEl = stageRef.current
+    const videoEl = videoRef.current
+    if (!stageEl) return
+
+    const currentFs = document.fullscreenElement || document.webkitFullscreenElement
+    if (currentFs === stageEl) {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen()
+        } else if (document.webkitExitFullscreen) {
+          await document.webkitExitFullscreen()
+        }
+      } catch {
+        // Ignore exit fullscreen error
+      }
+      return
+    }
+
+    try {
+      if (stageEl.requestFullscreen) {
+        await stageEl.requestFullscreen()
+      } else if (stageEl.webkitRequestFullscreen) {
+        await stageEl.webkitRequestFullscreen()
+      } else if (videoEl?.webkitEnterFullscreen) {
+        videoEl.webkitEnterFullscreen()
+        return
+      } else {
+        return
+      }
+
+      if (isLandscape && window.screen?.orientation?.lock) {
+        window.screen.orientation.lock('landscape').catch(() => {
+          // Gracefully ignore when device/browser blocks orientation lock
+        })
+      }
+    } catch {
+      // Fallback safely if fullscreen request is rejected or unsupported
+    }
+  }
 
   const handleTogglePlay = () => {
     const el = videoRef.current
@@ -92,7 +166,14 @@ export function VideoPlayerStage({
   const formattedPrice = product ? formatVideoPrice(product.minPrice) : null
 
   return (
-    <div className="relative flex aspect-[9/16] h-[calc(100dvh-9rem)] max-h-[760px] w-full max-w-[420px] select-none items-center justify-center overflow-hidden rounded-2xl border border-border/50 bg-slate-950 text-white shadow-2xl">
+    <div
+      ref={stageRef}
+      className={`relative flex select-none items-center justify-center overflow-hidden bg-black text-white ${
+        isFullscreen
+          ? 'h-screen w-screen rounded-none border-0'
+          : 'aspect-[9/16] h-[calc(100dvh-9rem)] max-h-[760px] w-full max-w-[420px] rounded-2xl border border-border/50 shadow-2xl'
+      }`}
+    >
       {/* Video element */}
       {shouldLoadMedia && mediaUrl && !hasError ? (
         <video
@@ -103,6 +184,10 @@ export function VideoPlayerStage({
           muted={isMuted}
           preload="metadata"
           onClick={handleTogglePlay}
+          onLoadedMetadata={(e) => {
+            const { videoWidth, videoHeight } = e.currentTarget
+            setIsLandscape(Boolean(videoWidth && videoHeight && videoWidth > videoHeight))
+          }}
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onWaiting={() => setIsBuffering(true)}
@@ -112,7 +197,7 @@ export function VideoPlayerStage({
             setIsBuffering(false)
             setHasError(true)
           }}
-          className="h-full w-full cursor-pointer object-cover"
+          className="h-full w-full cursor-pointer bg-black object-contain"
         />
       ) : (
         <div
@@ -161,7 +246,20 @@ export function VideoPlayerStage({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2">
-          {showDetailLink && (
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            aria-label={isFullscreen ? 'Thoát toàn màn hình' : 'Xem toàn màn hình'}
+            className="flex size-11 cursor-pointer items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="size-4" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="size-4" aria-hidden="true" />
+            )}
+          </button>
+
+          {showDetailLink && !isFullscreen && (
             <Link
               to={`/videos/${video.id}`}
               onClick={(e) => e.stopPropagation()}

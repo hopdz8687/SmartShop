@@ -342,6 +342,8 @@ Do not issue one extra query per feed item.
 - Respect browser autoplay policy; start muted if autoplay is used.
 - Provide manual play/pause and mute controls.
 - Use `IntersectionObserver` if compatible with the existing React structure; no new player dependency is expected for MVP.
+- Keep the Feed player frame at a consistent `9:16` portrait aspect ratio (`aspect-ratio: 9 / 16`), while rendering the `<video>` element with `object-fit: contain` on a black background so portrait (`9:16`), square (`1:1`), and landscape (`16:9`) videos display in full without cropping or stretching.
+- Provide a Fullscreen toggle using the browser Fullscreen API (with Safari `webkitEnterFullscreen` fallback). For landscape videos (`videoWidth > videoHeight`), attempt `screen.orientation.lock('landscape')` on a best-effort basis and unlock on exit; never fail playback or fullscreen exit if the Orientation API is unsupported or denied.
 
 ## 10. Frontend UX design
 

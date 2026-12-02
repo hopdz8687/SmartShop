@@ -1968,3 +1968,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử E2E trên trình duyệt sống với dữ liệu video thực tế trong phiên này.
 - **Trạng thái tiếp theo**: **VD-04B hoàn thành – chờ duyệt trước khi chuyển sang VD-05** (chưa commit/push).
+
+### VD-04C – Video Display & Fullscreen Experience (Frontend) (03/12/2026)
+
+- **Phạm vi**: Chuẩn hóa hiển thị tỷ lệ gốc của video và bổ sung chế độ toàn màn hình (`frontend/` + cập nhật `docs/15-Video-Shopping-Technical-Design.md`); không thay đổi Backend, Database hoặc Media API.
+- **Thay đổi chính**:
+  - `frontend/src/features/video/components/VideoPlayerStage.jsx`: giữ khung Feed `aspect-[9/16]` trên nền đen `bg-black`, chuyển `<video>` sang `object-contain` để hiển thị đầy đủ video dọc (`9:16`), vuông (`1:1`) và ngang (`16:9`) không bị crop/stretch; bổ sung nút Toàn màn hình (`Fullscreen API` + fallback `webkitEnterFullscreen`), tự động nhận diện video ngang (`videoWidth > videoHeight`) để yêu cầu `screen.orientation.lock('landscape')` best-effort và `unlock()` an toàn khi thoát (nút thoát, `Escape`, nút Back hoặc unmount).
+  - `frontend/src/features/video/pages/VideoCreatePage.jsx`: chuyển preview `<video>` sang `object-contain` trên nền đen `bg-black`.
+  - `docs/15-Video-Shopping-Technical-Design.md`: ghi nhận quy tắc hiển thị `9:16` frame + `object-fit: contain` + Fullscreen Experience ở mục 9.3.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file Video Shopping** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên thiết bị/trình duyệt thật trong phiên này (đã chuẩn bị checklist kiểm thử thủ công cho người dùng).
+- **Trạng thái tiếp theo**: **VD-04C hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
