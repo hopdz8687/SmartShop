@@ -1739,3 +1739,23 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=OrderReviewEligibilityControllerIntegrationTest,AdminReviewModerationControllerIntegrationTest,CustomerReviewControllerIntegrationTest,PublicReviewControllerIntegrationTest,SellerReviewReplyControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,OrderHistoryIntegrationTest,ReturnIntegrationTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 70, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; `OrderReviewEligibilityControllerIntegrationTest` 3/3 và toàn bộ Review/Order/Return/Security tests pass 100%).
 - **Phần chưa triển khai**: Frontend (`RV-05`–`RV-07`); chưa đồng bộ mã lỗi `REVIEW_REPORT_ALREADY_EXISTS` ↔ `REPORT_ALREADY_EXISTS` trong `docs/13-Review-Design.md` mục 5.4; chưa kiểm thử E2E với Cloudflare R2 thật.
 - **Trạng thái tiếp theo**: Chờ review **RV-04E** (chưa commit/push).
+
+### RV-05A – Frontend Design System Foundation & Public Review Experience (02/12/2026)
+
+- **Mục tiêu**: Chuẩn hóa Design System (`design-system/smartshop/MASTER.md` + semantic CSS tokens trong `frontend/src/index.css`) theo hướng dẫn UI/UX Pro Max và triển khai trải nghiệm Public Product/Store Review trên `ProductDetailPage` và `StoreDetailPage`.
+- **File tạo mới**:
+  - `design-system/smartshop/MASTER.md`: Tài liệu Design System kế thừa bảng màu Blue/Slate & Geist Variable Font hiện có, bổ sung semantic tokens (`--success`, `--warning`, `--info`, `--star-filled`, `--star-empty`), typography, spacing/radius, breakpoints, touch target `44×44px`, accessibility và motion guidelines.
+  - `frontend/src/components/ui/badge.jsx`: Component `Badge` tái sử dụng theo chuẩn shadcn/ui + CVA.
+  - `frontend/src/features/review/api/publicReviewApi.js`: Client gọi 4 endpoint Public Review (`/products/{id}/reviews`, `/products/{id}/reviews/summary`, `/stores/{id}/reviews`, `/stores/{id}/reviews/summary`).
+  - `frontend/src/features/review/hooks/usePublicReviews.js`: TanStack Query hooks (`usePublicReviewSummary`, `usePublicReviewList` với `keepPreviousData` khi chuyển trang/bộ lọc).
+  - `frontend/src/features/review/utils/reviewFormatters.js`: Formatter ngày tháng, initials avatar, average rating và danh sách `REVIEW_MEDIA_FILTERS`.
+  - `frontend/src/features/review/components/`: `StarRating.jsx`, `ReviewSummary.jsx`, `ReviewFilterBar.jsx`, `ReviewMediaGallery.jsx` (kèm Lightbox ảnh/video hỗ trợ bàn phím ESC/Left/Right), `SellerReplyCard.jsx`, `ReviewCard.jsx` (expand/collapse bình luận dài), `ReviewPagination.jsx`, `ReviewSection.jsx` (đầy đủ Skeleton, Empty, Filtered Empty, Error + Retry).
+- **File chỉnh sửa**:
+  - `frontend/src/index.css`: Bổ sung CSS variables semantic (`--success`, `--warning`, `--info`, `--star-filled`, `--star-empty`) vào `:root` và `@theme inline`.
+  - `frontend/src/features/catalog/pages/ProductDetailPage.jsx`: Tích hợp `<ReviewSection targetType="PRODUCT" targetId={product.id} />`.
+  - `frontend/src/features/store/pages/StoreDetailPage.jsx`: Tích hợp `<ReviewSection targetType="STORE" targetId={store.id} />`.
+- **Lệnh & kết quả kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 3 warnings sẵn có ở các file cũ (`button.jsx`, `StoreStatusBadge.jsx`, `SellerProductFormPage.jsx`), 0 warnings trong các file RV-05A.
+  - `npm.cmd --prefix frontend run build` (`vite build`): **Thành công** (`dist/assets/index-*.js`, `built in 3.17s`), 0 errors.
+- **Phần chưa triển khai**: Form Customer tạo/sửa/xóa Review & Report, Seller Reply Management, Admin Moderation UI (`RV-05B`–`RV-07`); chưa kiểm thử trực tiếp trên trình duyệt sống trong phiên này (chỉ kiểm tra tĩnh qua `oxlint` và `vite build`).
+- **Trạng thái tiếp theo**: Chờ review **RV-05A** (chưa commit/push).

@@ -29,6 +29,7 @@ import {
   StoreStatusBadge,
   formatDateTime,
 } from '@/features/store/components/StoreStatusBadge'
+import { ReviewSection } from '@/features/review/components/ReviewSection'
 import { useAuth } from '@/hooks/useAuth'
 
 export function StoreDetailPage() {
@@ -200,6 +201,12 @@ export function StoreDetailPage() {
                 </div>
               </CardContent>
             </Card>
+
+            <ReviewSection
+              targetType="STORE"
+              targetId={store.id}
+              title="Đánh giá cửa hàng"
+            />
           </motion.div>
         ) : null}
       </div>

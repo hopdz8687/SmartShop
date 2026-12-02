@@ -27,6 +27,7 @@ import { catalogApi } from '@/features/catalog/api/catalogApi'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { getProductGalleryImages } from '@/features/catalog/utils/productMedia'
 import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
+import { ReviewSection } from '@/features/review/components/ReviewSection'
 import { useAuth } from '@/hooks/useAuth'
 
 const CHECKOUT_SELECTION_KEY = 'smartshop_checkout_cart_item_ids'
@@ -476,6 +477,12 @@ export function ProductDetailPage() {
                 </CardContent>
               </Card>
             </div>
+
+            <ReviewSection
+              targetType="PRODUCT"
+              targetId={product.id}
+              title="Đánh giá sản phẩm"
+            />
           </motion.div>
         ) : null}
       </div>
