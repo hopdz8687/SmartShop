@@ -96,6 +96,51 @@ public class ReviewReplyService {
     }
 
     @Transactional
+    public ReviewReplyResponse upsertReply(
+        Long sellerUserId,
+        ReviewType reviewType,
+        Long reviewId,
+        ReviewReplyRequest request
+    ) {
+        ReviewTarget target = lockAndAuthorizeReview(sellerUserId, reviewType, reviewId);
+        String replyText = validateAndTrimReplyText(request);
+
+        if (target.status() == ReviewStatus.HIDDEN) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_HIDDEN",
+                "Cannot reply to or edit reply for a hidden review"
+            );
+        }
+
+        ReviewReply existing = reviewReplyRepository
+            .lockByReviewTypeAndReviewIdForUpdate(reviewType.name(), reviewId)
+            .orElse(null);
+        if (existing != null) {
+            existing.setReplyText(replyText);
+            return reviewMapper.toReplyResponse(reviewReplyRepository.saveAndFlush(existing));
+        }
+
+        User sellerUser = userRepository.getReferenceById(sellerUserId);
+        try {
+            ReviewReply saved = reviewReplyRepository.saveAndFlush(ReviewReply.builder()
+                .reviewType(reviewType)
+                .reviewId(reviewId)
+                .store(target.store())
+                .sellerUser(sellerUser)
+                .replyText(replyText)
+                .build());
+            return reviewMapper.toReplyResponse(saved);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_REPLY_ALREADY_EXISTS",
+                "A seller reply already exists for this review"
+            );
+        }
+    }
+
+    @Transactional
     public ReviewReplyResponse updateReply(
         Long sellerUserId,
         ReviewType reviewType,
