@@ -1657,3 +1657,26 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=PublicReviewControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 50, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; toàn bộ Review tests và `PublicReviewControllerIntegrationTest` pass 100%).
 - **Phần chưa triển khai**: Customer Review Controller, Seller Reply Controller, Customer Report Controller, Admin Moderation Controller và Frontend (`RV-05`–`RV-07`); chưa kiểm thử E2E với Cloudflare R2 thật.
 - **Trạng thái tiếp theo**: Chờ review **RV-04A** (chưa commit/push).
+
+### RV-04B – Customer Review Controller (02/12/2026)
+
+- **Mục tiêu**: Triển khai REST Controller cho Customer Product/Store Review CRUD và Customer Report, tái sử dụng `ProductReviewService`, `StoreReviewService` và `ReviewReportService`.
+- **API đã triển khai**:
+  - `POST /api/v1/reviews/products` (`CUSTOMER`, `201 Created`) → `ApiResponse<ProductReviewResponse>`
+  - `PUT /api/v1/reviews/products/{reviewId}` (`CUSTOMER`, `200 OK`) → `ApiResponse<ProductReviewResponse>` (dùng `ReviewUpdateRequest` chỉ gồm `rating`, `comment`, `mediaIds`)
+  - `DELETE /api/v1/reviews/products/{reviewId}` (`CUSTOMER`, `200 OK`) → `ApiResponse.ok("Product review deleted", null)`
+  - `POST /api/v1/reviews/stores` (`CUSTOMER`, `201 Created`) → `ApiResponse<StoreReviewResponse>`
+  - `PUT /api/v1/reviews/stores/{reviewId}` (`CUSTOMER`, `200 OK`) → `ApiResponse<StoreReviewResponse>` (dùng `ReviewUpdateRequest`)
+  - `DELETE /api/v1/reviews/stores/{reviewId}` (`CUSTOMER`, `200 OK`) → `ApiResponse.ok("Store review deleted", null)`
+  - `POST /api/v1/reviews/{reviewType}/{reviewId}/reports` (`CUSTOMER`, `201 Created`) → `ApiResponse<ReviewReportResponse>`
+- **File tạo mới**:
+  - `backend/src/main/java/com/smartshop/modules/review/controller/CustomerReviewController.java`: Gắn `@PreAuthorize("hasRole('CUSTOMER')")`, lấy `userId` từ `@AuthenticationPrincipal CustomUserDetails`.
+  - `backend/src/main/java/com/smartshop/modules/review/dto/ReviewUpdateRequest.java`: DTO cho `PUT` cập nhật Product/Store Review không bắt buộc `orderItemId`/`sellerOrderId`.
+  - `backend/src/test/java/com/smartshop/modules/review/CustomerReviewControllerIntegrationTest.java`: 4 MockMvc integration tests (Spring Security filter chain đầy đủ trên `smartshop_test`) bao phủ Guest `401`, Seller/Admin `403`, principal `userId`, Product/Store Review CRUD, `ReturnRequest` lock, `HIDDEN` edit/delete, self-report `403`, report `HIDDEN` `404`, duplicate report `409` (kể cả sau `DISMISSED`), Hard Delete xóa Reply/Reports + giữ Moderation Log + `MediaDeleteOutbox` và rollback.
+- **File chỉnh sửa**:
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`: Bổ sung `.requestMatchers("/api/v1/reviews", "/api/v1/reviews/**").hasRole("CUSTOMER")`.
+  - `backend/src/main/java/com/smartshop/modules/review/service/ReviewReportService.java`: Bổ sung kiểm tra `status == ReviewStatus.VISIBLE` (`404 REVIEW_NOT_FOUND` nếu không `VISIBLE`) và chặn tự report Review của chính mình (`403 ACCESS_DENIED`); giữ nguyên mã lỗi `REVIEW_REPORT_ALREADY_EXISTS` chờ Project Owner quyết định đồng bộ với `REPORT_ALREADY_EXISTS` trong `docs/13-Review-Design.md` mục 5.4.
+- **Lệnh & kết quả kiểm thử**:
+  - `backend\mvnw.cmd -f backend\pom.xml test "-Dtest=CustomerReviewControllerIntegrationTest,PublicReviewControllerIntegrationTest,PublicReviewQueryServiceIntegrationTest,ReviewReportServiceIntegrationTest,ReviewModerationServiceIntegrationTest,ReviewReplyServiceIntegrationTest,StoreReviewServiceIntegrationTest,ProductReviewServiceIntegrationTest,ReviewPersistenceAndMediaIntegrationTest,ReviewDtoAndMapperTest,AuthControllerIntegrationTest,UserRoleIntegrationTest,JwtServiceTest,BackendApplicationTests"` (trên `smartshop_test`, mock `StorageProvider`): **BUILD SUCCESS** — **Tests run: 54, Failures: 0, Errors: 0, Skipped: 1** (1 test skipped sẵn có trong `UserRoleIntegrationTest`; toàn bộ `CustomerReviewControllerIntegrationTest` 4/4 và các Review tests pass 100%).
+- **Phần chưa triển khai**: Seller Reply Controller, Admin Moderation Controller, Order Review Eligibility API (`GET /api/v1/orders/{orderId}/review-status`) và Frontend (`RV-05`–`RV-07`); chưa đồng bộ mã lỗi `REVIEW_REPORT_ALREADY_EXISTS` ↔ `REPORT_ALREADY_EXISTS`; chưa kiểm thử E2E với Cloudflare R2 thật.
+- **Trạng thái tiếp theo**: Chờ review **RV-04B** (chưa commit/push).

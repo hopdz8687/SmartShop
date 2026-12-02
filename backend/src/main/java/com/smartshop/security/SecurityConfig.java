@@ -80,6 +80,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/payments/vnpay/create", "/api/v1/payments/vnpay/retry").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/return-verify").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/addresses", "/api/v1/addresses/**").hasRole("CUSTOMER")
+                .requestMatchers("/api/v1/reviews", "/api/v1/reviews/**").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/conversations").hasRole("CUSTOMER")
                 .requestMatchers("/api/v1/conversations", "/api/v1/conversations/**").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers("/api/v1/ai/**").hasRole("CUSTOMER")

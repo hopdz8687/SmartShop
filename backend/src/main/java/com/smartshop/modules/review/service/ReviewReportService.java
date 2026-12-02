@@ -7,6 +7,7 @@ import com.smartshop.modules.review.dto.ReviewReportResponse;
 import com.smartshop.modules.review.entity.ProductReview;
 import com.smartshop.modules.review.entity.ReviewReport;
 import com.smartshop.modules.review.entity.ReviewReportStatus;
+import com.smartshop.modules.review.entity.ReviewStatus;
 import com.smartshop.modules.review.entity.ReviewType;
 import com.smartshop.modules.review.entity.StoreReview;
 import com.smartshop.modules.review.mapper.ReviewMapper;
@@ -83,7 +84,7 @@ public class ReviewReportService {
             ));
 
         // Lock target review FOR UPDATE to serialize with Hard Delete on the parent review.
-        lockReviewTarget(reviewType, reviewId);
+        lockReviewTarget(reviewType, reviewId, customerUserId);
 
         if (reviewReportRepository.existsByReviewTypeAndReviewIdAndReporterUserId(
             reviewType,
@@ -121,20 +122,30 @@ public class ReviewReportService {
         return reviewMapper.toReportResponse(saved);
     }
 
-    private void lockReviewTarget(ReviewType reviewType, Long reviewId) {
+    private void lockReviewTarget(ReviewType reviewType, Long reviewId, Long customerUserId) {
+        ReviewStatus status;
+        Long authorUserId;
         if (reviewType == ReviewType.PRODUCT) {
             ProductReview review = productReviewRepository.lockByIdForUpdate(reviewId)
                 .orElseThrow(() -> new ResourceNotFoundException("REVIEW_NOT_FOUND", "Product review not found: " + reviewId));
-            if (review.getId() == null) {
-                throw new ResourceNotFoundException("REVIEW_NOT_FOUND", "Product review not found: " + reviewId);
-            }
-            return;
+            status = review.getStatus();
+            authorUserId = review.getUser().getId();
+        } else {
+            StoreReview review = storeReviewRepository.lockByIdForUpdate(reviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("REVIEW_NOT_FOUND", "Store review not found: " + reviewId));
+            status = review.getStatus();
+            authorUserId = review.getUser().getId();
         }
 
-        StoreReview review = storeReviewRepository.lockByIdForUpdate(reviewId)
-            .orElseThrow(() -> new ResourceNotFoundException("REVIEW_NOT_FOUND", "Store review not found: " + reviewId));
-        if (review.getId() == null) {
-            throw new ResourceNotFoundException("REVIEW_NOT_FOUND", "Store review not found: " + reviewId);
+        if (status != ReviewStatus.VISIBLE) {
+            throw new ResourceNotFoundException("REVIEW_NOT_FOUND", "Review not found: " + reviewId);
+        }
+        if (authorUserId.equals(customerUserId)) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "You cannot report your own review"
+            );
         }
     }
 
