@@ -2259,7 +2259,7 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Lưu ý: `StorageProvider` được mock trong integration test (chưa test trực tiếp R2 bucket thật). Chưa triển khai Frontend MSG-03C.
 
 ### MSG-03C – Frontend: Chat Media (Image / Video) (04/12/2026)
-- **Trạng thái**: Hoàn thành – chờ nghiệm thu (chưa commit/push).
+- **Trạng thái**: Đã commit/push với SHA `6a7398f2870fe29e67b65bfcf866249bc35f3202` — đang chờ nghiệm thu (Review Fix chưa commit/push; chưa chạy browser E2E).
 - **Thay đổi Frontend**:
   - [mediaValidation.js](file:///c:/Projects/SmartShop/frontend/src/features/media/utils/mediaValidation.js): bổ sung `CHAT_MEDIA` vào `MEDIA_PURPOSES` và `VIDEO_SUPPORTED_PURPOSES` (ảnh JPG/PNG/WebP tối đa 5 MB, video MP4/WebM tối đa 50 MB).
   - [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js) & [chatSchema.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/schemas/chatSchema.js): mở rộng `sendMessage` và `sendMessageSchema` hỗ trợ text-only (`{ content }`), media-only (`{ mediaIds }`) và text + media (`{ content, mediaIds }`).
@@ -2271,3 +2271,7 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.94s).
   - Node check `mediaValidation.js` cho `CHAT_MEDIA`: `CHAT_MEDIA_VALIDATION_PASSED`.
   - Chưa chạy kiểm thử trình duyệt trực tiếp (live browser E2E trên Desktop/Mobile với Backend và R2).
+- **Cập nhật Review Fix trước nghiệm thu (04/12/2026)**:
+  - [useMediaUpload.js](file:///c:/Projects/SmartShop/frontend/src/features/media/hooks/useMediaUpload.js): tính tất cả các tệp trong danh sách (`success`, `uploading`, `error`) vào giới hạn `maxFiles` (`occupiedCount = itemsRef.current.length`) thay vì chỉ tính `success`/`uploading`, chỉ giải phóng slot khi người dùng xóa tệp (`removeItem`).
+  - [chatMediaSelection.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/utils/chatMediaSelection.js) & [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx): tính mọi video đang có trong preview (`success`, `uploading`, `error`) vào giới hạn tối đa `1` video và `5` file tổng, ngăn không cho thêm video thứ 2 hoặc file thứ 6 khi có file `error` chờ retry; nút đính kèm khóa khi `occupiedSlotCount >= 5`.
+  - Kiểm tra lại `oxlint` (0 errors, 4 warnings có sẵn ở file khác) và `vite build` (PASS, built in 2.02s). Chưa chạy kiểm thử trình duyệt E2E trực tiếp.

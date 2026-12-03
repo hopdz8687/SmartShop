@@ -129,10 +129,8 @@ export function useMediaUpload({
 
       setValidationError(null)
       const effectiveMaxFiles = Math.max(1, Number(maxFiles) || 1)
-      const activeCount = itemsRef.current.filter(
-        (entry) => entry.status === 'success' || entry.status === 'uploading',
-      ).length
-      const remainingSlots = Math.max(0, effectiveMaxFiles - activeCount)
+      const occupiedCount = itemsRef.current.length
+      const remainingSlots = Math.max(0, effectiveMaxFiles - occupiedCount)
 
       if (remainingSlots <= 0) {
         const limitErr = {

@@ -23,12 +23,13 @@ import {
   useSendMessageMutation,
 } from '@/features/chat/hooks/useChat'
 import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
+import {
+  CHAT_MEDIA_MAX_FILES,
+  filterChatMediaSelection,
+} from '@/features/chat/utils/chatMediaSelection'
 import { sendMessageSchema } from '@/features/chat/schemas/chatSchema'
 import { useMediaUpload } from '@/features/media/hooks/useMediaUpload'
-import {
-  getDefaultAcceptForPurpose,
-  validateMediaFile,
-} from '@/features/media/utils/mediaValidation'
+import { getDefaultAcceptForPurpose } from '@/features/media/utils/mediaValidation'
 
 function formatMessageTime(value) {
   if (!value) return ''
@@ -193,30 +194,13 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     setLocalMediaError(null)
     mediaUpload.clearValidationError()
 
-    const activeVideoCount = mediaUpload.items.filter(
-      (entry) =>
-        (entry.status === 'success' || entry.status === 'uploading') &&
-        entry.mediaType === 'VIDEO',
-    ).length
+    const { filesToQueue, errorMessage } = filterChatMediaSelection(
+      selectedFiles,
+      mediaUpload.items,
+    )
 
-    let remainingVideoSlots = Math.max(0, 1 - activeVideoCount)
-    const filesToQueue = []
-    let skippedExtraVideo = false
-
-    for (const file of selectedFiles) {
-      const check = validateMediaFile(file, 'CHAT_MEDIA')
-      if (check.valid && check.mediaType === 'VIDEO') {
-        if (remainingVideoSlots <= 0) {
-          skippedExtraVideo = true
-          continue
-        }
-        remainingVideoSlots -= 1
-      }
-      filesToQueue.push(file)
-    }
-
-    if (skippedExtraVideo) {
-      setLocalMediaError('Mỗi tin nhắn chỉ được đính kèm tối đa 1 video.')
+    if (errorMessage) {
+      setLocalMediaError(errorMessage)
     }
 
     if (filesToQueue.length > 0) {
@@ -226,9 +210,7 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
 
   const hasFailedMedia = mediaUpload.items.some((entry) => entry.status === 'error')
   const readyMediaIds = mediaUpload.uploadedMedia.map((item) => item.mediaId)
-  const activeUploadCount = mediaUpload.items.filter(
-    (entry) => entry.status === 'success' || entry.status === 'uploading',
-  ).length
+  const occupiedSlotCount = mediaUpload.items.length
 
   const handleSend = () => {
     if (!conversationId || sendMutation.isPending) return
@@ -593,7 +575,7 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                 type="button"
                 variant="outline"
                 size="icon"
-                disabled={sendMutation.isPending || activeUploadCount >= 5}
+                disabled={sendMutation.isPending || occupiedSlotCount >= CHAT_MEDIA_MAX_FILES}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Đính kèm ảnh hoặc video"
                 title="Đính kèm ảnh (tối đa 5) hoặc video (tối đa 1)"
