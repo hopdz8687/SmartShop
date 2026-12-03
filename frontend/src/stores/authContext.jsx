@@ -63,6 +63,14 @@ export function AuthProvider({ children }) {
     }
   }, [clearSession])
 
+  const updateCurrentUser = useCallback(
+    (nextUser) => {
+      if (!token || !nextUser) return
+      queryClient.setQueryData([...AUTH_ME_QUERY_KEY, token], nextUser)
+    },
+    [queryClient, token],
+  )
+
   const value = {
     user: meQuery.data ?? null,
     token,
@@ -72,6 +80,7 @@ export function AuthProvider({ children }) {
     setSession,
     logout,
     refetchUser: meQuery.refetch,
+    updateCurrentUser,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -2024,3 +2024,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử thực tế**:
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=UserProfileIntegrationTest,MediaLinkServiceIntegrationTest" test` (với MariaDB thực tế): **13/13 passed** (`UserProfileIntegrationTest`: 2, `MediaLinkServiceIntegrationTest`: 11; `0 failures`, `0 errors`, `0 skipped`), **BUILD SUCCESS** (24.893 s).
 - **Trạng thái tiếp theo**: **AC-01A Slice 1 hoàn thành – chờ duyệt để chuyển sang Slice 2 (Frontend Profile & Crop 1:1 UI)** (chưa commit/push).
+
+### AC-01A (Slice 2) – Frontend Profile & Avatar Management (03/12/2026)
+
+- **Phạm vi**: Frontend (`frontend/`) triển khai giao diện quản lý hồ sơ cá nhân, crop ảnh đại diện 1:1 và đồng bộ avatar toàn hệ thống; không thay đổi Backend hoặc Database.
+- **API & Auth State Sync**:
+  - `frontend/src/features/auth/api/authApi.js`: thêm `updateProfile` (`PUT /api/v1/users/me`) và `updateAvatar` (`PUT /api/v1/users/me/avatar`).
+  - `frontend/src/features/auth/schemas/authSchemas.js`: thêm `profileUpdateSchema` (`fullName` ≤ 150, `phone` ≤ 20).
+  - `frontend/src/stores/authContext.jsx`: thêm `updateCurrentUser` cập nhật trực tiếp React Query cache `['auth', 'me', token]`.
+- **Components & UI**:
+  - `frontend/src/features/auth/components/AvatarCropDialog.jsx`: modal crop tỷ lệ 1:1 dùng HTML5 Canvas & Pointer Events (không thêm dependency), hỗ trợ kéo di chuyển, phóng to/thu nhỏ (`1x–3x`), live preview 1:1 khớp pixel với ảnh xuất (`512×512` WebP hoặc JPEG fallback), upload `USER_AVATAR` với progress thực tế rồi gọi `PUT /api/v1/users/me/avatar`.
+  - `frontend/src/features/auth/pages/AccountPage.jsx`: bố cục sidebar trái (`Hồ sơ cá nhân` + mục `Đổi mật khẩu` chờ AC-01B) / tab gọn trên mobile, chỉnh sửa `fullName` & `phone`, `email` read-only, chọn & crop avatar.
+  - `AppShell.jsx` & `MobileNavDrawer.jsx`: hiển thị `user.avatarUrl` đồng bộ ngay khi cập nhật, đồng thời invalidate cache `videos` và `reviews`.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file AC-01A** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt trong phiên này.
+- **Trạng thái tiếp theo**: **AC-01A hoàn thành – chờ nghiệm thu trước khi chuyển sang AC-01B (Đổi mật khẩu)** (chưa commit/push).

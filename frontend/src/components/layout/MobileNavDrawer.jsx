@@ -62,9 +62,17 @@ export function MobileNavDrawer({
             {/* Drawer Header */}
             <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
               <div className="flex items-center gap-2.5">
-                <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-                  <ShoppingBag className="size-4" aria-hidden="true" />
-                </span>
+                {isAuthenticated && user?.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.fullName || 'Ảnh đại diện'}
+                    className="size-9 shrink-0 rounded-full border border-border object-cover"
+                  />
+                ) : (
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+                    <ShoppingBag className="size-4" aria-hidden="true" />
+                  </span>
+                )}
                 <div className="min-w-0">
                   <p className="text-base font-bold tracking-tight text-foreground">
                     SmartShop

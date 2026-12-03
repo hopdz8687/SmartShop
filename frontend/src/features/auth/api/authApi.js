@@ -20,4 +20,14 @@ export const authApi = {
     const { data } = await apiClient.get('/users/me')
     return data
   },
+
+  async updateProfile(payload) {
+    const { data } = await apiClient.put('/users/me', payload)
+    return data
+  },
+
+  async updateAvatar(mediaId) {
+    const { data } = await apiClient.put('/users/me/avatar', { mediaId })
+    return data
+  },
 }

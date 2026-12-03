@@ -38,3 +38,17 @@ export const registerSchema = z
     message: 'Mật khẩu xác nhận không khớp',
     path: ['confirmPassword'],
   })
+
+export const profileUpdateSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(1, 'Vui lòng nhập họ và tên')
+    .max(150, 'Họ và tên không vượt quá 150 ký tự'),
+  phone: z
+    .string()
+    .trim()
+    .max(20, 'Số điện thoại không vượt quá 20 ký tự')
+    .optional()
+    .or(z.literal('')),
+})

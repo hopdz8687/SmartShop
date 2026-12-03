@@ -261,7 +261,15 @@ export function AppShell({ children }) {
                     }`
                   }
                 >
-                  <UserIcon className="size-4" aria-hidden="true" />
+                  {user?.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.fullName || 'Tài khoản'}
+                      className="size-5 rounded-full object-cover"
+                    />
+                  ) : (
+                    <UserIcon className="size-4" aria-hidden="true" />
+                  )}
                   <span className="hidden xl:inline">Tài khoản</span>
                 </NavLink>
 
