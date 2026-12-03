@@ -1,285 +1,403 @@
-# MSG-01: Audit hệ thống Tin nhắn SmartShop & Thiết kế nâng cấp
+# MSG-01 & MSG-02: Audit hệ thống Tin nhắn SmartShop & Thiết kế nâng cấp
 
-> **Trạng thái tài liệu:** Draft / Proposal — Chỉ phục vụ Audit và Thiết kế.  
-> **Lưu ý tuân thủ:** Tài liệu này chưa sửa source code, chưa tạo Flyway migration và chưa thay đổi Database/API. Các quyết định chưa được phê duyệt được liệt kê tại **Mục 13 (Open Questions / Decisions Required)**.
+> **Trạng thái tài liệu:**
+> - **MSG-01 (Sửa đồng bộ Avatar):** **Completed / Accepted** (đã triển khai & kiểm thử, không thay đổi Database).
+> - **MSG-02 (Hội thoại dựa trên Participant Identity & Chat tự do):** **Approved Business Rules / Technical Design In Progress** (chỉ mới lập thiết kế kỹ thuật, chưa triển khai code/migration).
+> - **MSG-03, MSG-04, MSG-05:** **Proposal / Future Scope** (chưa triển khai, còn các câu hỏi chờ phê duyệt tại Mục 13).
+>
+> **Lưu ý tuân thủ:** Tài liệu này tuân thủ `AGENTS.md`, SQL DDL v2.1 đã duyệt và các tài liệu nghiệp vụ hiện hành. Trong phạm vi task hoàn thiện thiết kế MSG-02, **không có thay đổi source code, Flyway migration hay Database nào được thực hiện**.
 
 ---
 
 ## 1. Executive Summary
 
-Hệ thống Tin nhắn hiện tại của SmartShop được xây dựng theo mô hình MVP **Customer ↔ Store** (1-1 cố định), sử dụng **REST polling** (`8s` cho danh sách hội thoại, `4s` cho luồng tin nhắn), chỉ hỗ trợ tin nhắn văn bản (`TEXT`) và chưa có cơ chế xóa/thu hồi, media (ảnh/video), trạng thái đã đọc hoặc chat tự do giữa các vai trò.
+Hệ thống Tin nhắn MVP ban đầu của SmartShop được xây dựng theo mô hình **Customer ↔ Store** (1-1 cố định), sử dụng **REST polling** (`8s` cho danh sách hội thoại, `4s` cho luồng tin nhắn) và chỉ hỗ trợ tin nhắn văn bản (`TEXT`).
 
-Kết quả audit chỉ ra:
-1. **Nguyên nhân gốc rễ lỗi đồng bộ avatar:** `ConversationResponse` chỉ trả về `storeLogoUrl` mà thiếu hoàn toàn `customerAvatarUrl`; `MessageResponse` thiếu `senderAvatarUrl`; phía Frontend chỉ render ảnh cho phía `Store` (`isCustomerSide && conv.storeLogoUrl`) và luôn hiển thị chữ cái viết tắt hoặc icon `<User />` cho phía còn lại.
-2. **Ràng buộc mô hình cũ:** Bảng `conversations` khóa cứng `customer_id -> users(id)` và `store_id -> stores(id)` với `UNIQUE (customer_id, store_id)`, đồng thời `SecurityConfig` giới hạn `POST /api/v1/conversations` cho `CUSTOMER` và `/api/v1/conversations/**` cho `CUSTOMER`/`SELLER`.
-3. **Khả năng tái sử dụng hạ tầng:** Hạ tầng Media/Cloudflare R2 (`media_files`, `media_links`, `media_delete_outbox`, `MediaValidationService`, `MediaLinkService`) đã dùng `VARCHAR(40)` cho `purpose` và `entity_type`, hỗ trợ sẵn ảnh (JPG/PNG/WebP ≤ 5 MB) và video (MP4/WebM ≤ 50 MB), rất thuận lợi để mở rộng cho tin nhắn mà không cần thay đổi cấu trúc bảng Media.
-
-Tài liệu này đề xuất lộ trình nâng cấp gồm 5 giai đoạn (**MSG-01 → MSG-05**) chuyển sang mô hình **Identity-aware Conversation (Participant Model)**, hỗ trợ đầy đủ **User Identity** và **Store Identity**, giữ tương thích ngược với dữ liệu hội thoại hiện có.
+- **Đã hoàn thành ở MSG-01:** Xử lý triệt để lỗi không đồng bộ avatar/logo bằng cách bổ sung `customerAvatarUrl` vào `ConversationResponse`, `senderAvatarUrl` vào `MessageResponse`, cập nhật hiển thị live + fallback ở `ConversationList.jsx` và `ChatThread.jsx`, và invalidate cache `['chat', 'conversations']` / `['chat', 'messages']` khi đổi avatar/logo.
+- **Mục tiêu MSG-02 (đang thiết kế):** Chuyển đổi từ mô hình khóa cứng `Customer ↔ Store` sang mô hình **Participant Identity** (`USER` và `STORE`), cho phép nhắn tin tự do `USER ↔ USER`, `USER ↔ STORE`, `STORE ↔ STORE`, mở quyền cho `ADMIN` (`USER` identity), cho phép `SELLER` chọn danh tính Cá nhân hoặc Cửa hàng độc lập mà vẫn giữ tương thích ngược hoàn toàn với dữ liệu lịch sử.
 
 ---
 
 ## 2. Current Architecture & Audit Findings
 
+> **Phân biệt hiện trạng:** Các mô tả dưới đây phản ánh trạng thái mã nguồn thực tế sau khi hoàn thành **MSG-01** (trước khi triển khai MSG-02).
+
 ### 2.1. Backend & Database
 
-| Thành phần | Vị trí mã nguồn | Hiện trạng & Giới hạn |
+| Thành phần | Vị trí mã nguồn | Hiện trạng (sau MSG-01) & Giới hạn đối với MSG-02 |
 |---|---|---|
-| Bảng `conversations` | `backend/src/main/resources/db/migration/V1__init_schema.sql#L328-L339` | Chỉ có `customer_id` (`FK -> users.id`) và `store_id` (`FK -> stores.id`), `UNIQUE KEY uk_conversation_customer_store(customer_id, store_id)`. Không hỗ trợ User↔User, Store↔Store, Admin, hay tách danh tính Seller. |
-| Bảng `messages` | `backend/src/main/resources/db/migration/V1__init_schema.sql#L341-L352` | Chỉ có `sender_id` (`FK -> users.id`), `content TEXT NOT NULL`, `message_type ENUM('TEXT','IMAGE','SYSTEM')`, `read_at DATETIME(3)`, `created_at`. Thiếu `VIDEO`, thiếu danh tính người gửi (`USER` vs `STORE`), thiếu trạng thái thu hồi/xóa phía mình. |
-| Entity `Conversation`, `Message` | `backend/src/main/java/com/smartshop/modules/chat/entity/Conversation.java`, `Message.java` | Khớp DDL v2.1; `MessageType` hiện chỉ có `TEXT`, `IMAGE`, `SYSTEM`. |
-| Repository | `ConversationRepository.java#L17-L37`, `MessageRepository.java#L15-L26` | Dùng `@EntityGraph(attributePaths = {"customer", "store", "store.user"})` và `findLatestByConversationIdIn` (batch query, không bị N+1 cho danh sách hội thoại). |
-| Service | `ChatService.java#L71-L222` | `openOrCreateConversation` chỉ nhận `storeId`, chặn `store.getUser().getId().equals(customerId)` (`CANNOT_CHAT_OWN_STORE`). `sendMessage` ép cứng `MessageType.TEXT`. Chưa có API đánh dấu đã đọc, xóa/thu hồi, hay gắn Media. |
-| Authorization & IDOR | `ChatService.java#L201-L213`, `SecurityConfig.java#L95-L96` | `verifyMembership` kiểm tra `customer.id == userId` hoặc `store.user.id == userId && store.deletedAt == null` → chặn tốt IDOR trên mô hình cũ. Tuy nhiên `SecurityConfig` chặn `ADMIN` (`hasAnyRole("CUSTOMER", "SELLER")`) và chỉ `CUSTOMER` được tạo hội thoại (`POST /api/v1/conversations`). |
+| Bảng `conversations` | `backend/src/main/resources/db/migration/V1__init_schema.sql#L328-L339` | Có `customer_id` (`FK -> users.id`, `NOT NULL`) và `store_id` (`FK -> stores.id`, `NOT NULL`), `UNIQUE KEY uk_conversation_customer_store(customer_id, store_id)`. Chưa có bảng `conversation_participants` nên chưa hỗ trợ `USER ↔ USER`, `STORE ↔ STORE`, hay `ADMIN`. |
+| Bảng `messages` | `backend/src/main/resources/db/migration/V1__init_schema.sql#L341-L352` | Có `sender_id` (`FK -> users.id`), `content TEXT NOT NULL`, `message_type ENUM('TEXT','IMAGE','SYSTEM')`, `read_at DATETIME(3)`, `created_at`. Chưa phân biệt `sender_identity_type` (`USER` vs `STORE`) trên từng tin nhắn. |
+| Entity `Conversation`, `Message` | `backend/src/main/java/com/smartshop/modules/chat/entity/Conversation.java`, `Message.java` | Khớp DDL v2.1; `MessageType` hiện có `TEXT`, `IMAGE`, `SYSTEM`. |
+| DTOs | `ConversationResponse.java#L15-L42`, `MessageResponse.java#L14-L35` | **MSG-01 đã bổ sung** `customerAvatarUrl` và `senderAvatarUrl` (đọc live từ `User`/`Store`). Chưa có `myParticipant` / `counterparty` cho mô hình đa danh tính. |
+| Repository | `ConversationRepository.java#L17-L37`, `MessageRepository.java#L15-L26` | Dùng `@EntityGraph(attributePaths = {"customer", "store", "store.user"})` và `findLatestByConversationIdIn` (batch query, không bị N+1). |
+| Service | `ChatService.java#L71-L222` | `openOrCreateConversation` chỉ nhận `storeId`, chặn `store.getUser().getId().equals(customerId)` (`CANNOT_CHAT_OWN_STORE`). `sendMessage` ép cứng `MessageType.TEXT`. |
+| Authorization & IDOR | `ChatService.java#L201-L213`, `SecurityConfig.java#L95-L96` | `verifyMembership` kiểm tra `customer.id == userId` hoặc `store.user.id == userId && store.deletedAt == null`. `SecurityConfig` đang giới hạn `POST /api/v1/conversations` cho `CUSTOMER` và `/api/v1/conversations/**` cho `CUSTOMER`, `SELLER` (chưa cho `ADMIN`). |
 
 ### 2.2. Frontend
 
-| Thành phần | Vị trí mã nguồn | Hiện trạng & Giới hạn |
+| Thành phần | Vị trí mã nguồn | Hiện trạng (sau MSG-01) & Giới hạn đối với MSG-02 |
 |---|---|---|
-| API & Hooks | `frontend/src/features/chat/api/chatApi.js`, `useChat.js` | Dùng React Query polling (`8000ms` cho conversations, `4000ms` cho messages, `refetchIntervalInBackground: false`). |
-| Trang chính & Routing | `frontend/src/features/chat/pages/MessagesPage.jsx`, `frontend/src/routes/AppRouter.jsx#L66-L70` | `/messages` giới hạn `allowedRoles={['CUSTOMER', 'SELLER']}`. `MessagesPage` đọc `location.state?.initialConversation` nếu danh sách chưa kịp refetch. |
-| Danh sách hội thoại | `frontend/src/features/chat/components/ConversationList.jsx#L54-L61,L162-L220` | Gắn cứng `const isCustomerSide = conv.customerId === currentUserId`. Phân biệt nhãn `Shop` / `Khách` dựa trên nhị phân Customer–Store. |
-| Luồng chat | `frontend/src/features/chat/components/ChatThread.jsx#L78-L143,L194-L262,L337-L380` | Phân trang `page=0, size=30` (`createdAt,desc,id,desc`) rồi đảo mảng ở client; dùng `nextOlderPage` (offset pagination, có nguy cơ trùng/lệch phần tử nếu có tin mới chèn vào trang 0). Composer chỉ có `<textarea>` văn bản. |
+| API & Hooks | `frontend/src/features/chat/api/chatApi.js`, `useChat.js` | Dùng React Query polling (`8000ms` conversations, `4000ms` messages, `refetchIntervalInBackground: false`). |
+| Trang chính & Routing | `frontend/src/features/chat/pages/MessagesPage.jsx`, `frontend/src/routes/AppRouter.jsx#L66-L70` | `/messages` hiện giới hạn `allowedRoles={['CUSTOMER', 'SELLER']}`. `MessagesPage` ưu tiên bản ghi từ `conversations` trước `location.state?.initialConversation`. |
+| Danh sách hội thoại | `frontend/src/features/chat/components/ConversationList.jsx` | **MSG-01 đã cập nhật** `ConversationAvatar` hiển thị live `storeLogoUrl` / `customerAvatarUrl` kèm fallback. Vẫn đang suy diễn vai trò qua `isCustomerSide = conv.customerId === currentUserId`. |
+| Luồng chat | `frontend/src/features/chat/components/ChatThread.jsx` | **MSG-01 đã cập nhật** `ParticipantAvatar` cho header và tin nhắn đối phương (`!isOwn`). Phân trang `page=0, size=30` (`createdAt,desc,id,desc`) đảo mảng ở client. |
+| Đồng bộ Cache | `AccountPage.jsx#L159-L166`, `SellerStorePage.jsx` | **MSG-01 đã cập nhật** invalidate `CONVERSATIONS_QUERY_KEY` và `['chat', 'messages']` sau khi cập nhật avatar/logo. |
 
-### 2.3. Media Infrastructure
+### 2.3. Media Infrastructure (Tài liệu tham chiếu cho MSG-03 / MSG-04)
 
-| Thành phần | Vị trí mã nguồn | Đánh giá tái sử dụng |
-|---|---|---|
-| Schema Media | `V6__add_media_management.sql#L7-L68` | `media_files.purpose` và `media_links.entity_type` là `VARCHAR(40)` (không phải SQL `ENUM`), nên mở rộng thêm `CHAT_MEDIA` / `MESSAGE` ở Java không đòi hỏi sửa bảng `media_*`. |
-| Validation | `MediaValidationService.java#L29-L200`, `MediaUploadProperties.java` | Đã kiểm tra magic bytes + MIME: hỗ trợ `IMAGE` (JPG, PNG, WebP ≤ 5 MB) và `VIDEO` (MP4, WebM ≤ 50 MB). |
-| Link & Outbox | `MediaLinkService.java#L120-L303` | `attachMedia` khóa target entity trước rồi khóa `media_files` theo ID tăng dần; `detachMedia` tự động đưa vào `media_delete_outbox` (`PENDING_DELETE`) nếu không còn `MediaLink` nào tham chiếu. |
-| Access URL | `MediaAccessService.java#L83-L90` | Hiện chỉ hỗ trợ signed URL cho `RETURN_EVIDENCE`. Nếu chat media dùng `MediaVisibility.PRIVATE` (khuyến nghị), cần bổ sung hàm cấp signed URL theo quyền thành viên hội thoại. |
+- `V6__add_media_management.sql#L7-L68`: `media_files.purpose` và `media_links.entity_type` là `VARCHAR(40)`, dễ mở rộng `CHAT_MEDIA` và `MESSAGE` mà không đổi DDL bảng Media.
+- `MediaValidationService.java`, `MediaLinkService.java`, `MediaAccessService.java`: đã sẵn sàng validation magic bytes/MIME (`IMAGE` ≤ 5 MB, `VIDEO` ≤ 50 MB) và `MediaDeleteOutbox`.
 
 ### 2.4. Realtime & Hiệu năng
 
-- **Cơ chế hiện tại:** 100% REST polling (`useChat.js#L16,L26`). Trong `backend/pom.xml` chưa có `spring-boot-starter-websocket`.
-- **Trạng thái đã đọc:** Cột `messages.read_at` có trong DB (`V1__init_schema.sql#L347`) nhưng chưa được đọc/cập nhật trong `ChatService` và chưa có trong `MessageResponse`.
-- **Truy vấn & N+1:** Danh sách hội thoại và tin nhắn hiện tại không bị N+1 nhờ `@EntityGraph` và `findLatestByConversationIdIn`, nhưng cần lưu ý khi mở rộng sang bảng `conversation_participants` và `media_links` phải tiếp tục dùng batch query theo `conversationIds` / `messageIds`.
+- Hiện dùng 100% REST polling (`useChat.js`). `backend/pom.xml` chưa có `spring-boot-starter-websocket`.
+- Cột `messages.read_at` có trong DB nhưng chưa được sử dụng.
 
 ---
 
-## 3. Root Cause: Avatar Synchronization
+## 3. Root Cause: Avatar Synchronization (Đã xử lý ở MSG-01)
 
-Tại sao khi người dùng đổi avatar ở trang Tài khoản (`PUT /api/v1/users/me/avatar`) hoặc Seller đổi logo ở trang Cửa hàng (`PUT /api/v1/seller/stores/me/logo`), giao diện Tin nhắn không hiển thị hoặc không đồng bộ đúng?
+> **Trạng thái:** **Completed / Accepted**. Phần này được giữ nguyên làm hồ sơ kỹ thuật của MSG-01.
 
-1. **Nguyên nhân 1 (Backend DTO thiếu dữ liệu User Avatar):**
-   - `ConversationResponse.java#L15-L41` chỉ ánh xạ `customerId`, `customerName`, `storeId`, `storeName`, `storeLogoUrl`. Trường `customer.getAvatarUrl()` **không tồn tại** trong DTO.
-   - `MessageResponse.java#L12-L32` chỉ trả về `senderId`, `senderName`. Trường `sender.getAvatarUrl()` **không tồn tại** trong DTO.
-2. **Nguyên nhân 2 (Frontend chỉ render ảnh cho `Store`):**
-   - `ConversationList.jsx#L178-L194`: Điều kiện render `<img>` là `isCustomerSide && conv.storeLogoUrl`. Khi Seller xem hội thoại với Khách (`!isCustomerSide`), UI luôn rơi vào nhánh fallback `getInitials(title)`.
-   - `ChatThread.jsx#L217-L231`: Header luồng chat cũng kiểm tra `isCustomerSide && conversation.storeLogoUrl`; phía Seller luôn hiển thị icon `<User />`.
-   - `ChatThread.jsx#L354-L379`: Từng bong bóng tin nhắn không hiển thị avatar người gửi, và cũng chưa có thông tin danh tính (`USER` vs `STORE`) để biết tin nhắn đó đại diện cho User hay Store.
-3. **Nguyên nhân 3 (React Query Cache & Navigation State phía Frontend):**
-   - Khi cập nhật avatar ở `AccountPage.jsx` hoặc logo ở `SellerStorePage.jsx`, cache `['chat', 'conversations']` (`CONVERSATIONS_QUERY_KEY`) và `['chat', 'messages', ...]` không bị invalidate, dẫn đến dữ liệu cũ còn lưu trong cache hoặc trong `location.state?.initialConversation` (`MessagesPage.jsx#L17,L37-L43`).
-
-**Kết luận quan trọng:** Bảng `conversations` và `messages` **không** lưu snapshot `avatar_url`/`logo_url`, mà join trực tiếp `users` và `stores`. Do đó, chỉ cần Backend trả về avatar/logo live từ `users`/`stores` theo đúng danh tính tham gia và Frontend cập nhật hiển thị + invalidate cache khi đổi avatar/logo, lịch sử chat sẽ tự động đồng bộ 100%.
+1. **Nguyên nhân gốc rễ trước MSG-01:**
+   - `ConversationResponse` thiếu `customerAvatarUrl`; `MessageResponse` thiếu `senderAvatarUrl`.
+   - `ConversationList.jsx` và `ChatThread.jsx` chỉ render `<img>` khi `isCustomerSide && storeLogoUrl`, và không hiển thị avatar cạnh tin nhắn đối phương.
+   - `AccountPage.jsx` và `SellerStorePage.jsx` chưa invalidate cache chat khi cập nhật avatar/logo.
+2. **Giải pháp đã nghiệm thu ở MSG-01:**
+   - Bổ sung `customerAvatarUrl` và `senderAvatarUrl` live từ `users`/`stores` trong `ConversationResponse` và `MessageResponse`.
+   - Bổ sung `ConversationAvatar` và `ParticipantAvatar` có `onError` fallback.
+   - Invalidate `['chat', 'conversations']` và `['chat', 'messages']` khi đổi avatar/logo.
 
 ---
 
-## 4. Proposed Business Model
+## 4. Proposed Business Model (MSG-02 — Approved Business Rules)
 
-### 4.1. Khái niệm Danh tính (Chat Identity)
+Các quy tắc nghiệp vụ dưới đây **đã được chủ dự án phê duyệt** cho MSG-02:
 
-Mỗi bên tham gia hội thoại (Participant) được định danh bởi cặp **(IdentityType, IdentityRef)**:
-- **`USER` identity:** Đại diện bằng `user_id` → hiển thị `users.full_name` và `users.avatar_url`.
+### 4.1. Định nghĩa Danh tính (Participant Identity)
+
+Mỗi bên tham gia hội thoại được xác định bởi một **Participant Identity** gồm `(identityType, userId, storeId)`:
+- **`USER` identity:**
   - Áp dụng cho `CUSTOMER`, `ADMIN`, và `SELLER` khi nhắn với tư cách cá nhân.
-- **`STORE` identity:** Đại diện bằng `store_id` (thuộc quyền sở hữu của `stores.user_id`) → hiển thị `stores.store_name` và `stores.logo_url`.
-  - Áp dụng cho `SELLER` sở hữu Store `ACTIVE` (chưa bị xóa) khi nhắn với tư cách Cửa hàng.
+  - Đại diện bằng `user_id` (với `store_id = NULL`).
+  - Tên và ảnh hiển thị lấy live từ `users.full_name` và `users.avatar_url`.
+- **`STORE` identity:**
+  - Chỉ áp dụng cho `SELLER` khi nhắn với tư cách Cửa hàng.
+  - Đại diện bằng `store_id` (cùng `user_id = stores.user_id` để xác định quyền sở hữu).
+  - **Điều kiện hợp lệ bắt buộc:** Store phải thuộc về tài khoản Seller đang đăng nhập (`stores.user_id == currentUserId`), có `status = ACTIVE` và `deleted_at IS NULL`.
+  - Tên và ảnh hiển thị lấy live từ `stores.store_name` và `stores.logo_url`.
 
-### 4.2. Ma trận phạm vi hội thoại hỗ trợ
+### 4.2. Tính độc lập của hai danh tính trên một tài khoản Seller
 
-| Bên A | Bên B | Hợp lệ? | Ghi chú |
-|---|---|---|---|
-| `USER` (Customer/Seller/Admin) | `USER` (Customer/Seller/Admin) | Có | Chặn tự chat với chính mình (`userA == userB`). |
-| `USER` (Customer/Seller/Admin) | `STORE` | Có | Chặn nếu `userA` chính là chủ sở hữu `storeB` (hoặc cho phép? — xem Mục 13, đề xuất giữ quy tắc chặn chat với chính Store của mình để tránh nhầm lẫn danh tính). |
-| `STORE` | `STORE` | Có | Chặn tự chat cùng một `store_id`. |
+- Một tài khoản `SELLER` có thể đồng thời sở hữu cả `USER` identity (cá nhân) và `STORE` identity (cửa hàng), nhưng **hai danh tính này hoàn toàn độc lập và không được đánh đồng**.
+- Một `SELLER` có thể tham gia nhiều hội thoại khác nhau bằng các danh tính khác nhau (ví dụ: dùng `USER` identity để mua hàng/hỏi thăm Shop khác, và dùng `STORE` identity để tư vấn khách hàng hoặc trao đổi với Shop khác).
+- **Quy tắc tách biệt hội thoại:** `USER A ↔ STORE B` và `STORE A ↔ STORE B` là **hai hội thoại độc lập hoàn toàn**, không gộp chung lịch sử giữa hai danh tính.
+- Mỗi hội thoại gắn cố định với **đúng hai participant identity** từ lúc khởi tạo; không cho phép đổi danh tính bên trong một hội thoại đã tồn tại.
 
-> Không yêu cầu đơn hàng/mua hàng trước khi tạo hội thoại.
+### 4.3. Các cặp danh tính được phép & Quy tắc chống tự nhắn tin
 
-### 4.3. Quy tắc Seller chọn & chuyển đổi danh tính
+1. **Ba loại cặp danh tính được hỗ trợ:**
+   - `USER ↔ USER` (Customer/Seller/Admin nhắn cho nhau với tư cách cá nhân).
+   - `USER ↔ STORE` (Customer/Seller cá nhân/Admin nhắn với một Store).
+   - `STORE ↔ STORE` (Store nhắn với Store khác).
+2. **Không yêu cầu đơn hàng hoặc giao dịch trước khi chat.**
+3. **Quy tắc chống tự nhắn tin (bắt buộc chặn ở Backend):**
+   - Không cho `USER` nhắn với chính `USER` đó (`senderUserId == targetUserId`).
+   - Không cho `STORE` nhắn với chính `STORE` đó (`senderStoreId == targetStoreId`).
+   - Không cho `SELLER` dùng `USER` identity nhắn với chính Store do tài khoản đó sở hữu (`targetStore.user.id == senderUserId`).
+   - Không cho phép tạo hội thoại tự nhắn với chính mình dưới bất kỳ hình thức nào.
 
-- **Khi tạo/mở hội thoại mới:** Nếu người dùng hiện tại có Store `ACTIVE`, giao diện cho phép chọn danh tính gửi là **Cá nhân (`USER`)** hoặc **Cửa hàng (`STORE`)**, và chọn đối tượng nhận (`targetType`: `USER` | `STORE`, `targetId`).
-- **Trong một hội thoại đã tồn tại:**
-  - Nếu một `SELLER` tham gia hội thoại với tư cách `USER` (ví dụ: mua hàng từ một Shop khác) hoặc với tư cách `STORE` (ví dụ: tư vấn khách hàng), hội thoại đó gắn chặt cặp participant `(participant_1, participant_2)`.
-  - **Đề xuất quy tắc:** Mỗi hội thoại là một kênh giữa **đúng 2 danh tính cố định** (`USER A ↔ STORE B` là một hội thoại riêng, `STORE A ↔ STORE B` là một hội thoại riêng khác). Khi Seller muốn đổi tư cách nói chuyện với cùng đối tác (từ Cá nhân sang Shop hoặc ngược lại), hệ thống mở/tạo hội thoại tương ứng với cặp danh tính mới thay vì trộn 2 danh tính vào cùng một luồng chat — giúp tránh nhầm lẫn ngữ cảnh mua hàng và bán hàng. *(Xem thêm Mục 13 để chủ dự án xác nhận).*
+### 4.4. Quyền của ADMIN & Đồng bộ Avatar/Logo
 
-### 4.4. Quy tắc hiển thị lịch sử khi đổi Avatar / Logo
-
-- **Avatar & Tên hiển thị:** Luôn đọc live từ `users` (cho `USER` identity) và `stores` (cho `STORE` identity) tại thời điểm truy vấn. Khi User đổi `avatarUrl` hoặc Store đổi `logoUrl`, cả danh sách hội thoại, header và tin nhắn cũ đều tự động cập nhật theo ảnh mới.
-
----
-
-## 5. Proposed Database Design
-
-### 5.1. Mở rộng `conversations` & Thêm `conversation_participants` (MSG-02)
-
-Thay vì xóa bỏ cột `customer_id`/`store_id` ngay lập tức (gây rủi ro gãy code), đề xuất nâng cấp theo hướng an toàn:
-
-1. **Bảng `conversations` (mở rộng):**
-   - Cho phép `customer_id` và `store_id` nullable (`NULL`) đối với hội thoại mới không phải mô hình Customer–Store cũ, hoặc giữ lại làm cột tham chiếu tương thích ngược trong giai đoạn chuyển tiếp.
-   - Bổ sung `participant_pair_key VARCHAR(100) NULL` với `UNIQUE KEY uk_conversations_pair_key (participant_pair_key)` để chống tạo trùng hội thoại song song giữa cùng 2 danh tính (ví dụ chuẩn hóa theo thứ tự từ điển: `"STORE:12|USER:45"`).
-   - Bổ sung `last_message_id BIGINT NULL` (tối ưu truy vấn danh sách hội thoại) nếu cần, hoặc giữ batch query `MAX(id)`.
-2. **Bảng mới `conversation_participants`:**
-   - `id BIGINT AUTO_INCREMENT PRIMARY KEY`
-   - `conversation_id BIGINT NOT NULL` (`FK -> conversations.id`)
-   - `identity_type VARCHAR(20) NOT NULL` (`'USER'` | `'STORE'`)
-   - `user_id BIGINT NOT NULL` (`FK -> users.id` — luôn lưu user thực tế sở hữu danh tính đó để truy vấn nhanh theo `user_id`!)
-   - `store_id BIGINT NULL` (`FK -> stores.id` — có giá trị khi `identity_type = 'STORE'`)
-   - `last_read_message_id BIGINT NULL` (con trỏ đã đọc theo từng participant, chính xác hơn `messages.read_at` đơn lẻ)
-   - `last_read_at DATETIME(3) NULL`
-   - `created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`
-   - **Indexes & Constraints:**
-     - `UNIQUE KEY uk_conv_participant_identity (conversation_id, identity_type, user_id, store_id)` (hoặc `participant_key VARCHAR(50)` để `UNIQUE(conversation_id, participant_key)` vì `store_id` có thể `NULL` trong MySQL/MariaDB).
-     - `KEY idx_conv_participants_user (user_id, conversation_id)` — phục vụ truy vấn danh sách hội thoại của một tài khoản (`USER` lẫn `STORE` thuộc user đó) cực nhanh.
-
-### 5.2. Mở rộng bảng `messages` & Thêm `message_user_deletions` (MSG-03, MSG-04)
-
-1. **Bảng `messages`:**
-   - Thay `message_type ENUM('TEXT','IMAGE','SYSTEM')` thành `ENUM('TEXT','IMAGE','VIDEO','SYSTEM')` (hoặc `VARCHAR(20)`).
-   - Cho phép `content TEXT NULL` (vì tin nhắn chỉ gửi ảnh/video có thể không kèm text).
-   - Bổ sung `sender_identity_type VARCHAR(20) NOT NULL DEFAULT 'USER'` (`'USER'` | `'STORE'`).
-   - Bổ sung `sender_store_id BIGINT NULL` (`FK -> stores.id`) để biết chính xác tin nhắn được gửi dưới danh nghĩa Store nào.
-   - Bổ sung `recalled_at DATETIME(3) NULL` và `recalled_by_user_id BIGINT NULL` cho tính năng **Thu hồi với mọi người**.
-2. **Bảng mới `message_user_deletions` (Xóa phía mình — MSG-04):**
-   - `id BIGINT AUTO_INCREMENT PRIMARY KEY`
-   - `message_id BIGINT NOT NULL` (`FK -> messages.id`)
-   - `user_id BIGINT NOT NULL` (`FK -> users.id`)
-   - `deleted_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`
-   - `UNIQUE KEY uk_msg_user_deletion (message_id, user_id)`
-   - `KEY idx_msg_user_deletion_user (user_id, message_id)`
-
-### 5.3. Tích hợp Media (`media_files` / `media_links`)
-
-- Không cần tạo migration sửa bảng `media_files` hay `media_links` (vì `purpose` và `entity_type` đã là `VARCHAR(40)` ở `V6__add_media_management.sql`).
-- Chỉ cần bổ sung enum Java:
-  - `MediaPurpose.CHAT_MEDIA` (hỗ trợ cả `IMAGE` và `VIDEO`, `MediaVisibility.PRIVATE` hoặc `PUBLIC` theo quyết định tại Mục 13).
-  - `MediaEntityType.MESSAGE`.
+- **`ADMIN`** được quyền truy cập và sử dụng hệ thống Tin nhắn với `USER` identity.
+- Tên hiển thị và avatar/logo trong lịch sử chat luôn đọc live từ `users` (`USER` identity) và `stores` (`STORE` identity).
 
 ---
 
-## 6. Proposed API Design
+## 5. Proposed Database Design (MSG-02 Scope + Tương thích tương lai)
 
-Tất cả endpoint mới giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`:
+> **Lưu ý:** Mục 5.1 và 5.2 là thiết kế cho **MSG-02**. Các cột/bảng của MSG-03/MSG-04 chỉ mang tính định hướng tham chiếu, chưa triển khai trong MSG-02.
 
-1. **Mở / Tạo hội thoại (`POST /api/v1/conversations`):**
-   - Request hỗ trợ cả contract cũ (`storeId`) và contract mới:
-     ```json
-     {
-       "senderIdentityType": "USER | STORE",
-       "targetIdentityType": "USER | STORE",
-       "targetId": 123
-     }
+### 5.1. Thiết kế bảng `conversation_participants` (Mới — MSG-02)
+
+```sql
+CREATE TABLE conversation_participants (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  conversation_id BIGINT NOT NULL,
+  participant_slot TINYINT NOT NULL,
+  identity_type VARCHAR(20) NOT NULL,
+  user_id BIGINT NOT NULL,
+  store_id BIGINT NULL,
+  participant_key VARCHAR(64) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+
+  UNIQUE KEY uk_conv_participant_slot (conversation_id, participant_slot),
+  UNIQUE KEY uk_conv_participant_key (conversation_id, participant_key),
+  KEY idx_conv_participants_user (user_id, conversation_id),
+  KEY idx_conv_participants_store (store_id, conversation_id),
+  CONSTRAINT fk_conv_participants_conv FOREIGN KEY (conversation_id) REFERENCES conversations(id),
+  CONSTRAINT fk_conv_participants_user FOREIGN KEY (user_id) REFERENCES users(id),
+  CONSTRAINT fk_conv_participants_store FOREIGN KEY (store_id) REFERENCES stores(id)
+) ENGINE=InnoDB;
+```
+
+**Giải thích thiết kế & xử lý bẫy kỹ thuật MySQL/MariaDB:**
+1. **Chống lỗi `UNIQUE` có cột `NULL` trên MySQL/MariaDB:** Trong MySQL/MariaDB, `UNIQUE(conversation_id, identity_type, user_id, store_id)` vẫn cho phép chèn trùng 2 dòng có `store_id = NULL` vì `NULL != NULL`. Do đó, sử dụng cột **`participant_key VARCHAR(64) NOT NULL`** (giá trị chuẩn hóa `'USER:' + user_id` hoặc `'STORE:' + store_id`) kết hợp `UNIQUE KEY uk_conv_participant_key (conversation_id, participant_key)` để đảm bảo duy nhất tuyệt đối ở tầng DB.
+2. **Đảm bảo một conversation luôn có đúng 2 participant identity:** Dùng `participant_slot TINYINT NOT NULL` (giá trị `1` hoặc `2`, kèm `CHECK (participant_slot IN (1, 2))` ở tầng ứng dụng/DB) và `UNIQUE KEY uk_conv_participant_slot (conversation_id, participant_slot)`. Tầng `ChatService` luôn tạo đủ 2 dòng (`slot = 1` và `slot = 2`) trong cùng transaction tạo `Conversation`.
+3. **Cách lưu `user_id` và `store_id` cho từng identity:**
+   - Khi `identity_type = 'USER'`: `user_id = <userId>`, `store_id = NULL`, `participant_key = 'USER:<userId>'`.
+   - Khi `identity_type = 'STORE'`: `user_id = <stores.user_id>` (chủ sở hữu Store), `store_id = <storeId>`, `participant_key = 'STORE:<storeId>'`.
+   - Việc luôn lưu `user_id` cho cả `STORE` participant giúp truy vấn mọi hội thoại của một tài khoản (cả tư cách Cá nhân lẫn Cửa hàng) qua một index duy nhất `idx_conv_participants_user (user_id, conversation_id)`.
+
+### 5.2. Mở rộng bảng `conversations` và `messages` (MSG-02)
+
+1. **Bảng `conversations`:**
+   - Thêm cột `participant_pair_key VARCHAR(128) NOT NULL` (được thêm `NULL` trước, backfill xong mới `MODIFY ... NOT NULL`) với `UNIQUE KEY uk_conversations_pair_key (participant_pair_key)`.
+   - **Quy tắc sinh `participant_pair_key`:** Sắp xếp 2 `participant_key` theo thứ tự từ điển:
+     - `pairKey = min(keyA, keyB) + "|" + max(keyA, keyB)`
+     - Ví dụ: `"STORE:12|USER:45"`, `"USER:10|USER:45"`, `"STORE:3|STORE:12"`.
+   - **Tương thích ngược với `customer_id` và `store_id` hiện tại:**
+     - **Không xóa** cột `customer_id`, `store_id` hay các FK `fk_conversations_customer`, `fk_conversations_store` để bảo toàn dữ liệu và tránh gãy bất kỳ truy vấn/báo cáo nào.
+     - Chuyển `customer_id` và `store_id` sang **`NULL`**.
+     - Với hội thoại mới dạng `USER ↔ STORE`: vẫn có thể điền `customer_id` và `store_id` (hoặc để `NULL`), nhưng `participant_pair_key` là khóa duy nhất chính thức. Với `USER ↔ USER` (`store_id = NULL`) và `STORE ↔ STORE` (`customer_id = NULL`), `uk_conversation_customer_store(customer_id, store_id)` trên MySQL/MariaDB không gây xung đột vì có một cột `NULL`.
+
+2. **Bảng `messages`:**
+   - Thêm `sender_identity_type VARCHAR(20) NOT NULL DEFAULT 'USER'` (`'USER'` | `'STORE'`).
+   - Thêm `sender_store_id BIGINT NULL` (`FK -> stores(id)`).
+   - Khi `sender_identity_type = 'USER'`: `sender_id = currentUserId`, `sender_store_id = NULL`.
+   - Khi `sender_identity_type = 'STORE'`: `sender_id = currentUserId` (người thao tác gửi), `sender_store_id = participant.store_id` (Store mà người đó đang đại diện).
+
+3. **Truy vấn hội thoại của tài khoản sở hữu nhiều identity (0 N+1):**
+   - Bước 1: Phân trang `conversation_id` từ `conversation_participants cp` với `cp.user_id = :currentUserId` (và nếu `cp.identity_type = 'STORE'`, đảm bảo `store.deleted_at IS NULL`) sắp xếp theo `conversation.updatedAt DESC, conversation.id DESC`.
+   - Bước 2: Batch load `Conversation`, toàn bộ `conversation_participants` (kèm `user`, `store`) theo `conversationId IN (:ids)`, và `findLatestByConversationIdIn(:ids)`.
+
+### 5.3. Định hướng mở rộng cho MSG-03 & MSG-04 (Future Scope — Chưa triển khai trong MSG-02)
+
+- **MSG-03 (Media):** Bổ sung `MediaPurpose.CHAT_MEDIA`, `MediaEntityType.MESSAGE`, `MessageType.VIDEO`, cho phép `messages.content NULL`.
+- **MSG-04 (Xóa/Thu hồi):** Bổ sung `messages.recalled_at`, `messages.recalled_by_user_id` và bảng `message_user_deletions`.
+
+---
+
+## 6. Proposed API Design (MSG-02)
+
+Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
+
+### 6.1. `POST /api/v1/conversations` — Mở hoặc tạo hội thoại
+
+- **Authorization:** `CUSTOMER`, `SELLER`, `ADMIN` (mở rộng từ `CUSTOMER` hiện tại ở `SecurityConfig.java#L95`).
+- **Request Body (hỗ trợ cả contract cũ và mới):**
+  ```json
+  // Contract mới (MSG-02)
+  {
+    "senderIdentityType": "USER | STORE",
+    "targetIdentityType": "USER | STORE",
+    "targetId": 123
+  }
+
+  // Contract cũ (Backward compatible)
+  {
+    "storeId": 123
+  }
+  ```
+- **Quy tắc xử lý & Validation:**
+  - Nếu client chỉ gửi `storeId` (không có `targetIdentityType`/`targetId`), Backend chuẩn hóa thành: `senderIdentityType = USER`, `targetIdentityType = STORE`, `targetId = storeId`.
+  - Nếu gửi contract mới: `senderIdentityType`, `targetIdentityType`, `targetId` bắt buộc không null (`400 BAD_REQUEST` nếu thiếu hoặc trộn lẫn không hợp lệ).
+  - Nếu `senderIdentityType == STORE`:
+    - Chỉ hợp lệ khi user hiện tại có role `SELLER` và sở hữu Store `ACTIVE` (`deletedAt == null`). Ngược lại trả `403 STORE_IDENTITY_FORBIDDEN` hoặc `404 STORE_NOT_FOUND`.
+    - **Tuyệt đối không nhận `senderUserId` hay `senderStoreId` từ client** — luôn lấy từ `CustomUserDetails` và Store thuộc `currentUserId`.
+  - Kiểm tra đối tượng đích (`targetIdentityType`, `targetId`):
+    - `USER`: User phải tồn tại, `status = ACTIVE`, `deletedAt == null` (`404 USER_NOT_FOUND`).
+    - `STORE`: Store phải tồn tại, `status = ACTIVE`, `deletedAt == null` (`404 STORE_NOT_FOUND`).
+  - Kiểm tra chống tự nhắn tin (`409 CONFLICT`):
+    - `USER` ↔ chính `USER` đó → `CANNOT_CHAT_SELF`.
+    - `STORE` ↔ chính `STORE` đó → `CANNOT_CHAT_SELF`.
+    - `USER` (Seller) ↔ `STORE` do chính Seller đó sở hữu → `CANNOT_CHAT_OWN_STORE`.
+  - Chống race condition khi tạo đồng thời: dùng `REQUIRES_NEW` + bắt `DataIntegrityViolationException` theo `uk_conversations_pair_key` (tương tự cơ chế hiện tại ở `ChatService.java#L96-L118`) để trả về `200 OK` với hội thoại đã tồn tại.
+
+### 6.2. `GET /api/v1/conversations` — Danh sách hội thoại
+
+- **Authorization:** `CUSTOMER`, `SELLER`, `ADMIN`.
+- **Response (`ConversationResponse`):**
+  ```json
+  {
+    "id": 10,
+    "status": "OPEN",
+    "myParticipant": {
+      "identityType": "STORE",
+      "userId": 5,
+      "storeId": 2,
+      "displayName": "SmartShop Flagship",
+      "avatarUrl": "https://..."
+    },
+    "counterparty": {
+      "identityType": "USER",
+      "userId": 18,
+      "storeId": null,
+      "displayName": "Nguyễn Văn A",
+      "avatarUrl": "https://..."
+    },
+    "lastMessageContent": "Xin chào",
+    "lastMessageAt": "2026-12-03T15:00:00",
+    "createdAt": "...",
+    "updatedAt": "...",
+    "customerId": 18,
+    "customerName": "Nguyễn Văn A",
+    "customerAvatarUrl": "https://...",
+    "storeId": 2,
+    "storeName": "SmartShop Flagship",
+    "storeLogoUrl": "https://..."
+  }
+  ```
+- **Tương thích ngược:** Các trường legacy (`customerId`, `customerName`, `customerAvatarUrl`, `storeId`, `storeName`, `storeLogoUrl`) được giữ lại khi hội thoại là cặp `USER ↔ STORE` (hoặc trả `null` nếu là `USER ↔ USER` / `STORE ↔ STORE`).
+
+### 6.3. `GET /api/v1/conversations/targets` — Tìm kiếm đối tượng để bắt đầu chat
+
+- **Authorization:** `CUSTOMER`, `SELLER`, `ADMIN`.
+- **Query Params:** `keyword` (optional, trim), `type` (`ALL` | `USER` | `STORE`, default `ALL`), `senderIdentityType` (`USER` | `STORE`, default `USER` — dùng để loại trừ chính mình và Store của mình khi cần), `page` (default `0`), `size` (default `10`, max `30`).
+- **Response Item (`ChatTargetResponse`):**
+  - Chỉ trả về: `identityType` (`USER` | `STORE`), `targetId` (`userId` hoặc `storeId`), `displayName` (`fullName` hoặc `storeName`), `avatarUrl` (`avatarUrl` hoặc `logoUrl`), `badgeLabel` (`Thành viên` | `Cửa hàng` | `Quản trị viên`).
+  - **Bảo mật dữ liệu:** Tuyệt đối **không** trả về `email`, `phone`, `passwordHash` hoặc thông tin cá nhân nhạy cảm khác.
+  - Chỉ trả về User `ACTIVE` (`deletedAt IS NULL`) và Store `ACTIVE` (`deletedAt IS NULL`).
+
+### 6.4. `GET /api/v1/conversations/{id}/messages` & `POST /api/v1/conversations/{id}/messages`
+
+- **Authorization:** `CUSTOMER`, `SELLER`, `ADMIN` — kiểm tra `conversation_participants` có bản ghi thuộc `currentUserId` (nếu là `STORE` participant, kiểm tra `store.deletedAt == null`). Nếu không → `403 ACCESS_DENIED`.
+- **Xác định danh tính người gửi khi `POST`:** Vì mỗi hội thoại gắn cố định đúng 2 participant (và không cho tự chat), `currentUserId` chỉ khớp tối đa **1** participant trong hội thoại đó → Backend tự xác định `senderIdentityType` và `senderStoreId` từ participant tương ứng trong DB (client không cần và không được tự truyền `senderIdentityType` giả mạo khi gửi tin).
+- **`MessageResponse`:** Bổ sung `senderIdentityType`, `senderStoreId`, `senderDisplayName`, `senderAvatarUrl` (lấy live từ `Store` nếu `STORE`, từ `User` nếu `USER`), giữ nguyên các trường cũ (`id`, `conversationId`, `senderId`, `senderName`, `senderAvatarUrl`, `content`, `messageType`, `createdAt`).
+
+---
+
+## 7. Frontend Architecture (MSG-02)
+
+1. **Routing & Navigation:**
+   - [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx#L66-L70): mở route `/messages` cho `allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']}`.
+   - [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js): hiển thị mục `Tin nhắn` cho `ADMIN` ở cả Desktop primary bar và Mobile drawer (`LIÊN LẠC`).
+2. **Bắt đầu hội thoại mới & Chọn danh tính cho Seller:**
+   - Thêm nút **"Tin nhắn mới"** trong `ConversationList.jsx` mở `NewConversationDialog`:
+     - Nếu người dùng là `SELLER` có Store `ACTIVE` (lấy từ `storeApi.getMyStore()` hoặc trạng thái store), hiển thị bộ chọn danh tính gửi: **Cá nhân (`USER`)** hoặc **Cửa hàng (`STORE`)**.
+     - Ô tìm kiếm gọi `GET /api/v1/conversations/targets` (debounce) hiển thị kết quả phân biệt rõ badge `Cửa hàng` / `Cá nhân` / `Quản trị viên`.
+     - Chọn đối tượng → gọi `POST /api/v1/conversations` với `{ senderIdentityType, targetIdentityType, targetId }` và điều hướng tới `/messages?conversationId=...`.
+3. **Hiển thị danh sách hội thoại & Header (`ConversationList.jsx`, `ChatThread.jsx`):**
+   - Ưu tiên đọc `conv.counterparty` và `conv.myParticipant` từ API mới; fallback về `isCustomerSide` nếu gặp dữ liệu legacy.
+   - Hiển thị badge danh tính rõ ràng:
+     - Trên mỗi item của `ConversationList`: badge danh tính của đối phương (`Shop` / `Cá nhân`) và (nếu user hiện tại là Seller có cả hội thoại cá nhân lẫn Shop) badge nhỏ thể hiện **"Với tư cách: Shop"** hoặc **"Với tư cách: Cá nhân"** để tránh nhầm lẫn.
+     - Trên header của `ChatThread`: hiển thị avatar/logo + tên `counterparty`, badge `Shop` / `Cá nhân`, link tới `/stores/{storeId}` nếu đối phương là `STORE`, và dòng phụ ghi rõ bạn đang nhắn bằng danh tính nào.
+   - Giữ nguyên trải nghiệm `Chat với Shop` từ `ProductDetailPage.jsx` và `StoreDetailPage.jsx` (`storeId` legacy contract vẫn hoạt động bình thường).
+
+---
+
+## 8. Media Lifecycle (MSG-03 & MSG-04 — Future Scope)
+
+> **Lưu ý:** Không triển khai trong MSG-02. Giữ nguyên thiết kế định hướng:
+- Upload `CHAT_MEDIA` (`PENDING_ATTACH`, TTL 24h) → `attachMedia` vào `MediaEntityType.MESSAGE` khi gửi tin.
+- Xóa phía mình: không detach `MediaLink`.
+- Thu hồi với mọi người: detach `MediaLink` → `MediaDeleteOutbox` dọn file trên R2 nếu không còn tham chiếu.
+
+---
+
+## 9. Security & Authorization (MSG-02)
+
+1. **Chống giả danh Store:** Khi tạo hội thoại với `senderIdentityType = STORE`, Backend lấy Store từ `storeRepository.findByUserId(currentUserId)`, kiểm tra `status == ACTIVE && deletedAt == null`. Không nhận `storeId` người gửi từ client.
+2. **Chống IDOR:** Mọi thao tác đọc/gửi tin nhắn trên `/api/v1/conversations/{id}/**` đều kiểm tra membership dựa trên `conversation_participants` + `currentUserId` từ JWT principal.
+3. **Chống lộ PII:** `GET /api/v1/conversations/targets` và `ConversationResponse` không bao giờ trả về `email`, `phone` hay `passwordHash`.
+4. **Chống tự nhắn tin:** Enforce ở tầng Service (`CANNOT_CHAT_SELF`, `CANNOT_CHAT_OWN_STORE`) trước khi ghi DB.
+
+---
+
+## 10. Migration Strategy (MSG-02 — Safe Production Rollout)
+
+### 10.1. Thứ tự thực hiện trong Flyway Migration (chỉ tạo khi triển khai MSG-02)
+
+1. **Bước 1 — Additive Schema Changes:**
+   - Tạo bảng `conversation_participants` (có `uk_conv_participant_slot`, `uk_conv_participant_key`, `idx_conv_participants_user`, `idx_conv_participants_store`).
+   - Thêm cột `participant_pair_key VARCHAR(128) NULL` vào `conversations`.
+   - Cho phép `conversations.customer_id` và `conversations.store_id` `NULL` (`MODIFY COLUMN`).
+   - Thêm `sender_identity_type VARCHAR(20) NOT NULL DEFAULT 'USER'` và `sender_store_id BIGINT NULL` vào `messages` (kèm FK `fk_messages_sender_store`).
+2. **Bước 2 — Backfill dữ liệu hiện có:**
+   - Backfill `conversation_participants` từ `conversations c JOIN stores s ON s.id = c.store_id`:
+     - Slot 1 (`USER`): `(c.id, 1, 'USER', c.customer_id, NULL, CONCAT('USER:', c.customer_id), c.created_at)`.
+     - Slot 2 (`STORE`): `(c.id, 2, 'STORE', s.user_id, c.store_id, CONCAT('STORE:', c.store_id), c.created_at)`.
+   - Backfill `conversations.participant_pair_key`:
+     ```sql
+     UPDATE conversations
+     SET participant_pair_key = CONCAT(
+       LEAST(CONCAT('USER:', customer_id), CONCAT('STORE:', store_id)),
+       '|',
+       GREATEST(CONCAT('USER:', customer_id), CONCAT('STORE:', store_id))
+     )
+     WHERE participant_pair_key IS NULL;
      ```
-     *(Nếu Client chỉ gửi `storeId`, Backend tự hiểu `senderIdentityType = USER`, `targetIdentityType = STORE`, `targetId = storeId` → 100% backward compatible).*
-2. **Danh sách hội thoại (`GET /api/v1/conversations`):**
-   - Bổ sung vào `ConversationResponse`:
-     - `myParticipant`: `{ identityType, userId, storeId, displayName, avatarUrl }`
-     - `counterparty`: `{ identityType, userId, storeId, displayName, avatarUrl }`
-     - `unreadCount`: `Long`
-     - Giữ tạm `customerId`, `customerName`, `customerAvatarUrl`, `storeId`, `storeName`, `storeLogoUrl` trong giai đoạn chuyển tiếp để không làm gãy các caller cũ.
-3. **Gửi tin nhắn (`POST /api/v1/conversations/{id}/messages`):**
-   - Request: `{ content (nullable nếu có media), messageType ('TEXT'|'IMAGE'|'VIDEO'), mediaIds: [Long] }`.
-   - `MessageResponse` bổ sung: `senderIdentityType`, `senderStoreId`, `senderDisplayName`, `senderAvatarUrl`, `attachments: [{ mediaId, mediaType, mimeType, accessUrl/publicUrl }]`, `recalledAt`, `isRecalled`, `readAt`.
-4. **Đánh dấu đã đọc (`PUT /api/v1/conversations/{id}/read`):**
-   - Request: `{ lastReadMessageId }` (hoặc mặc định lấy tin mới nhất của hội thoại).
-5. **Xóa phía mình (`DELETE /api/v1/conversations/{id}/messages/{messageId}/me`):**
-   - Chèn bản ghi vào `message_user_deletions` cho `currentUserId`.
-6. **Thu hồi với mọi người (`PUT /api/v1/conversations/{id}/messages/{messageId}/recall`):**
-   - Chỉ `sender` mới được thu hồi (trong giới hạn thời gian cấu hình, ví dụ 15–30 phút hoặc không giới hạn tùy quyết định ở Mục 13).
-7. **Tìm kiếm đối tượng để bắt đầu chat (`GET /api/v1/conversations/targets?keyword=...`):**
-   - Trả về danh sách User/Store hợp lệ (chỉ thông tin công khai tối thiểu: `identityType`, `id`, `displayName`, `avatarUrl`, `roleLabel`), tránh lộ email/SĐT cá nhân.
+   - Backfill `messages.sender_identity_type` & `messages.sender_store_id`:
+     - Tin nhắn có `m.sender_id = c.customer_id`: `sender_identity_type = 'USER'`, `sender_store_id = NULL`.
+     - Tin nhắn có `m.sender_id = s.user_id`: `sender_identity_type = 'STORE'`, `sender_store_id = c.store_id`.
+3. **Bước 3 — Xử lý dữ liệu bất thường (Edge Cases):**
+   - Trong dữ liệu hiện tại, `uk_conversation_customer_store` đảm bảo không có 2 dòng trùng `(customer_id, store_id)`.
+   - Khi backfill, join `stores` **không lọc `deleted_at IS NULL`** để không làm mất participant của hội thoại lịch sử nếu Store đã từng bị soft-delete.
+   - Nếu có bản ghi `messages` bất thường mà `sender_id` không khớp cả `c.customer_id` lẫn `s.user_id` (hoặc tin `SYSTEM`), giữ mặc định `sender_identity_type = 'USER'`, `sender_store_id = NULL` (không làm fail migration).
+   - Nếu trong DB tồn tại dữ liệu vi phạm tự chat lịch sử (`c.customer_id = s.user_id`), `uk_conv_participant_key` không bị trùng vì `'USER:5' != 'STORE:2'`, nhưng `participant_pair_key` vẫn duy nhất (`'STORE:2|USER:5'`) nên migration không bị gãy; các hội thoại mới sẽ bị chặn ở Service.
+4. **Bước 4 — Enforce Constraints sau backfill:**
+   - Sau khi xác nhận không còn `participant_pair_key IS NULL`:
+     - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
+     - `ALTER TABLE conversations ADD UNIQUE KEY uk_conversations_pair_key (participant_pair_key);`
 
----
+### 10.2. Giới hạn Rollback
 
-## 7. Frontend Architecture
-
-1. **MSG-01 (Sửa đồng bộ Avatar):**
-   - Cập nhật `ConversationList.jsx` và `ChatThread.jsx` dùng `counterparty.avatarUrl` (hoặc `customerAvatarUrl` / `storeLogoUrl`) kèm `onError` fallback về initials/`<Store />`/`<User />`.
-   - Thêm avatar nhỏ bên cạnh tin nhắn của đối phương trong `ChatThread.jsx`.
-   - Invalidate `CONVERSATIONS_QUERY_KEY` và `['chat', 'messages']` khi `AccountPage` cập nhật avatar hoặc `SellerStorePage` cập nhật logo.
-2. **MSG-02 (Hội thoại tự do & Chọn danh tính):**
-   - Mở quyền `/messages` trong `AppRouter.jsx` cho cả `ADMIN` (`allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']}`) và hiển thị menu `Tin nhắn` cho `ADMIN` trong `navigationConfig.js`.
-   - Thêm nút **"Tin nhắn mới"** trên `MessagesPage.jsx` / `ConversationList.jsx`: nếu user là `SELLER` có Store `ACTIVE`, hiển thị bộ chọn danh tính gửi (**Cá nhân** vs **Cửa hàng**) trước khi tìm/chọn người nhận.
-   - Hiển thị badge phân biệt rõ ràng danh tính (`Cá nhân`, `Shop`, `Quản trị`) trên danh sách hội thoại và header.
-3. **MSG-03 & MSG-04 (Media + Xóa/Thu hồi):**
-   - Bổ sung nút chọn ảnh/video trong Composer (`ChatThread.jsx`) tái sử dụng `mediaApi.uploadMedia(file, 'CHAT_MEDIA', { onUploadProgress })` + `mediaValidation.js`.
-   - Hiển thị thumbnail ảnh (click mở lightbox) và video player gọn trong bong bóng chat.
-   - Menu thao tác trên từng tin nhắn (`...`): `Xóa ở phía tôi` (mọi tin nhắn trong hội thoại) và `Thu hồi` (chỉ tin của mình).
-4. **MSG-05 (Realtime & Trạng thái đã đọc):**
-   - Chuyển dần từ offset pagination sang cursor pagination (`beforeMessageId`) để tránh trùng/nhảy tin nhắn khi có tin mới.
-   - Hiển thị badge `unreadCount` trên danh sách hội thoại và `Đã xem` ở tin nhắn cuối cùng của mình.
-
----
-
-## 8. Media Lifecycle
-
-- **Upload:** Frontend upload file qua `POST /api/v1/media/upload` với `purpose = CHAT_MEDIA` → tạo `MediaFile` trạng thái `PENDING_ATTACH` (TTL 24h nếu user không bấm gửi).
-- **Gửi tin nhắn (`sendMessage`):** Backend gọi `MediaLinkService.attachMedia(userId, MediaEntityType.MESSAGE, message.getId(), items)` trong cùng transaction lưu `Message` → `MediaFile` chuyển sang `ATTACHED`, `expires_at = null`.
-- **Xóa phía mình:** Chỉ ẩn tin nhắn với `currentUserId` qua `message_user_deletions`. **Không detach `MediaLink`**, đảm bảo người còn lại vẫn xem được ảnh/video.
-- **Thu hồi với mọi người:**
-  - Cập nhật `messages.recalled_at = now`, `messages.content = ''` (hoặc giữ nguyên trạng thái thu hồi, API không trả về `content`/`attachments` nữa).
-  - Gọi `MediaLinkService.detachMedia(userId, MediaEntityType.MESSAGE, messageId, mediaIds)`.
-  - Nếu `MediaFile` không còn `MediaLink` nào khác và không `snapshotProtected`, `MediaLinkService` tự chuyển sang `PENDING_DELETE` và đẩy vào `media_delete_outbox` để worker xóa file trên Cloudflare R2.
-
----
-
-## 9. Security & Authorization
-
-1. **IDOR Prevention:** Mọi API `GET/POST/PUT/DELETE /api/v1/conversations/{id}/...` đều phải xác thực `currentUserId` từ `CustomUserDetails` (tuyệt đối không nhận `userId` từ client) và kiểm tra `conversation_participants` có tồn tại bản ghi khớp `user_id = currentUserId` (và nếu là `STORE` participant, kiểm tra `store.user.id == currentUserId && store.deletedAt == null`).
-2. **Quyền chọn danh tính `STORE`:** Khi `senderIdentityType = STORE`, Backend phải truy vấn Store thuộc `currentUserId` (`storeRepository.findByUserId(currentUserId)`), kiểm tra `StoreStatus.ACTIVE` và `deletedAt == null` — không tin `senderStoreId` từ client.
-3. **Quyền Media:** `MediaLinkService.attachMedia` đã kiểm tra `media.getOwner().getId().equals(actorUserId)` và `purpose == CHAT_MEDIA` tương thích `MediaEntityType.MESSAGE`. Nếu dùng `MediaVisibility.PRIVATE`, `MediaAccessService` chỉ cấp signed URL khi `actorUserId` là thành viên của `conversation` chứa `message` đó.
-4. **Quyền Xóa / Thu hồi:**
-   - Xóa phía mình: thành viên hợp lệ của hội thoại.
-   - Thu hồi với mọi người: chỉ người gửi thực sự (`message.sender.id.equals(currentUserId)`), và chặn thu hồi tin `SYSTEM`.
-5. **Bảo vệ thông tin nhạy cảm:** API tìm kiếm đối tượng chat và DTO hội thoại chỉ trả về `id`, `displayName`, `avatarUrl`/`logoUrl`, `identityType` — không lộ `email`, `phone` hay `passwordHash`.
-
----
-
-## 10. Migration Strategy (Backward Compatibility)
-
-1. **Flyway Migration (mới, chỉ tạo khi được phê duyệt):**
-   - Bước 1 (Additive): Thêm cột `participant_pair_key` (nullable) vào `conversations`, tạo bảng `conversation_participants`, thêm cột vào `messages`, tạo bảng `message_user_deletions`.
-   - Bước 2 (Backfill SQL): Với mỗi dòng `conversations(id, customer_id, store_id)` hiện có:
-     - Chèn 2 dòng vào `conversation_participants`: `(conv_id, 'USER', customer_id, NULL)` và `(conv_id, 'STORE', store.user_id, store_id)`.
-     - Cập nhật `participant_pair_key = CONCAT('STORE:', LEAST/..., ...)` (chuẩn hóa thứ tự cặp `(USER:customer_id, STORE:store_id)`).
-     - Cập nhật `messages.sender_identity_type = 'STORE'`, `messages.sender_store_id = c.store_id` cho các tin nhắn có `sender_id == store.user_id`, và `'USER'` cho các tin nhắn của `customer_id`.
-   - Bước 3 (Nới lỏng `conversations`): Cho phép `customer_id` và `store_id` nullable để các hội thoại `USER ↔ USER` hoặc `STORE ↔ STORE` mới không bị vướng constraint `NOT NULL` cũ (giữ `uk_conversations_pair_key` làm ràng buộc duy nhất mới).
+- **Trước khi phát sinh hội thoại mới (`USER ↔ USER`, `STORE ↔ STORE`):** Có thể rollback code và giữ nguyên bảng/cột mở rộng hoặc hạ cấp nếu cần.
+- **Sau khi đã phát sinh hội thoại mới (`customer_id IS NULL` hoặc `store_id IS NULL`):** **Không thể rollback tự động** về schema `NOT NULL` cũ mà không mất hoặc hỏng dữ liệu hội thoại mới. Cần backup DB trước khi chạy migration trên production.
 
 ---
 
 ## 11. Phased Implementation Roadmap
 
-| Giai đoạn | Mục tiêu | Backend | Frontend | Tiêu chí nghiệm thu chính |
-|---|---|---|---|---|
-| **MSG-01** | Sửa đồng bộ Avatar (Zero DB change) | Thêm `customerAvatarUrl` vào `ConversationResponse`; thêm `senderAvatarUrl` vào `MessageResponse`. | Render avatar live cho cả Customer & Store ở list, header, message; invalidate chat cache khi đổi avatar/logo. | Đổi avatar User hoặc logo Store → F5 hoặc quay lại `/messages` thấy ảnh mới ngay lập tức. |
-| **MSG-02** | Chat tự do & 2 danh tính | Migration `conversation_participants`, `participant_pair_key`; mở `SecurityConfig` cho `ADMIN`; cập nhật `ChatService` hỗ trợ `USER`/`STORE` identity; API tìm đối tượng chat. | Mở `/messages` cho `ADMIN`; UI chọn danh tính Cá nhân/Shop khi tạo hội thoại mới; badge phân biệt danh tính. | Tạo được đủ 6 cặp chat theo yêu cầu; chặn IDOR và chặn giả danh Store người khác. |
-| **MSG-03** | Gửi Ảnh & Video qua Media/R2 | Thêm `MediaPurpose.CHAT_MEDIA`, `MediaEntityType.MESSAGE`, `MessageType.VIDEO`; cập nhật `sendMessage` attach media; hỗ trợ signed URL nếu `PRIVATE`. | Nút đính kèm ảnh/video, progress upload, preview ảnh/video trong luồng chat. | Gửi ảnh (≤5MB) & video (≤50MB) thành công; từ chối file sai định dạng/quá dung lượng. |
-| **MSG-04** | Xóa phía mình & Thu hồi | Bảng `message_user_deletions`, cột `recalled_at`; API delete-for-me & recall; `recall` gọi `MediaLinkService.detachMedia`. | Menu thao tác tin nhắn (`Xóa ở phía tôi`, `Thu hồi`); UI hiển thị "Tin nhắn đã được thu hồi". | Xóa phía mình chỉ ẩn với người xóa & giữ media cho người kia; thu hồi ẩn với cả 2 & enqueue `MediaDeleteOutbox`. |
-| **MSG-05** | Realtime, Đã đọc & Cursor Pagination | API `PUT /read`, `unreadCount`; cursor pagination (`beforeId`); WebSocket/STOMP (nếu được phê duyệt) hoặc tối ưu polling. | Badge `unreadCount`, trạng thái `Đã xem`, cuộn tải tin cũ mượt không trùng lặp. | Tin nhắn mới tự đẩy xuống cuối; đọc tin cập nhật `unreadCount` về 0. |
+| Giai đoạn | Trạng thái | Mục tiêu | Phạm vi chính |
+|---|---|---|---|
+| **MSG-01** | **Completed / Accepted** | Sửa đồng bộ Avatar (Zero DB change) | `ConversationResponse.customerAvatarUrl`, `MessageResponse.senderAvatarUrl`, `ConversationAvatar`, `ParticipantAvatar`, invalidate cache chat. |
+| **MSG-02** | **Approved Rules / Design Ready** | Hội thoại Participant Identity & Chat tự do | `conversation_participants`, `participant_pair_key`, `messages.sender_identity_type`, `ADMIN` chat, Seller chọn `USER`/`STORE`, `GET /conversations/targets`. |
+| **MSG-03** | Proposal | Gửi Ảnh & Video qua Media/R2 | `MediaPurpose.CHAT_MEDIA`, `MediaEntityType.MESSAGE`, `MessageType.VIDEO`. |
+| **MSG-04** | Proposal | Xóa phía mình & Thu hồi | `message_user_deletions`, `recalled_at`, detach MediaLink & Outbox. |
+| **MSG-05** | Proposal | Realtime, Đã đọc & Cursor Pagination | `unreadCount`, `PUT /read`, cursor pagination, WebSocket/STOMP (nếu duyệt). |
 
 ---
 
-## 12. Test Strategy & Acceptance Criteria
+## 12. Test Strategy & Acceptance Criteria (MSG-02)
 
-- **Backend Integration Tests (`ChatIntegrationTest` mở rộng):**
-  - Avatar sync: cập nhật `User.avatarUrl` / `Store.logoUrl` → `GET /conversations` và `GET /conversations/{id}/messages` trả về URL mới.
-  - Identity & Scope: kiểm tra đủ 6 cặp hội thoại hợp lệ; chặn User không sở hữu Store gửi danh nghĩa `STORE` (`403`); chặn truy cập hội thoại người khác (`403`); chống tạo trùng hội thoại song song (`participant_pair_key`).
-  - Media: attach `CHAT_MEDIA` thành công; từ chối media của user khác hoặc sai purpose; xóa phía mình giữ nguyên `MediaLink`; thu hồi gỡ `MediaLink` và tạo `MediaDeleteOutbox`.
-  - Read status: cập nhật `last_read_message_id` chỉ cho phép đối với thành viên hội thoại.
-- **Frontend Verification:**
-  - `oxlint` (0 errors), `vite build` pass, kiểm thử thủ công trên Desktop và Mobile responsive cho từng giai đoạn.
+### 12.1. Backend Integration Tests (`ChatIntegrationTest` mở rộng)
+
+1. **Đủ các cặp danh tính hợp lệ:**
+   - `CUSTOMER (USER) ↔ CUSTOMER (USER)`
+   - `CUSTOMER (USER) ↔ SELLER (USER)`
+   - `CUSTOMER (USER) ↔ STORE`
+   - `SELLER (USER) ↔ SELLER (USER)`
+   - `SELLER (USER) ↔ STORE`
+   - `STORE ↔ STORE`
+   - `ADMIN (USER) ↔ CUSTOMER / SELLER / STORE`
+2. **Seller dùng 2 danh tính độc lập:**
+   - Seller A dùng `USER` identity nhắn với `STORE B`, sau đó dùng `STORE A` nhắn với `STORE B` → tạo ra **2 `conversationId` độc lập**, lịch sử tin nhắn không bị trộn lẫn, `senderIdentityType` và `senderAvatarUrl` của mỗi hội thoại hiển thị đúng (`User.avatarUrl` vs `Store.logoUrl`).
+3. **Bảo mật & Chống giả danh / Tự chat:**
+   - Seller không thể tạo hội thoại `STORE` bằng Store của người khác hoặc khi Store không `ACTIVE` (`403`/`404`).
+   - Chặn `USER ↔ chính USER` (`409 CANNOT_CHAT_SELF`).
+   - Chặn `STORE ↔ chính STORE` (`409 CANNOT_CHAT_SELF`).
+   - Chặn Seller dùng `USER` identity nhắn với chính Store mình sở hữu (`409 CANNOT_CHAT_OWN_STORE`).
+   - IDOR: User ngoài cuộc hội thoại gọi `GET/POST .../messages` nhận `403 ACCESS_DENIED`.
+4. **Concurrency & Backward Compatibility:**
+   - Tạo đồng thời cùng một cặp danh tính trên nhiều thread → chỉ tạo 1 conversation duy nhất theo `uk_conversations_pair_key`, không lỗi rollback.
+   - Client cũ gửi `POST /api/v1/conversations` với `{ storeId }` vẫn hoạt động đúng (`201`/`200`).
+   - Dữ liệu lịch sử `Customer ↔ Store` sau backfill đọc/gửi tiếp bình thường, đúng `myParticipant` / `counterparty`.
+5. **Targets API:** `GET /api/v1/conversations/targets` trả về đúng danh sách hợp lệ và **không** chứa `email`/`phone`.
+
+### 12.2. Frontend Verification
+
+- `oxlint` (0 errors), `vite build` pass.
+- Kiểm thử UI Desktop/Mobile: `ADMIN` truy cập `/messages`, Seller chọn danh tính khi tạo hội thoại mới, phân biệt badge Cá nhân / Shop trong danh sách và header, luồng `Chat với Shop` từ trang sản phẩm hoạt động bình thường.
 
 ---
 
 ## 13. Open Questions / Decisions Required
 
-Chủ dự án cần phê duyệt các điểm sau trước khi bắt đầu **MSG-01 / MSG-02**:
+Các câu hỏi nghiệp vụ của **MSG-02** đã được chủ dự án phê duyệt toàn bộ. Các điểm sau chỉ còn chờ xác nhận cho **MSG-03 / MSG-04 / MSG-05** (hoặc chi tiết UX nhỏ của MSG-02 khi triển khai):
 
-1. **Giới hạn thời gian Thu hồi tin nhắn (MSG-04):** Tin nhắn có bị giới hạn thời gian thu hồi (ví dụ: chỉ trong vòng **15 phút** / **24 giờ** sau khi gửi) hay được thu hồi **bất kỳ lúc nào**?
-2. **Quyền hiển thị Media trong Chat (`PRIVATE` vs `PUBLIC` — MSG-03):**
-   - *Đề xuất:* Dùng `MediaVisibility.PRIVATE` + signed URL (`MediaAccessService`) để ảnh/video riêng tư giữa 2 người không bị truy cập công khai qua URL R2. Bạn có đồng ý `PRIVATE` không?
-3. **Số lượng file mỗi tin nhắn & dung lượng (MSG-03):** Một tin nhắn được gửi tối đa bao nhiêu ảnh/video cùng lúc (ví dụ: tối đa 5 ảnh hoặc 1 video), và giữ giới hạn hiện tại của `MediaUploadProperties` (ảnh ≤ 5 MB, video ≤ 50 MB) chứ?
-4. **Quy tắc Seller chuyển danh tính với cùng một đối tác (MSG-02):**
-   - Nếu `Seller A` đã có hội thoại `USER A ↔ STORE B`, sau đó muốn nhắn dưới danh nghĩa `STORE A ↔ STORE B`, hệ thống tạo **2 hội thoại tách biệt** theo từng cặp danh tính (khuyến nghị) hay gộp chung 1 hội thoại?
-   - Có cho phép Seller dùng tài khoản cá nhân nhắn vào **chính Store của mình** không, hay giữ quy tắc chặn `CANNOT_CHAT_OWN_STORE`?
-5. **Cơ chế Realtime cho MSG-05:** Bạn muốn giữ REST polling nâng cao (cursor + `unreadCount`, ít rủi ro hạ tầng) hay phê duyệt bổ sung `spring-boot-starter-websocket` (STOMP/SockJS) cho MSG-05?
-6. **Gói triển khai đầu tiên:** Bạn có phê duyệt triển khai **MSG-01 (Sửa đồng bộ Avatar)** trước thành một Slice độc lập (không cần migration DB) ngay sau khi duyệt tài liệu này không?
+1. **(MSG-02 UX):** Trong `GET /api/v1/conversations/targets`, khi `CUSTOMER` hoặc `ADMIN` tìm kiếm người dùng để chat, có cần ẩn/hiện vai trò (`Khách hàng`, `Người bán`, `Quản trị viên`) không, hay hiển thị chung là `Thành viên` / `Quản trị viên`?
+2. **(MSG-03):** Quyền hiển thị Media trong Chat dùng `MediaVisibility.PRIVATE` + signed URL (`MediaAccessService`) hay `PUBLIC`? Và tối đa bao nhiêu file mỗi tin nhắn?
+3. **(MSG-04):** Tin nhắn có bị giới hạn thời gian thu hồi (ví dụ 15 phút / 24 giờ) hay được thu hồi bất kỳ lúc nào?
+4. **(MSG-05):** Giữ REST polling nâng cao (`unreadCount` + cursor) hay phê duyệt bổ sung `spring-boot-starter-websocket` (STOMP/SockJS)?
