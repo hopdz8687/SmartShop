@@ -10,6 +10,7 @@ export const MEDIA_PURPOSES = [
   'STORE_REVIEW',
   'RETURN_EVIDENCE',
   'VIDEO_SHOPPING',
+  'CHAT_MEDIA',
 ]
 
 const IMAGE_ONLY_PURPOSES = new Set([
@@ -26,6 +27,7 @@ const VIDEO_SUPPORTED_PURPOSES = new Set([
   'STORE_REVIEW',
   'RETURN_EVIDENCE',
   'VIDEO_SHOPPING',
+  'CHAT_MEDIA',
 ])
 
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp'])

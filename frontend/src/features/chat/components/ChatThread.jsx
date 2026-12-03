@@ -5,6 +5,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ChevronUp,
+  ImagePlus,
   Loader2,
   MessageSquare,
   Send,
@@ -15,12 +16,19 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { chatApi } from '@/features/chat/api/chatApi'
+import { ChatMediaPreviewStrip } from '@/features/chat/components/ChatMediaPreviewStrip'
+import { ChatMessageMedia } from '@/features/chat/components/ChatMessageMedia'
 import {
   useConversationMessagesQuery,
   useSendMessageMutation,
 } from '@/features/chat/hooks/useChat'
 import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
 import { sendMessageSchema } from '@/features/chat/schemas/chatSchema'
+import { useMediaUpload } from '@/features/media/hooks/useMediaUpload'
+import {
+  getDefaultAcceptForPurpose,
+  validateMediaFile,
+} from '@/features/media/utils/mediaValidation'
 
 function formatMessageTime(value) {
   if (!value) return ''
@@ -91,10 +99,12 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
   const conversationId = conversation?.id
   const [draft, setDraft] = useState('')
   const [sendError, setSendError] = useState(null)
+  const [localMediaError, setLocalMediaError] = useState(null)
   const [olderMessages, setOlderMessages] = useState([])
   const [nextOlderPage, setNextOlderPage] = useState(1)
   const [loadingOlder, setLoadingOlder] = useState(false)
 
+  const fileInputRef = useRef(null)
   const scrollContainerRef = useRef(null)
   const bottomAnchorRef = useRef(null)
   const shouldStickToBottomRef = useRef(true)
@@ -102,6 +112,10 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
 
   const messagesQuery = useConversationMessagesQuery(conversationId, { size: 30 })
   const sendMutation = useSendMessageMutation(conversationId)
+  const mediaUpload = useMediaUpload({
+    purpose: 'CHAT_MEDIA',
+    maxFiles: 5,
+  })
 
   const pageZeroData = messagesQuery.data?.data
   const hasMoreOlder = pageZeroData
@@ -170,27 +184,91 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     }
   }
 
+  const handleFilesSelected = async (e) => {
+    const selectedFiles = Array.from(e.target.files || []).filter(Boolean)
+    e.target.value = ''
+    if (selectedFiles.length === 0) return
+
+    setSendError(null)
+    setLocalMediaError(null)
+    mediaUpload.clearValidationError()
+
+    const activeVideoCount = mediaUpload.items.filter(
+      (entry) =>
+        (entry.status === 'success' || entry.status === 'uploading') &&
+        entry.mediaType === 'VIDEO',
+    ).length
+
+    let remainingVideoSlots = Math.max(0, 1 - activeVideoCount)
+    const filesToQueue = []
+    let skippedExtraVideo = false
+
+    for (const file of selectedFiles) {
+      const check = validateMediaFile(file, 'CHAT_MEDIA')
+      if (check.valid && check.mediaType === 'VIDEO') {
+        if (remainingVideoSlots <= 0) {
+          skippedExtraVideo = true
+          continue
+        }
+        remainingVideoSlots -= 1
+      }
+      filesToQueue.push(file)
+    }
+
+    if (skippedExtraVideo) {
+      setLocalMediaError('Mỗi tin nhắn chỉ được đính kèm tối đa 1 video.')
+    }
+
+    if (filesToQueue.length > 0) {
+      await mediaUpload.uploadFiles(filesToQueue)
+    }
+  }
+
+  const hasFailedMedia = mediaUpload.items.some((entry) => entry.status === 'error')
+  const readyMediaIds = mediaUpload.uploadedMedia.map((item) => item.mediaId)
+  const activeUploadCount = mediaUpload.items.filter(
+    (entry) => entry.status === 'success' || entry.status === 'uploading',
+  ).length
+
   const handleSend = () => {
     if (!conversationId || sendMutation.isPending) return
     if (conversation?.status !== 'OPEN') return
+    if (mediaUpload.isUploading) {
+      setSendError('Vui lòng đợi tải tệp lên hoàn tất trước khi gửi.')
+      return
+    }
+    if (hasFailedMedia) {
+      setSendError('Có tệp tải lên thất bại. Vui lòng thử lại hoặc xóa tệp lỗi trước khi gửi.')
+      return
+    }
 
-    const parsed = sendMessageSchema.safeParse({ content: draft })
+    const parsed = sendMessageSchema.safeParse({
+      content: draft,
+      mediaIds: readyMediaIds,
+    })
     if (!parsed.success) {
       setSendError(parsed.error.issues[0]?.message || 'Nội dung tin nhắn không hợp lệ.')
       return
     }
 
     setSendError(null)
-    const contentToSend = parsed.data.content
     shouldStickToBottomRef.current = true
-    sendMutation.mutate(contentToSend, {
-      onSuccess: () => {
-        setDraft('')
+    sendMutation.mutate(
+      {
+        content: parsed.data.content || undefined,
+        mediaIds: readyMediaIds,
       },
-      onError: (err) => {
-        setSendError(err?.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.')
+      {
+        onSuccess: () => {
+          setDraft('')
+          setLocalMediaError(null)
+          mediaUpload.reset()
+        },
+        onError: (err) => {
+          setSendError(err?.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.')
+        },
       },
-    })
+    )
   }
 
   const handleKeyDown = (e) => {
@@ -231,7 +309,12 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     myDisplayName,
   } = resolveParticipantDisplay(conversation, currentUserId)
   const isClosed = conversation.status !== 'OPEN'
-  const canSend = !isClosed && draft.trim().length > 0 && !sendMutation.isPending
+  const canSend =
+    !isClosed &&
+    !sendMutation.isPending &&
+    !mediaUpload.isUploading &&
+    !hasFailedMedia &&
+    (draft.trim().length > 0 || readyMediaIds.length > 0)
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -430,13 +513,20 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                           </span>
                         )}
                         <div
-                          className={`w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-2xs ${
+                          className={`w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
                             isOwn
                               ? 'rounded-br-sm bg-primary text-primary-foreground'
                               : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
                           }`}
                         >
-                          {msg.content}
+                          {Array.isArray(msg.media) && msg.media.length > 0 && (
+                            <div className={msg.content ? 'mb-2' : ''}>
+                              <ChatMessageMedia media={msg.media} isOwn={isOwn} />
+                            </div>
+                          )}
+                          {msg.content && (
+                            <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                          )}
                         </div>
                         <span className="mt-1 px-1 text-[10px] text-muted-foreground tabular-nums">
                           {formatMessageTime(msg.createdAt)}
@@ -471,46 +561,87 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
             Cuộc hội thoại này đã đóng và không thể gửi thêm tin nhắn.
           </p>
         ) : (
-          <div className="flex items-end gap-2">
-            <div className="relative flex-1">
-              <textarea
-                rows={1}
-                maxLength={5000}
-                value={draft}
-                onChange={(e) => {
-                  setDraft(e.target.value)
-                  if (sendError) setSendError(null)
-                }}
-                onKeyDown={handleKeyDown}
-                disabled={sendMutation.isPending}
-                placeholder="Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)"
-                aria-label="Nhập nội dung tin nhắn"
-                className="max-h-32 min-h-[42px] w-full resize-none rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm shadow-2xs transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-              />
-              {draft.length > 4000 && (
-                <span className="mt-0.5 block text-right text-[10px] text-muted-foreground tabular-nums">
-                  {draft.length}/5000
-                </span>
-              )}
-            </div>
+          <>
+            <ChatMediaPreviewStrip
+              items={mediaUpload.items}
+              validationError={localMediaError || mediaUpload.validationError}
+              onClearValidationError={() => {
+                setLocalMediaError(null)
+                mediaUpload.clearValidationError()
+              }}
+              onRemove={(itemId) => {
+                setLocalMediaError(null)
+                mediaUpload.removeItem(itemId)
+              }}
+              onRetry={(itemId) => {
+                setSendError(null)
+                mediaUpload.retryItem(itemId)
+              }}
+              disabled={sendMutation.isPending}
+            />
 
-            <motion.div whileTap={{ scale: canSend ? 0.96 : 1 }}>
+            <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={getDefaultAcceptForPurpose('CHAT_MEDIA')}
+                onChange={handleFilesSelected}
+                className="hidden"
+              />
               <Button
                 type="button"
-                onClick={handleSend}
-                disabled={!canSend}
-                aria-label="Gửi tin nhắn"
-                className="h-[42px] cursor-pointer rounded-xl px-4 font-semibold shadow-xs"
+                variant="outline"
+                size="icon"
+                disabled={sendMutation.isPending || activeUploadCount >= 5}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Đính kèm ảnh hoặc video"
+                title="Đính kèm ảnh (tối đa 5) hoặc video (tối đa 1)"
+                className="h-[42px] w-[42px] shrink-0 cursor-pointer rounded-xl"
               >
-                {sendMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Send className="size-4" aria-hidden="true" />
-                )}
-                <span className="hidden sm:inline">Gửi</span>
+                <ImagePlus className="size-4 text-primary" aria-hidden="true" />
               </Button>
-            </motion.div>
-          </div>
+
+              <div className="relative min-w-0 flex-1">
+                <textarea
+                  rows={1}
+                  maxLength={5000}
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value)
+                    if (sendError) setSendError(null)
+                  }}
+                  onKeyDown={handleKeyDown}
+                  disabled={sendMutation.isPending}
+                  placeholder="Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)"
+                  aria-label="Nhập nội dung tin nhắn"
+                  className="max-h-32 min-h-[42px] w-full resize-none rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm shadow-2xs transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                {draft.length > 4000 && (
+                  <span className="mt-0.5 block text-right text-[10px] text-muted-foreground tabular-nums">
+                    {draft.length}/5000
+                  </span>
+                )}
+              </div>
+
+              <motion.div whileTap={{ scale: canSend ? 0.96 : 1 }}>
+                <Button
+                  type="button"
+                  onClick={handleSend}
+                  disabled={!canSend}
+                  aria-label="Gửi tin nhắn"
+                  className="h-[42px] shrink-0 cursor-pointer rounded-xl px-4 font-semibold shadow-xs"
+                >
+                  {sendMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Send className="size-4" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">Gửi</span>
+                </Button>
+              </motion.div>
+            </div>
+          </>
         )}
       </div>
     </div>

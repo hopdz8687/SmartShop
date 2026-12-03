@@ -2257,3 +2257,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - [ChatMediaIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatMediaIntegrationTest.java) + `ChatIntegrationTest` + `MediaAccessUrlIntegrationTest`: `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0`.
   - Toàn bộ backend test suite: `Tests run: 293, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - Lưu ý: `StorageProvider` được mock trong integration test (chưa test trực tiếp R2 bucket thật). Chưa triển khai Frontend MSG-03C.
+
+### MSG-03C – Frontend: Chat Media (Image / Video) (04/12/2026)
+- **Trạng thái**: Hoàn thành – chờ nghiệm thu (chưa commit/push).
+- **Thay đổi Frontend**:
+  - [mediaValidation.js](file:///c:/Projects/SmartShop/frontend/src/features/media/utils/mediaValidation.js): bổ sung `CHAT_MEDIA` vào `MEDIA_PURPOSES` và `VIDEO_SUPPORTED_PURPOSES` (ảnh JPG/PNG/WebP tối đa 5 MB, video MP4/WebM tối đa 50 MB).
+  - [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js) & [chatSchema.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/schemas/chatSchema.js): mở rộng `sendMessage` và `sendMessageSchema` hỗ trợ text-only (`{ content }`), media-only (`{ mediaIds }`) và text + media (`{ content, mediaIds }`).
+  - [ChatMediaPreviewStrip.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatMediaPreviewStrip.jsx) (tạo mới): hiển thị preview ảnh/video trước khi gửi, dung lượng, tiến trình upload `0–100%`, trạng thái `Sẵn sàng`, nút xóa và nút `Thử lại` khi lỗi.
+  - [ChatMessageMedia.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatMessageMedia.jsx) (tạo mới): sắp xếp `msg.media` theo `displayOrder`, lấy Signed URL qua `useMediaAccessUrlQuery(mediaId)` (không lưu `localStorage`/`sessionStorage`), render grid ảnh + Lightbox phóng to (đóng bằng `X`/`Escape`, chuyển ảnh `ArrowLeft`/`ArrowRight`), render video `<video controls playsInline preload="metadata">` và nút `Thử lại` / `Lấy lại liên kết` khi URL hết hạn hoặc lỗi.
+  - [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx): tích hợp `useMediaUpload({ purpose: 'CHAT_MEDIA', maxFiles: 5 })`, nút đính kèm ảnh/video, kiểm tra tối đa 5 file và tối đa 1 video, giữ nguyên `Enter`/`Shift+Enter`, và giữ nguyên `draft` cùng `mediaIds` đã upload nếu `sendMessage` thất bại để gửi lại không cần upload lại.
+- **Kiểm tra**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): PASS (0 errors, 4 warnings có sẵn ở file khác).
+  - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.94s).
+  - Node check `mediaValidation.js` cho `CHAT_MEDIA`: `CHAT_MEDIA_VALIDATION_PASSED`.
+  - Chưa chạy kiểm thử trình duyệt trực tiếp (live browser E2E trên Desktop/Mobile với Backend và R2).

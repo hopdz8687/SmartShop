@@ -43,10 +43,15 @@ export const chatApi = {
     return res.data
   },
 
-  async sendMessage(conversationId, content) {
-    const res = await apiClient.post(`/conversations/${conversationId}/messages`, {
-      content,
-    })
+  async sendMessage(conversationId, payload) {
+    const body =
+      typeof payload === 'string'
+        ? { content: payload }
+        : {
+            ...(payload?.content ? { content: payload.content } : {}),
+            ...(payload?.mediaIds?.length ? { mediaIds: payload.mediaIds } : {}),
+          }
+    const res = await apiClient.post(`/conversations/${conversationId}/messages`, body)
     return res.data
   },
 }
