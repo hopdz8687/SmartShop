@@ -2007,3 +2007,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử responsive trực tiếp trên trình duyệt ở các kích thước `375px`, `390px`, `768px`, `1366px`, `1920px` trong phiên này.
 - **Trạng thái tiếp theo**: **VD-04E hoàn thành – chờ kiểm thử thủ công / VD-05** (chưa commit/push).
+
+---
+
+## Account Profile & Avatar Management (AC-01A)
+
+### AC-01A (Slice 1) – Backend Profile & Avatar Management (03/12/2026)
+
+- **Phạm vi**: Backend (`backend/`) triển khai API cập nhật hồ sơ (`fullName`, `phone`) và ảnh đại diện (`avatarUrl` qua `MediaLinkService`); không thay đổi Database schema, chưa triển khai Frontend.
+- **DTO, Service, Controller & Security**:
+  - `UpdateProfileRequest.java`: `fullName` (`@NotBlank`, tối đa 150 ký tự), `phone` (tùy chọn, tối đa 20 ký tự, chuỗi rỗng chuẩn hóa thành `null`).
+  - `UpdateAvatarRequest.java`: `mediaId` (`@NotNull`).
+  - `UserService.java`: thêm `updateProfile(userId, request)` và `updateAvatar(userId, mediaId)` (`@Transactional`, `lockByIdForUpdate`, kiểm tra `ACTIVE` & `deletedAt == null`, idempotent nếu trùng `mediaId`, detach avatar cũ trước khi attach avatar mới qua `MediaLinkService`, cập nhật `users.avatar_url` từ `StorageProvider.buildPublicUrl`, rollback toàn bộ nếu attach lỗi).
+  - `UserController.java`: thêm `PUT /api/v1/users/me` và `PUT /api/v1/users/me/avatar`.
+  - `SecurityConfig.java`: phân quyền `/api/v1/users/me`, `/api/v1/users/me/avatar` cho `CUSTOMER`, `SELLER`, `ADMIN`.
+- **Kiểm thử thực tế**:
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=UserProfileIntegrationTest,MediaLinkServiceIntegrationTest" test` (với MariaDB thực tế): **13/13 passed** (`UserProfileIntegrationTest`: 2, `MediaLinkServiceIntegrationTest`: 11; `0 failures`, `0 errors`, `0 skipped`), **BUILD SUCCESS** (24.893 s).
+- **Trạng thái tiếp theo**: **AC-01A Slice 1 hoàn thành – chờ duyệt để chuyển sang Slice 2 (Frontend Profile & Crop 1:1 UI)** (chưa commit/push).

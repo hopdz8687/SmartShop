@@ -74,7 +74,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/seller/**").hasRole("SELLER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/shipping-providers").hasAnyRole("SELLER", "ADMIN")
-                .requestMatchers("/api/v1/users/me").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers("/api/v1/users/me", "/api/v1/users/me/avatar").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/me/videos").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/videos").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/videos/{videoId}").hasAnyRole("CUSTOMER", "SELLER")
