@@ -138,13 +138,21 @@ CREATE TABLE conversation_participants (
   KEY idx_conv_participants_store (store_id, conversation_id),
   CONSTRAINT fk_conv_participants_conv FOREIGN KEY (conversation_id) REFERENCES conversations(id),
   CONSTRAINT fk_conv_participants_user FOREIGN KEY (user_id) REFERENCES users(id),
-  CONSTRAINT fk_conv_participants_store FOREIGN KEY (store_id) REFERENCES stores(id)
+  CONSTRAINT fk_conv_participants_store FOREIGN KEY (store_id) REFERENCES stores(id),
+  CONSTRAINT chk_conv_participant_slot CHECK (participant_slot IN (1, 2)),
+  CONSTRAINT chk_conv_participant_identity_store CHECK (
+    (identity_type = 'USER' AND store_id IS NULL)
+    OR (identity_type = 'STORE' AND store_id IS NOT NULL)
+  )
 ) ENGINE=InnoDB;
 ```
 
 **Giải thích thiết kế & xử lý bẫy kỹ thuật MySQL/MariaDB:**
-1. **Chống lỗi `UNIQUE` có cột `NULL` trên MySQL/MariaDB:** Trong MySQL/MariaDB, `UNIQUE(conversation_id, identity_type, user_id, store_id)` vẫn cho phép chèn trùng 2 dòng có `store_id = NULL` vì `NULL != NULL`. Do đó, sử dụng cột **`participant_key VARCHAR(64) NOT NULL`** (giá trị chuẩn hóa `'USER:' + user_id` hoặc `'STORE:' + store_id`) kết hợp `UNIQUE KEY uk_conv_participant_key (conversation_id, participant_key)` để đảm bảo duy nhất tuyệt đối ở tầng DB.
-2. **Đảm bảo một conversation luôn có đúng 2 participant identity:** Dùng `participant_slot TINYINT NOT NULL` (giá trị `1` hoặc `2`, kèm `CHECK (participant_slot IN (1, 2))` ở tầng ứng dụng/DB) và `UNIQUE KEY uk_conv_participant_slot (conversation_id, participant_slot)`. Tầng `ChatService` luôn tạo đủ 2 dòng (`slot = 1` và `slot = 2`) trong cùng transaction tạo `Conversation`.
+1. **Chống lỗi `UNIQUE` có cột `NULL` trên MySQL/MariaDB:** Trong MySQL/MariaDB, `UNIQUE(conversation_id, identity_type, user_id, store_id)` vẫn cho phép chèn trùng 2 dòng có `store_id = NULL` vì `NULL != NULL`. Do đó, sử dụng cột **`participant_key VARCHAR(64) NOT NULL`** (giá trị chuẩn hóa `'USER:' + user_id` hoặc `'STORE:' + store_id`) kết hợp `UNIQUE KEY uk_conv_participant_key (conversation_id, participant_key)` để đảm bảo mỗi danh tính chỉ xuất hiện tối đa 1 lần trong một hội thoại.
+2. **Đảm bảo một conversation luôn có chính xác 2 participant identity:**
+   - **Giới hạn của DB constraint:** `UNIQUE KEY uk_conv_participant_slot (conversation_id, participant_slot)` kết hợp `CHECK (participant_slot IN (1, 2))` chỉ đảm bảo **tối đa 2** participants cho mỗi conversation, **không tự động đảm bảo** conversation luôn có **đủ chính xác 2** participants (ví dụ 0 hoặc 1 participant vẫn không vi phạm `UNIQUE`). Ngoài ra, tùy phiên bản MySQL (< 8.0.16) hoặc MariaDB mục tiêu, ràng buộc `CHECK` có thể không được enforce ở tầng storage engine.
+   - **Cơ chế đảm bảo ở Application Layer:** Mỗi conversation mới **bắt buộc** được tạo cùng **chính xác 2 bản ghi `conversation_participants`** (`participant_slot = 1` và `participant_slot = 2`) trong **cùng một database transaction** (validate đủ 2 danh tính hợp lệ và khác nhau trước khi ghi; nếu tạo hoặc chèn bất kỳ participant nào thất bại thì toàn bộ transaction phải rollback, tuyệt đối không để lại conversation thiếu participant).
+   - **Cơ chế đảm bảo ở Migration & Authorization:** Migration backfill phải kiểm tra mọi conversation có đúng 2 participants hợp lệ (Mục 10.4), và mọi bước kiểm tra quyền truy cập conversation đều đọc từ `conversation_participants` (không dựa vào `conversations.customer_id` hoặc `conversations.store_id`).
 3. **Cách lưu `user_id` và `store_id` cho từng identity:**
    - Khi `identity_type = 'USER'`: `user_id = <userId>`, `store_id = NULL`, `participant_key = 'USER:<userId>'`.
    - Khi `identity_type = 'STORE'`: `user_id = <stores.user_id>` (chủ sở hữu Store), `store_id = <storeId>`, `participant_key = 'STORE:<storeId>'`.
@@ -163,10 +171,12 @@ CREATE TABLE conversation_participants (
      - Với hội thoại mới dạng `USER ↔ STORE`: vẫn có thể điền `customer_id` và `store_id` (hoặc để `NULL`), nhưng `participant_pair_key` là khóa duy nhất chính thức. Với `USER ↔ USER` (`store_id = NULL`) và `STORE ↔ STORE` (`customer_id = NULL`), `uk_conversation_customer_store(customer_id, store_id)` trên MySQL/MariaDB không gây xung đột vì có một cột `NULL`.
 
 2. **Bảng `messages`:**
-   - Thêm `sender_identity_type VARCHAR(20) NOT NULL DEFAULT 'USER'` (`'USER'` | `'STORE'`).
+   - Thêm `sender_identity_type VARCHAR(20) NULL` trong bước additive migration, chỉ đặt `NOT NULL` **sau khi** backfill và validation hoàn tất (`'USER'` | `'STORE'` | `'SYSTEM'`). **Không** đặt `DEFAULT 'USER'` để tránh gán sai danh tính cho dữ liệu lịch sử hoặc tin `SYSTEM`.
    - Thêm `sender_store_id BIGINT NULL` (`FK -> stores(id)`).
-   - Khi `sender_identity_type = 'USER'`: `sender_id = currentUserId`, `sender_store_id = NULL`.
-   - Khi `sender_identity_type = 'STORE'`: `sender_id = currentUserId` (người thao tác gửi), `sender_store_id = participant.store_id` (Store mà người đó đang đại diện).
+   - Quy ước giá trị:
+     - `sender_identity_type = 'USER'`: `sender_id = currentUserId`, `sender_store_id = NULL`.
+     - `sender_identity_type = 'STORE'`: `sender_id = currentUserId` (người thao tác gửi), `sender_store_id = participant.store_id` (Store mà người đó đang đại diện).
+     - `sender_identity_type = 'SYSTEM'` (khi `message_type = 'SYSTEM'`): `sender_store_id = NULL` (lưu ý giới hạn schema hiện tại ở `V1__init_schema.sql#L344,L351`: `messages.sender_id` đang là `BIGINT NOT NULL` có `FK -> users(id)` nên vẫn phải gắn với một `users.id` hợp lệ).
 
 3. **Truy vấn hội thoại của tài khoản sở hữu nhiều identity (0 N+1):**
    - Bước 1: Phân trang `conversation_id` từ `conversation_participants cp` với `cp.user_id = :currentUserId` (và nếu `cp.identity_type = 'STORE'`, đảm bảo `store.deleted_at IS NULL`) sắp xếp theo `conversation.updatedAt DESC, conversation.id DESC`.
@@ -299,7 +309,7 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
 ## 9. Security & Authorization (MSG-02)
 
 1. **Chống giả danh Store:** Khi tạo hội thoại với `senderIdentityType = STORE`, Backend lấy Store từ `storeRepository.findByUserId(currentUserId)`, kiểm tra `status == ACTIVE && deletedAt == null`. Không nhận `storeId` người gửi từ client.
-2. **Chống IDOR:** Mọi thao tác đọc/gửi tin nhắn trên `/api/v1/conversations/{id}/**` đều kiểm tra membership dựa trên `conversation_participants` + `currentUserId` từ JWT principal.
+2. **Chống IDOR:** Mọi thao tác đọc/gửi tin nhắn trên `/api/v1/conversations/{id}/**` **bắt buộc** kiểm tra membership dựa trên bảng `conversation_participants` (`user_id == currentUserId` và nếu `identity_type == 'STORE'` thì `store.deletedAt == null`), **không** dựa vào các trường legacy `conversations.customer_id` hoặc `conversations.store_id`.
 3. **Chống lộ PII:** `GET /api/v1/conversations/targets` và `ConversationResponse` không bao giờ trả về `email`, `phone` hay `passwordHash`.
 4. **Chống tự nhắn tin:** Enforce ở tầng Service (`CANNOT_CHAT_SELF`, `CANNOT_CHAT_OWN_STORE`) trước khi ghi DB.
 
@@ -307,15 +317,55 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
 
 ## 10. Migration Strategy (MSG-02 — Safe Production Rollout)
 
-### 10.1. Thứ tự thực hiện trong Flyway Migration (chỉ tạo khi triển khai MSG-02)
+### 10.1. Preflight Audit trước khi chạy Migration (Bắt buộc)
+
+Trước khi thực hiện bất kỳ thay đổi DDL nào, phải chạy các truy vấn kiểm tra trên dữ liệu hiện có (`conversations`, `messages`, `stores`) để thống kê và phát hiện dữ liệu bất thường:
+
+```sql
+-- 1. Thống kê tổng quan messages theo phân loại dự kiến
+SELECT
+  COUNT(*) AS total_messages,
+  SUM(CASE WHEN m.message_type = 'SYSTEM' THEN 1 ELSE 0 END) AS system_messages,
+  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id = s.user_id THEN 1 ELSE 0 END) AS ambiguous_self_chat_messages,
+  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id <> s.user_id AND m.sender_id = c.customer_id THEN 1 ELSE 0 END) AS customer_user_messages,
+  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id <> s.user_id AND m.sender_id = s.user_id THEN 1 ELSE 0 END) AS seller_store_messages,
+  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_id) THEN 1 ELSE 0 END) AS invalid_sender_messages
+FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+JOIN stores s ON s.id = c.store_id;
+
+-- 2. Liệt kê chi tiết các message có sender bất thường hoặc mơ hồ (không khớp identity hợp lệ hoặc tự chat)
+SELECT
+  m.id AS message_id,
+  m.conversation_id,
+  m.sender_id,
+  m.message_type,
+  c.customer_id,
+  c.store_id,
+  s.user_id AS store_owner_user_id,
+  m.created_at
+FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+JOIN stores s ON s.id = c.store_id
+WHERE (m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_id))
+   OR (m.message_type <> 'SYSTEM' AND c.customer_id = s.user_id);
+```
+
+### 10.2. Quy tắc xử lý dữ liệu bất thường & `SYSTEM` messages
+
+- **Không tự động gán `'USER'` cho sender không xác định:** Tuyệt đối không dùng `DEFAULT 'USER'` để fallback, không tự suy đoán danh tính từ dữ liệu không đủ căn cứ, và không âm thầm bỏ qua bản ghi bất thường.
+- **Cơ chế Fail-Fast:** Nếu bước Preflight Audit phát hiện `invalid_sender_messages > 0` hoặc `ambiguous_self_chat_messages > 0`, quá trình migration **phải dừng ngay lập tức** trước khi thực hiện các thay đổi không thể đảo ngược. Phải báo cáo rõ số lượng và danh sách `message_id` / `conversation_id` để chủ dự án quyết định phương án xử lý dữ liệu lịch sử trước khi áp dụng migration chính thức (không tự ý tạo bảng exception mới khi chưa được phê duyệt).
+- **Xử lý `SYSTEM` messages (`message_type = 'SYSTEM'`):** Biểu diễn riêng với `sender_identity_type = 'SYSTEM'` và `sender_store_id = NULL`, **không** gán là `'USER'`. *(Giới hạn schema hiện tại: `messages.sender_id` đang là `BIGINT NOT NULL` có `FK -> users(id)`, nên bản ghi `SYSTEM` vẫn giữ `sender_id` hiện có).*
+
+### 10.3. Thứ tự thực hiện Migration (khi đã pass Preflight Audit & được phê duyệt)
 
 1. **Bước 1 — Additive Schema Changes:**
-   - Tạo bảng `conversation_participants` (có `uk_conv_participant_slot`, `uk_conv_participant_key`, `idx_conv_participants_user`, `idx_conv_participants_store`).
+   - Tạo bảng `conversation_participants` (có `uk_conv_participant_slot`, `uk_conv_participant_key`, `idx_conv_participants_user`, `idx_conv_participants_store`, `chk_conv_participant_slot`, `chk_conv_participant_identity_store`).
    - Thêm cột `participant_pair_key VARCHAR(128) NULL` vào `conversations`.
    - Cho phép `conversations.customer_id` và `conversations.store_id` `NULL` (`MODIFY COLUMN`).
-   - Thêm `sender_identity_type VARCHAR(20) NOT NULL DEFAULT 'USER'` và `sender_store_id BIGINT NULL` vào `messages` (kèm FK `fk_messages_sender_store`).
+   - Thêm `sender_identity_type VARCHAR(20) NULL` (chưa có `DEFAULT`, chưa `NOT NULL`) và `sender_store_id BIGINT NULL` vào `messages` (kèm `CONSTRAINT fk_messages_sender_store FOREIGN KEY (sender_store_id) REFERENCES stores(id)`).
 2. **Bước 2 — Backfill dữ liệu hiện có:**
-   - Backfill `conversation_participants` từ `conversations c JOIN stores s ON s.id = c.store_id`:
+   - Backfill `conversation_participants` từ `conversations c JOIN stores s ON s.id = c.store_id` (không lọc `s.deleted_at IS NULL` để không làm mất participant lịch sử):
      - Slot 1 (`USER`): `(c.id, 1, 'USER', c.customer_id, NULL, CONCAT('USER:', c.customer_id), c.created_at)`.
      - Slot 2 (`STORE`): `(c.id, 2, 'STORE', s.user_id, c.store_id, CONCAT('STORE:', c.store_id), c.created_at)`.
    - Backfill `conversations.participant_pair_key`:
@@ -328,20 +378,70 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
      )
      WHERE participant_pair_key IS NULL;
      ```
-   - Backfill `messages.sender_identity_type` & `messages.sender_store_id`:
-     - Tin nhắn có `m.sender_id = c.customer_id`: `sender_identity_type = 'USER'`, `sender_store_id = NULL`.
-     - Tin nhắn có `m.sender_id = s.user_id`: `sender_identity_type = 'STORE'`, `sender_store_id = c.store_id`.
-3. **Bước 3 — Xử lý dữ liệu bất thường (Edge Cases):**
-   - Trong dữ liệu hiện tại, `uk_conversation_customer_store` đảm bảo không có 2 dòng trùng `(customer_id, store_id)`.
-   - Khi backfill, join `stores` **không lọc `deleted_at IS NULL`** để không làm mất participant của hội thoại lịch sử nếu Store đã từng bị soft-delete.
-   - Nếu có bản ghi `messages` bất thường mà `sender_id` không khớp cả `c.customer_id` lẫn `s.user_id` (hoặc tin `SYSTEM`), giữ mặc định `sender_identity_type = 'USER'`, `sender_store_id = NULL` (không làm fail migration).
-   - Nếu trong DB tồn tại dữ liệu vi phạm tự chat lịch sử (`c.customer_id = s.user_id`), `uk_conv_participant_key` không bị trùng vì `'USER:5' != 'STORE:2'`, nhưng `participant_pair_key` vẫn duy nhất (`'STORE:2|USER:5'`) nên migration không bị gãy; các hội thoại mới sẽ bị chặn ở Service.
-4. **Bước 4 — Enforce Constraints sau backfill:**
-   - Sau khi xác nhận không còn `participant_pair_key IS NULL`:
-     - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
-     - `ALTER TABLE conversations ADD UNIQUE KEY uk_conversations_pair_key (participant_pair_key);`
+   - Backfill `messages.sender_identity_type` & `messages.sender_store_id` (chỉ cập nhật theo điều kiện khớp tường minh, không fallback):
+     ```sql
+     -- 1. Tin nhắn SYSTEM
+     UPDATE messages
+     SET sender_identity_type = 'SYSTEM',
+         sender_store_id = NULL
+     WHERE message_type = 'SYSTEM';
 
-### 10.2. Giới hạn Rollback
+     -- 2. Tin nhắn của Customer (USER identity)
+     UPDATE messages m
+     JOIN conversations c ON c.id = m.conversation_id
+     JOIN stores s ON s.id = c.store_id
+     SET m.sender_identity_type = 'USER',
+         m.sender_store_id = NULL
+     WHERE m.message_type <> 'SYSTEM'
+       AND c.customer_id <> s.user_id
+       AND m.sender_id = c.customer_id;
+
+     -- 3. Tin nhắn của Seller đại diện Store (STORE identity)
+     UPDATE messages m
+     JOIN conversations c ON c.id = m.conversation_id
+     JOIN stores s ON s.id = c.store_id
+     SET m.sender_identity_type = 'STORE',
+         m.sender_store_id = c.store_id
+     WHERE m.message_type <> 'SYSTEM'
+       AND c.customer_id <> s.user_id
+       AND m.sender_id = s.user_id;
+     ```
+3. **Bước 3 — Post-Migration Validation (Bắt buộc trước khi khóa constraint):**
+   ```sql
+   -- A. Phát hiện conversation có 0, 1 hoặc > 2 participants (kỳ vọng = 0)
+   SELECT c.id AS conversation_id, COUNT(cp.id) AS participant_count
+   FROM conversations c
+   LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id
+   GROUP BY c.id
+   HAVING COUNT(cp.id) <> 2;
+
+   -- B. Kiểm tra participant_pair_key bị NULL hoặc trùng (kỳ vọng = 0)
+   SELECT COUNT(*) AS null_pair_keys
+   FROM conversations
+   WHERE participant_pair_key IS NULL;
+
+   -- C. Kiểm tra không còn message chưa phân loại sender_identity_type (kỳ vọng = 0)
+   SELECT COUNT(*) AS unclassified_messages
+   FROM messages
+   WHERE sender_identity_type IS NULL
+      OR sender_identity_type NOT IN ('USER', 'STORE', 'SYSTEM')
+      OR (sender_identity_type = 'STORE' AND sender_store_id IS NULL)
+      OR (sender_identity_type IN ('USER', 'SYSTEM') AND sender_store_id IS NOT NULL);
+
+   -- D. Đối chiếu số lượng message trước/sau và thống kê từng nhóm (kỳ vọng mismatched_count = 0)
+   SELECT
+     COUNT(*) AS total_after,
+     SUM(CASE WHEN sender_identity_type = 'USER' THEN 1 ELSE 0 END) AS total_user,
+     SUM(CASE WHEN sender_identity_type = 'STORE' THEN 1 ELSE 0 END) AS total_store,
+     SUM(CASE WHEN sender_identity_type = 'SYSTEM' THEN 1 ELSE 0 END) AS total_system
+   FROM messages;
+   ```
+4. **Bước 4 — Enforce Constraints sau khi Validation pass 100%:**
+   - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
+   - `ALTER TABLE conversations ADD UNIQUE KEY uk_conversations_pair_key (participant_pair_key);`
+   - `ALTER TABLE messages MODIFY COLUMN sender_identity_type VARCHAR(20) NOT NULL;`
+
+### 10.4. Giới hạn Rollback
 
 - **Trước khi phát sinh hội thoại mới (`USER ↔ USER`, `STORE ↔ STORE`):** Có thể rollback code và giữ nguyên bảng/cột mở rộng hoặc hạ cấp nếu cần.
 - **Sau khi đã phát sinh hội thoại mới (`customer_id IS NULL` hoặc `store_id IS NULL`):** **Không thể rollback tự động** về schema `NOT NULL` cũ mà không mất hoặc hỏng dữ liệu hội thoại mới. Cần backup DB trước khi chạy migration trên production.
