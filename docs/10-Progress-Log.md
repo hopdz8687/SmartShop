@@ -2067,3 +2067,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt trong phiên này.
 - **Trạng thái tiếp theo**: **AC-01B hoàn thành – chờ nghiệm thu** (chưa commit/push).
+
+---
+
+### Seller Store Profile UI Improvement (03/12/2026)
+
+- **Phạm vi**: Cải thiện giao diện và UX trang `Cửa hàng của tôi` (`/seller/store`) theo bố cục Seller Center, chỉ thay đổi Frontend (không thay đổi Backend, Database, API contract hay `AppShell`).
+- **Thay đổi chính**:
+  - Tạo [StorePreviewCard.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/components/StorePreviewCard.jsx): cột xem trước cửa hàng dạng sticky (`lg:col-span-4`) cập nhật trực tiếp theo giá trị form (`useWatch`), hiển thị logo hoặc fallback icon `<Store />`, tên cửa hàng, `slug`, `StoreStatusBadge`, mô tả, thông tin liên hệ và trạng thái `Đang chỉnh sửa` / `Đã lưu`.
+  - Cập nhật [SellerStorePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/pages/SellerStorePage.jsx):
+    - **Store Header**: logo thực tế (fallback `<Store />`), tên cửa hàng, `slug` read-only, `createdAt`, `StoreStatusBadge`, badge `Chưa lưu thay đổi` khi `isDirty`, liên kết xem trang cửa hàng công khai.
+    - **Bố cục 2 cột responsive**: `lg:grid-cols-12` (form 8 cột + preview 4 cột trên desktop, 1 cột trên mobile).
+    - **Nhóm form rõ ràng**: `Thông tin cơ bản` (`storeName`, `slug` read-only, `description` kèm bộ đếm ký tự), `Thông tin liên hệ` (`contactEmail`, `contactPhone`), `Hình ảnh cửa hàng` (`logoUrl` + xem trước logo nội tuyến; giữ cơ chế URL do Backend `SellerStoreController` hiện chỉ nhận `UpdateStoreRequest` với `logoUrl` và chưa có endpoint upload file cho Store Logo).
+    - **UX Form**: khóa nút `Lưu thay đổi` khi `!isDirty || isPending`, thêm nút `Hoàn tác` khi `isDirty`, hiển thị trạng thái loading khi lưu, map `fieldErrors` từ Backend mà vẫn giữ nguyên dữ liệu người dùng đang nhập, cảnh báo `beforeunload` khi rời/tải lại trang có thay đổi chưa lưu.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): pass với **0 errors** (4 warnings có sẵn từ các file khác, không có warning ở các file mới/đã sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): pass (`dist/index.html`, built in 2.91s).
+  - Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing).
+- **Trạng thái tiếp theo**: **Hoàn thành cải thiện UI `/seller/store` – chờ nghiệm thu** (chưa commit/push).
