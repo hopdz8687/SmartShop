@@ -501,7 +501,7 @@ WHERE c.id IS NULL
 
 ### 10.4. Post-Migration Validation & Đối chiếu Baseline (Bắt buộc trước khi khóa Constraint)
 
-Chạy toàn bộ các truy vấn dưới đây sau Bước 2. **Điều kiện nghiệm thu bắt buộc: tất cả truy vấn validation (`A1`, `A2`, `B`, `C`, `D`) phải không còn bất kỳ lỗi nào (`0` dòng / `0` lỗi) và các chỉ số đối chiếu (`E`) phải khớp 100% với Baseline Report trước khi thực hiện Bước 4 (khóa constraint).**
+Chạy toàn bộ các truy vấn dưới đây sau Bước 2. **Điều kiện nghiệm thu bắt buộc: tất cả truy vấn validation (`A1`, `A2`, `B1`, `B2`, `C`, `D`) phải không còn bất kỳ lỗi nào (`B1 = 0`, `C = 0`, và `A1`, `A2`, `B2`, `D` trả về `0` dòng) và các chỉ số đối chiếu (`E`) phải khớp 100% với Baseline Report trước khi thực hiện Bước 4 (khóa `NOT NULL` và `UNIQUE` constraint).**
 
 ```sql
 -- A1. Kiểm tra mỗi conversation có đúng 2 participants với slot = {1, 2} và 2 identity phân biệt (kỳ vọng 0 dòng)
@@ -585,10 +585,20 @@ WHERE cp.participant_slot IS NULL
    OR (cp.identity_type = 'STORE' AND (cp.store_id IS NULL OR s.id IS NULL OR cp.user_id <> s.user_id OR cp.participant_key <> CONCAT('STORE:', cp.store_id)))
    OR COALESCE(dup.identity_count, 0) > 1;
 
--- B. Kiểm tra participant_pair_key NULL hoặc trùng (kỳ vọng = 0)
+-- B1. Kiểm tra participant_pair_key NULL (kỳ vọng null_pair_keys = 0)
 SELECT COUNT(*) AS null_pair_keys
 FROM conversations
 WHERE participant_pair_key IS NULL;
+
+-- B2. Kiểm tra participant_pair_key bị trùng (kỳ vọng trả về 0 dòng trước khi enforce UNIQUE)
+SELECT
+  participant_pair_key,
+  COUNT(*) AS duplicate_count,
+  GROUP_CONCAT(id ORDER BY id SEPARATOR ',') AS conversation_ids
+FROM conversations
+WHERE participant_pair_key IS NOT NULL
+GROUP BY participant_pair_key
+HAVING COUNT(*) > 1;
 
 -- C. Thống kê số lượng từng nhóm lỗi sender identity (kỳ vọng tất cả = 0)
 SELECT
@@ -687,7 +697,7 @@ FROM messages;
   2. `total_messages_after == total_messages` (Mục 10.1 #3).
   3. Số lượng theo từng `message_type` (`TEXT`, `IMAGE`, `SYSTEM`) trước và sau phải khớp nhau 100%.
   4. `total_user_after == customer_user_messages`, `total_store_after == seller_store_messages`, `total_system_after == system_messages`.
-- **Không được xem migration thành công** nếu có bất kỳ chênh lệch nào chưa giải thích được hoặc bất kỳ truy vấn `A1`, `A2`, `B`, `C`, `D` nào có lỗi `> 0`.
+- **Không được xem migration thành công** nếu có bất kỳ chênh lệch nào chưa giải thích được hoặc bất kỳ truy vấn `A1`, `A2`, `B1`, `B2`, `C`, `D` nào có lỗi (`B1 > 0`, `C > 0`, hoặc `A1`/`A2`/`B2`/`D` có dữ liệu trả về).
 
 **Bước 4 — Enforce Constraints sau khi Post-Migration Validation & Đối chiếu Baseline đạt 100%:**
 - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
