@@ -15,6 +15,7 @@ public class ConversationResponse {
     private Long id;
     private Long customerId;
     private String customerName;
+    private String customerAvatarUrl;
     private Long storeId;
     private String storeName;
     private String storeLogoUrl;
@@ -29,6 +30,7 @@ public class ConversationResponse {
             .id(conversation.getId())
             .customerId(conversation.getCustomer().getId())
             .customerName(conversation.getCustomer().getFullName())
+            .customerAvatarUrl(conversation.getCustomer().getAvatarUrl())
             .storeId(conversation.getStore().getId())
             .storeName(conversation.getStore().getStoreName())
             .storeLogoUrl(conversation.getStore().getLogoUrl())

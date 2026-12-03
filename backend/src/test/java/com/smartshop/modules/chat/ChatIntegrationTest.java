@@ -378,4 +378,79 @@ class ChatIntegrationTest {
             executor.shutdownNow();
         }
     }
+
+    @Test
+    void shouldReturnLiveCustomerAvatarStoreLogoAndSenderAvatars() throws Exception {
+        User customer = createUser("CUSTOMER", "Avatar Customer");
+        customer.setAvatarUrl("https://cdn.smartshop.test/avatars/customer-v1.webp");
+        customer = userRepository.saveAndFlush(customer);
+
+        User seller = createUser("SELLER", "Avatar Seller");
+        seller.setAvatarUrl("https://cdn.smartshop.test/avatars/seller-v1.webp");
+        seller = userRepository.saveAndFlush(seller);
+
+        Store store = createStore(seller, "Avatar Store", StoreStatus.ACTIVE);
+        store.setLogoUrl("https://cdn.smartshop.test/logos/store-v1.webp");
+        store = storeRepository.saveAndFlush(store);
+
+        String custToken = tokenFor(customer, "CUSTOMER");
+        String sellerToken = tokenFor(seller, "SELLER");
+
+        String createResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + custToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"storeId\":" + store.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.customerAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v1.webp"))
+            .andExpect(jsonPath("$.data.storeLogoUrl").value("https://cdn.smartshop.test/logos/store-v1.webp"))
+            .andReturn().getResponse().getContentAsString();
+        Long conversationId = extractId(createResp);
+
+        mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
+                .header("Authorization", "Bearer " + custToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Chào shop\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v1.webp"));
+
+        mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Chào bạn\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderAvatarUrl").value("https://cdn.smartshop.test/avatars/seller-v1.webp"));
+
+        // Customer and Seller both see live avatars/logo in conversation list
+        mockMvc.perform(get("/api/v1/conversations")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].storeLogoUrl").value("https://cdn.smartshop.test/logos/store-v1.webp"))
+            .andExpect(jsonPath("$.data.content[0].customerAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v1.webp"));
+
+        mockMvc.perform(get("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].customerAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v1.webp"))
+            .andExpect(jsonPath("$.data.content[0].storeLogoUrl").value("https://cdn.smartshop.test/logos/store-v1.webp"));
+
+        // Update avatars and store logo, verify live sync in both conversations & messages
+        customer.setAvatarUrl("https://cdn.smartshop.test/avatars/customer-v2.webp");
+        userRepository.saveAndFlush(customer);
+        seller.setAvatarUrl("https://cdn.smartshop.test/avatars/seller-v2.webp");
+        userRepository.saveAndFlush(seller);
+        store.setLogoUrl("https://cdn.smartshop.test/logos/store-v2.webp");
+        storeRepository.saveAndFlush(store);
+
+        mockMvc.perform(get("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].customerAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v2.webp"))
+            .andExpect(jsonPath("$.data.content[0].storeLogoUrl").value("https://cdn.smartshop.test/logos/store-v2.webp"));
+
+        mockMvc.perform(get("/api/v1/conversations/" + conversationId + "/messages")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].senderAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v2.webp"))
+            .andExpect(jsonPath("$.data.content[1].senderAvatarUrl").value("https://cdn.smartshop.test/avatars/seller-v2.webp"));
+    }
 }

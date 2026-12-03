@@ -59,6 +59,33 @@ function formatDateDivider(value) {
   }).format(date)
 }
 
+function ParticipantAvatar({ url, alt, isStore, sizeClass = 'size-9', iconClass = 'size-4' }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  const trimmed = url?.trim()
+  const showImage = Boolean(trimmed) && failedUrl !== trimmed
+
+  if (showImage) {
+    return (
+      <img
+        src={trimmed}
+        alt={alt || 'Ảnh đại diện'}
+        onError={() => setFailedUrl(trimmed)}
+        className={`${sizeClass} shrink-0 rounded-full border border-border bg-white object-cover`}
+      />
+    )
+  }
+
+  return (
+    <span className={`flex ${sizeClass} shrink-0 items-center justify-center rounded-full bg-secondary text-primary`}>
+      {isStore ? (
+        <Store className={iconClass} aria-hidden="true" />
+      ) : (
+        <User className={iconClass} aria-hidden="true" />
+      )}
+    </span>
+  )
+}
+
 export function ChatThread({ conversation, currentUserId, onBackMobile }) {
   const conversationId = conversation?.id
   const [draft, setDraft] = useState('')
@@ -195,6 +222,9 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
   const counterpartyName = isCustomerSide
     ? conversation.storeName
     : conversation.customerName
+  const counterpartyAvatarUrl = isCustomerSide
+    ? conversation.storeLogoUrl
+    : conversation.customerAvatarUrl
   const isClosed = conversation.status !== 'OPEN'
   const canSend = !isClosed && draft.trim().length > 0 && !sendMutation.isPending
 
@@ -214,21 +244,11 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
             <ArrowLeft className="size-4" aria-hidden="true" />
           </Button>
 
-          {isCustomerSide && conversation.storeLogoUrl ? (
-            <img
-              src={conversation.storeLogoUrl}
-              alt={conversation.storeName}
-              className="size-9 shrink-0 rounded-full border border-border object-cover"
-            />
-          ) : (
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
-              {isCustomerSide ? (
-                <Store className="size-4" aria-hidden="true" />
-              ) : (
-                <User className="size-4" aria-hidden="true" />
-              )}
-            </span>
-          )}
+          <ParticipantAvatar
+            url={counterpartyAvatarUrl}
+            alt={counterpartyName}
+            isStore={isCustomerSide}
+          />
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -355,27 +375,42 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.16 }}
-                      className={`flex flex-col ${
-                        isOwn ? 'items-end' : 'items-start'
+                      className={`flex ${
+                        isOwn ? 'flex-col items-end' : 'items-end gap-2'
                       }`}
                     >
                       {!isOwn && (
-                        <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
-                          {msg.senderName}
-                        </span>
+                        <ParticipantAvatar
+                          url={
+                            isCustomerSide
+                              ? conversation.storeLogoUrl || msg.senderAvatarUrl
+                              : msg.senderAvatarUrl || conversation.customerAvatarUrl
+                          }
+                          alt={isCustomerSide ? conversation.storeName : msg.senderName}
+                          isStore={isCustomerSide}
+                          sizeClass="size-7 mb-5"
+                          iconClass="size-3.5"
+                        />
                       )}
-                      <div
-                        className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-2xs sm:max-w-[70%] ${
-                          isOwn
-                            ? 'rounded-br-sm bg-primary text-primary-foreground'
-                            : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
-                        }`}
-                      >
-                        {msg.content}
+                      <div className={`flex max-w-[80%] flex-col sm:max-w-[70%] ${isOwn ? 'items-end' : 'items-start'}`}>
+                        {!isOwn && (
+                          <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
+                            {isCustomerSide ? conversation.storeName : msg.senderName}
+                          </span>
+                        )}
+                        <div
+                          className={`w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words shadow-2xs ${
+                            isOwn
+                              ? 'rounded-br-sm bg-primary text-primary-foreground'
+                              : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
+                          }`}
+                        >
+                          {msg.content}
+                        </div>
+                        <span className="mt-1 px-1 text-[10px] text-muted-foreground tabular-nums">
+                          {formatMessageTime(msg.createdAt)}
+                        </span>
                       </div>
-                      <span className="mt-1 px-1 text-[10px] text-muted-foreground tabular-nums">
-                        {formatMessageTime(msg.createdAt)}
-                      </span>
                     </motion.div>
                   </div>
                 )

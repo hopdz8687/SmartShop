@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { AlertCircle, MessageSquare, Search, Store, User, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -31,6 +32,35 @@ function getInitials(name) {
   const parts = name.trim().split(/\s+/)
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
+function ConversationAvatar({ url, title, isSelected }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  const trimmed = url?.trim()
+  const showImage = Boolean(trimmed) && failedUrl !== trimmed
+
+  if (showImage) {
+    return (
+      <img
+        src={trimmed}
+        alt={title || 'Ảnh đại diện'}
+        onError={() => setFailedUrl(trimmed)}
+        className="size-10 rounded-full border border-border bg-white object-cover"
+      />
+    )
+  }
+
+  return (
+    <span
+      className={`flex size-10 items-center justify-center rounded-full text-xs font-bold ${
+        isSelected
+          ? 'bg-primary text-primary-foreground'
+          : 'bg-secondary text-primary'
+      }`}
+    >
+      {getInitials(title)}
+    </span>
+  )
 }
 
 export function ConversationList({
@@ -161,6 +191,7 @@ export function ConversationList({
               const isSelected = String(conv.id) === String(selectedId)
               const isCustomerSide = conv.customerId === currentUserId
               const title = isCustomerSide ? conv.storeName : conv.customerName
+              const avatarUrl = isCustomerSide ? conv.storeLogoUrl : conv.customerAvatarUrl
               const timeLabel = formatCompactTime(conv.lastMessageAt || conv.updatedAt)
 
               return (
@@ -175,23 +206,11 @@ export function ConversationList({
                   }`}
                 >
                   <div className="relative size-10 shrink-0">
-                    {isCustomerSide && conv.storeLogoUrl ? (
-                      <img
-                        src={conv.storeLogoUrl}
-                        alt={conv.storeName}
-                        className="size-10 rounded-full border border-border object-cover"
-                      />
-                    ) : (
-                      <span
-                        className={`flex size-10 items-center justify-center rounded-full text-xs font-bold ${
-                          isSelected
-                            ? 'bg-primary text-primary-foreground'
-                            : 'bg-secondary text-primary'
-                        }`}
-                      >
-                        {getInitials(title)}
-                      </span>
-                    )}
+                    <ConversationAvatar
+                      url={avatarUrl}
+                      title={title}
+                      isSelected={isSelected}
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1">

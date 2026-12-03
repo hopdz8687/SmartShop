@@ -34,6 +34,7 @@ import {
   getDefaultAcceptForPurpose,
   validateMediaFile,
 } from '@/features/media/utils/mediaValidation'
+import { CONVERSATIONS_QUERY_KEY } from '@/features/chat/hooks/useChat'
 import { storeApi } from '@/features/store/api/storeApi'
 import { StoreLogoCropDialog } from '@/features/store/components/StoreLogoCropDialog'
 import { StorePreviewCard } from '@/features/store/components/StorePreviewCard'
@@ -279,6 +280,8 @@ export function SellerStorePage() {
     if (updatedStore?.id) {
       queryClient.invalidateQueries({ queryKey: ['store', updatedStore.id] })
     }
+    queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+    queryClient.invalidateQueries({ queryKey: ['chat', 'messages'] })
     setFeedback({
       type: 'success',
       message: 'Đã cập nhật logo cửa hàng thành công.',

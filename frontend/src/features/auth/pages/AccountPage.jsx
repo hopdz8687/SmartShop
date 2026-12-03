@@ -35,6 +35,7 @@ import { Label } from '@/components/ui/label'
 import { authApi } from '@/features/auth/api/authApi'
 import { AvatarCropDialog } from '@/features/auth/components/AvatarCropDialog'
 import { ChangePasswordForm } from '@/features/auth/components/ChangePasswordForm'
+import { CONVERSATIONS_QUERY_KEY } from '@/features/chat/hooks/useChat'
 import { profileUpdateSchema } from '@/features/auth/schemas/authSchemas'
 import {
   getDefaultAcceptForPurpose,
@@ -158,6 +159,8 @@ export function AccountPage() {
 
   const handleAvatarSuccess = (updatedUser) => {
     syncUpdatedUser(updatedUser)
+    queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+    queryClient.invalidateQueries({ queryKey: ['chat', 'messages'] })
     setCropFile(null)
     setAvatarFileError(null)
     setSuccessMessage('Cập nhật ảnh đại diện thành công.')

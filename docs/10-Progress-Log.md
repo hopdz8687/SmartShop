@@ -2130,3 +2130,28 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.99s).
   - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho responsive Desktop/Mobile, Drawer scroll và `Xem thêm` / `Thu gọn`.
 - **Trạng thái tiếp theo**: **Hoàn thành Navigation Reorganization & Product Display Enhancement – chờ nghiệm thu** (chưa commit/push).
+
+---
+
+### MSG-01 – Fix Chat Avatar Synchronization (03/12/2026)
+
+- **Phạm vi**: Sửa triệt để đồng bộ avatar User và logo Store trong hệ thống Tin nhắn hiện tại (chỉ triển khai MSG-01; không thêm migration, không sửa Database/Entity, không thêm API mới, không triển khai MSG-02..MSG-05).
+- **Root cause đã xử lý**:
+  - Backend DTO `ConversationResponse` thiếu `customerAvatarUrl` và `MessageResponse` thiếu `senderAvatarUrl`.
+  - Frontend `ConversationList.jsx` và `ChatThread.jsx` chỉ render ảnh khi `isCustomerSide && storeLogoUrl`, và chưa hiển thị avatar cạnh tin nhắn đối phương.
+  - `AccountPage.jsx` và `SellerStorePage.jsx` chưa invalidate cache `['chat', 'conversations']` và `['chat', 'messages']` sau khi cập nhật avatar/logo.
+- **Thay đổi chính**:
+  - **Backend**:
+    - [ConversationResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/ConversationResponse.java): bổ sung `customerAvatarUrl` ánh xạ live từ `conversation.getCustomer().getAvatarUrl()` (tận dụng `@EntityGraph` hiện có, không phát sinh N+1).
+    - [MessageResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/MessageResponse.java): bổ sung `senderAvatarUrl` ánh xạ live từ `message.getSender().getAvatarUrl()`.
+    - [ChatIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatIntegrationTest.java): thêm `shouldReturnLiveCustomerAvatarStoreLogoAndSenderAvatars()` kiểm tra `storeLogoUrl`, `customerAvatarUrl`, `senderAvatarUrl` và đồng bộ live sau khi cập nhật avatar/logo.
+  - **Frontend**:
+    - [ConversationList.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ConversationList.jsx): thêm `ConversationAvatar` hiển thị `storeLogoUrl` hoặc `customerAvatarUrl` theo phía đối phương, có `onError` fallback về initials.
+    - [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx): thêm `ParticipantAvatar` đồng bộ avatar ở header cho cả 2 phía và hiển thị avatar cạnh tin nhắn đối phương (`!isOwn`), có `onError` fallback về `<Store />` / `<User />`.
+    - [AccountPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/auth/pages/AccountPage.jsx) & [SellerStorePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/pages/SellerStorePage.jsx): invalidate `CONVERSATIONS_QUERY_KEY` (`['chat', 'conversations']`) và `['chat', 'messages']` khi cập nhật avatar/logo thành công.
+- **Kiểm tra thực tế**:
+  - Backend: `.\backend\mvnw.cmd -o -f backend\pom.xml test "-Dtest=ChatIntegrationTest" "-Daether.syncContext.named.factory=noop"` (chạy ngoài sandbox để kết nối MariaDB) → **5 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)**.
+  - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **Pass** (0 errors; 4 warnings có sẵn từ các file khác).
+  - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 2.36s).
+  - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing).
+- **Trạng thái tiếp theo**: **Hoàn thành MSG-01 – chờ nghiệm thu** (chưa commit/push).

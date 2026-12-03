@@ -15,6 +15,7 @@ public class MessageResponse {
     private Long conversationId;
     private Long senderId;
     private String senderName;
+    private String senderAvatarUrl;
     private String content;
     private MessageType messageType;
     private LocalDateTime createdAt;
@@ -25,6 +26,7 @@ public class MessageResponse {
             .conversationId(message.getConversation().getId())
             .senderId(message.getSender().getId())
             .senderName(message.getSender().getFullName())
+            .senderAvatarUrl(message.getSender().getAvatarUrl())
             .content(message.getContent())
             .messageType(message.getMessageType())
             .createdAt(message.getCreatedAt())
