@@ -501,15 +501,89 @@ WHERE c.id IS NULL
 
 ### 10.4. Post-Migration Validation & Đối chiếu Baseline (Bắt buộc trước khi khóa Constraint)
 
-Chạy toàn bộ các truy vấn dưới đây sau Bước 2. **Chỉ được phép chuyển sang Bước 4 (khóa constraint) khi mọi chỉ số lỗi đều bằng `0` và các chỉ số đối chiếu khớp 100% với Baseline Report.**
+Chạy toàn bộ các truy vấn dưới đây sau Bước 2. **Điều kiện nghiệm thu bắt buộc: tất cả truy vấn validation (`A1`, `A2`, `B`, `C`, `D`) phải không còn bất kỳ lỗi nào (`0` dòng / `0` lỗi) và các chỉ số đối chiếu (`E`) phải khớp 100% với Baseline Report trước khi thực hiện Bước 4 (khóa constraint).**
 
 ```sql
--- A. Kiểm tra chính xác 2 participants cho mỗi conversation (kỳ vọng trả về 0 dòng)
-SELECT c.id AS conversation_id, COUNT(cp.id) AS participant_count
+-- A1. Kiểm tra mỗi conversation có đúng 2 participants với slot = {1, 2} và 2 identity phân biệt (kỳ vọng 0 dòng)
+SELECT
+  c.id AS conversation_id,
+  COUNT(cp.id) AS total_participants,
+  SUM(CASE WHEN cp.participant_slot = 1 THEN 1 ELSE 0 END) AS slot_1_count,
+  SUM(CASE WHEN cp.participant_slot = 2 THEN 1 ELSE 0 END) AS slot_2_count,
+  COUNT(DISTINCT cp.participant_key) AS distinct_identity_keys,
+  COUNT(DISTINCT CASE
+    WHEN cp.identity_type = 'USER' THEN CONCAT('USER:', cp.user_id)
+    WHEN cp.identity_type = 'STORE' THEN CONCAT('STORE:', cp.store_id)
+    ELSE CONCAT('INVALID:', cp.id)
+  END) AS distinct_computed_identities
 FROM conversations c
 LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id
 GROUP BY c.id
-HAVING COUNT(cp.id) <> 2;
+HAVING COUNT(cp.id) <> 2
+    OR SUM(CASE WHEN cp.participant_slot = 1 THEN 1 ELSE 0 END) <> 1
+    OR SUM(CASE WHEN cp.participant_slot = 2 THEN 1 ELSE 0 END) <> 1
+    OR COUNT(DISTINCT cp.participant_key) <> 2
+    OR COUNT(DISTINCT CASE
+         WHEN cp.identity_type = 'USER' THEN CONCAT('USER:', cp.user_id)
+         WHEN cp.identity_type = 'STORE' THEN CONCAT('STORE:', cp.store_id)
+         ELSE CONCAT('INVALID:', cp.id)
+       END) <> 2;
+
+-- A2. Liệt kê chi tiết participant vi phạm cấu trúc, sai chủ sở hữu Store hoặc trùng identity (kỳ vọng 0 dòng)
+SELECT
+  cp.conversation_id,
+  cp.id AS participant_id,
+  cp.participant_slot,
+  cp.identity_type,
+  cp.user_id,
+  cp.store_id,
+  CASE
+    WHEN cp.participant_slot IS NULL OR cp.participant_slot NOT IN (1, 2)
+      THEN 'INVALID_PARTICIPANT_SLOT'
+    WHEN cp.identity_type IS NULL OR cp.identity_type NOT IN ('USER', 'STORE')
+      THEN 'INVALID_IDENTITY_TYPE'
+    WHEN cp.identity_type = 'USER' AND cp.store_id IS NOT NULL
+      THEN 'USER_PARTICIPANT_HAS_STORE_ID'
+    WHEN cp.identity_type = 'USER' AND u.id IS NULL
+      THEN 'USER_NOT_FOUND'
+    WHEN cp.identity_type = 'USER' AND cp.participant_key <> CONCAT('USER:', cp.user_id)
+      THEN 'INVALID_USER_PARTICIPANT_KEY'
+    WHEN cp.identity_type = 'STORE' AND cp.store_id IS NULL
+      THEN 'STORE_PARTICIPANT_MISSING_STORE_ID'
+    WHEN cp.identity_type = 'STORE' AND s.id IS NULL
+      THEN 'STORE_NOT_FOUND'
+    WHEN cp.identity_type = 'STORE' AND cp.user_id <> s.user_id
+      THEN 'STORE_OWNER_USER_MISMATCH'
+    WHEN cp.identity_type = 'STORE' AND cp.participant_key <> CONCAT('STORE:', cp.store_id)
+      THEN 'INVALID_STORE_PARTICIPANT_KEY'
+    WHEN COALESCE(dup.identity_count, 0) > 1
+      THEN 'DUPLICATE_IDENTITY_IN_CONVERSATION'
+    ELSE 'UNKNOWN_PARTICIPANT_ERROR'
+  END AS error_reason
+FROM conversation_participants cp
+LEFT JOIN users u ON u.id = cp.user_id
+LEFT JOIN stores s ON s.id = cp.store_id
+LEFT JOIN (
+  SELECT
+    conversation_id,
+    identity_type,
+    user_id,
+    COALESCE(store_id, -1) AS norm_store_id,
+    COUNT(*) AS identity_count
+  FROM conversation_participants
+  GROUP BY conversation_id, identity_type, user_id, COALESCE(store_id, -1)
+) dup
+  ON dup.conversation_id = cp.conversation_id
+ AND dup.identity_type = cp.identity_type
+ AND dup.user_id = cp.user_id
+ AND dup.norm_store_id = COALESCE(cp.store_id, -1)
+WHERE cp.participant_slot IS NULL
+   OR cp.participant_slot NOT IN (1, 2)
+   OR cp.identity_type IS NULL
+   OR cp.identity_type NOT IN ('USER', 'STORE')
+   OR (cp.identity_type = 'USER' AND (cp.store_id IS NOT NULL OR u.id IS NULL OR cp.participant_key <> CONCAT('USER:', cp.user_id)))
+   OR (cp.identity_type = 'STORE' AND (cp.store_id IS NULL OR s.id IS NULL OR cp.user_id <> s.user_id OR cp.participant_key <> CONCAT('STORE:', cp.store_id)))
+   OR COALESCE(dup.identity_count, 0) > 1;
 
 -- B. Kiểm tra participant_pair_key NULL hoặc trùng (kỳ vọng = 0)
 SELECT COUNT(*) AS null_pair_keys
@@ -613,7 +687,7 @@ FROM messages;
   2. `total_messages_after == total_messages` (Mục 10.1 #3).
   3. Số lượng theo từng `message_type` (`TEXT`, `IMAGE`, `SYSTEM`) trước và sau phải khớp nhau 100%.
   4. `total_user_after == customer_user_messages`, `total_store_after == seller_store_messages`, `total_system_after == system_messages`.
-- **Không được xem migration thành công** nếu có bất kỳ chênh lệch nào chưa giải thích được hoặc bất kỳ truy vấn `A`, `B`, `C`, `D` nào có lỗi `> 0`.
+- **Không được xem migration thành công** nếu có bất kỳ chênh lệch nào chưa giải thích được hoặc bất kỳ truy vấn `A1`, `A2`, `B`, `C`, `D` nào có lỗi `> 0`.
 
 **Bước 4 — Enforce Constraints sau khi Post-Migration Validation & Đối chiếu Baseline đạt 100%:**
 - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
