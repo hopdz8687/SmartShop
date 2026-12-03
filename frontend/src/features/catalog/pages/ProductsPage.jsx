@@ -9,6 +9,7 @@ import {
   Package,
   Search,
   SlidersHorizontal,
+  Star,
   Store,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -24,6 +25,10 @@ const SORT_OPTIONS = [
   { value: 'price_asc', label: 'Giá thấp đến cao' },
   { value: 'price_desc', label: 'Giá cao đến thấp' },
 ]
+
+function formatMetricCount(value) {
+  return new Intl.NumberFormat('vi-VN').format(value ?? 0)
+}
 
 export function ProductsPage() {
   const [keywordInput, setKeywordInput] = useState('')
@@ -290,6 +295,34 @@ export function ProductsPage() {
                     <p className="text-base font-bold text-primary">
                       {formatPriceRange(product.minPrice, product.maxPrice)}
                     </p>
+
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                        <Star
+                          className={`size-3.5 shrink-0 ${
+                            product.reviewCount > 0
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-muted-foreground/45'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {product.reviewCount > 0 ? (
+                          <span className="truncate tabular-nums">
+                            <span className="font-semibold text-foreground">
+                              {Number(product.averageRating || 0).toFixed(1)}
+                            </span>{' '}
+                            ({formatMetricCount(product.reviewCount)})
+                          </span>
+                        ) : (
+                          <span className="truncate">Chưa có đánh giá</span>
+                        )}
+                      </span>
+                      <span className="shrink-0 tabular-nums">
+                        {product.soldCount > 0
+                          ? `Đã bán ${formatMetricCount(product.soldCount)}`
+                          : 'Chưa có lượt bán'}
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-1.5 border-t border-border/50 pt-2 text-xs text-muted-foreground">
                       <Store className="size-3.5 shrink-0" aria-hidden="true" />

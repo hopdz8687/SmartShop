@@ -104,6 +104,18 @@ public interface ProductReviewRepository extends JpaRepository<ProductReview, Lo
     );
 
     @Query("""
+        SELECT pr.product.id, COUNT(pr), COALESCE(SUM(pr.rating), 0)
+        FROM ProductReview pr
+        WHERE pr.product.id IN :productIds
+          AND pr.status = :visibleStatus
+        GROUP BY pr.product.id
+        """)
+    List<Object[]> findVisibleRatingStatsByProductIdIn(
+        @Param("productIds") Collection<Long> productIds,
+        @Param("visibleStatus") ReviewStatus visibleStatus
+    );
+
+    @Query("""
         SELECT pr.rating, COUNT(pr)
         FROM ProductReview pr
         WHERE pr.product.id = :productId

@@ -13,6 +13,7 @@ import {
   Scale,
   ShieldAlert,
   ShoppingBag,
+  ShoppingCart,
   Sparkles,
   Star,
   Store,
@@ -36,19 +37,30 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
               { to: '/videos/create', label: 'Đăng video', icon: Plus },
             ]
           : []),
+        ...(isCustomer
+          ? [{ to: '/ai-assistant', label: 'Trợ lý AI', icon: Sparkles }]
+          : []),
       ],
     },
   ]
+
+  if (isCustomer || isSeller) {
+    groups.push({
+      id: 'communication',
+      label: 'Liên lạc',
+      items: [{ to: '/messages', label: 'Tin nhắn', icon: MessageSquare }],
+    })
+  }
 
   if (isCustomer) {
     groups.push({
       id: 'customer',
       label: 'Mua sắm',
       items: [
+        { to: '/cart', label: 'Giỏ hàng', icon: ShoppingCart },
         { to: '/orders', label: 'Đơn mua', icon: ReceiptText },
-        { to: '/ai-assistant', label: 'Trợ lý AI', icon: Sparkles },
-        { to: '/returns', label: 'Trả hàng', icon: RotateCcw },
         { to: '/addresses', label: 'Sổ địa chỉ', icon: MapPin },
+        { to: '/returns', label: 'Trả hàng', icon: RotateCcw },
         { to: '/seller-application', label: 'Đăng ký bán hàng', icon: UserCheck },
       ],
     })
@@ -59,21 +71,13 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
       id: 'seller',
       label: 'Kênh người bán',
       items: [
+        { to: '/seller/store', label: 'Cửa hàng', icon: Store },
+        { to: '/seller/products', label: 'Quản lý sản phẩm', icon: Package },
         { to: '/seller/orders', label: 'Đơn hàng', icon: ClipboardCheck },
-        { to: '/seller/returns', label: 'Đổi trả', icon: RotateCcw },
-        { to: '/seller/products', label: 'QL Sản phẩm', icon: Package },
         { to: '/seller/vouchers', label: 'Voucher', icon: Ticket },
         { to: '/seller/reviews', label: 'Đánh giá', icon: Star },
-        { to: '/seller/store', label: 'Cửa hàng', icon: Store },
+        { to: '/seller/returns', label: 'Đổi trả', icon: RotateCcw },
       ],
-    })
-  }
-
-  if (isCustomer || isSeller) {
-    groups.push({
-      id: 'communication',
-      label: 'Liên lạc',
-      items: [{ to: '/messages', label: 'Tin nhắn', icon: MessageSquare }],
     })
   }
 
@@ -105,28 +109,39 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
   return groups
 }
 
-export function buildDesktopPrimaryItems({ isCustomer, isSeller, isAdmin }) {
-  const items = [
-    { to: '/products', label: 'Sản phẩm', icon: ShoppingBag },
-    { to: '/videos', label: 'Video', icon: Clapperboard },
-  ]
+export function buildDesktopPrimaryItems({ isCustomer, isSeller }) {
+  const items = [{ to: '/products', label: 'Sản phẩm', icon: ShoppingBag }]
 
   if (isCustomer) {
-    items.push(
-      { to: '/orders', label: 'Đơn mua', icon: ReceiptText },
-      { to: '/ai-assistant', label: 'Trợ lý AI', icon: Sparkles },
-    )
-  } else if (isSeller) {
-    items.push(
-      { to: '/seller/orders', label: 'Đơn hàng', icon: ClipboardCheck },
-      { to: '/seller/products', label: 'QL Sản phẩm', icon: Package },
-    )
-  } else if (isAdmin) {
-    items.push(
-      { to: '/admin/categories', label: 'Danh mục', icon: FolderTree },
-      { to: '/admin/payments', label: 'Thu COD', icon: Banknote, end: true },
-    )
+    items.push({ to: '/ai-assistant', label: 'Trợ lý AI', icon: Sparkles })
+  }
+
+  items.push({ to: '/videos', label: 'Video', icon: Clapperboard })
+
+  if (isCustomer || isSeller) {
+    items.push({ to: '/messages', label: 'Tin nhắn', icon: MessageSquare })
   }
 
   return items
+}
+
+export function buildDesktopMoreGroups({ isAuthenticated, isCustomer, isSeller, isAdmin }) {
+  const allGroups = buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, isAdmin })
+  const primaryPaths = new Set(buildDesktopPrimaryItems({ isCustomer, isSeller }).map((item) => item.to))
+  const excludedPaths = new Set([...primaryPaths, '/account', '/cart'])
+
+  const desktopOrder = ['customer', 'seller', 'explore', 'admin']
+  const byId = new Map(
+    allGroups.map((group) => [
+      group.id,
+      {
+        ...group,
+        items: group.items.filter((item) => !excludedPaths.has(item.to)),
+      },
+    ]),
+  )
+
+  return desktopOrder
+    .map((id) => byId.get(id))
+    .filter((group) => group && group.items.length > 0)
 }

@@ -1,11 +1,14 @@
 package com.smartshop.modules.order.repository;
 
 import com.smartshop.modules.order.entity.OrderItem;
+import com.smartshop.modules.order.entity.SellerOrderStatus;
+import com.smartshop.modules.returns.entity.ReturnRequestStatus;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,4 +30,22 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
     })
     @Query("SELECT oi FROM OrderItem oi WHERE oi.id = :id")
     Optional<OrderItem> findWithOrderContextById(@Param("id") Long id);
+
+    @Query("""
+        SELECT oi.variant.product.id, COALESCE(SUM(oi.quantity), 0)
+        FROM OrderItem oi
+        WHERE oi.variant.product.id IN :productIds
+          AND oi.sellerOrder.status = :deliveredStatus
+          AND NOT EXISTS (
+              SELECT 1 FROM ReturnRequest rr
+              WHERE rr.sellerOrder.id = oi.sellerOrder.id
+                AND rr.status = :refundedStatus
+          )
+        GROUP BY oi.variant.product.id
+        """)
+    List<Object[]> findNetDeliveredSoldCountsByProductIdIn(
+        @Param("productIds") Collection<Long> productIds,
+        @Param("deliveredStatus") SellerOrderStatus deliveredStatus,
+        @Param("refundedStatus") ReturnRequestStatus refundedStatus
+    );
 }

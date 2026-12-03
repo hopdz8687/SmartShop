@@ -14,6 +14,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { MobileNavDrawer } from '@/components/layout/MobileNavDrawer'
 import {
+  buildDesktopMoreGroups,
   buildDesktopPrimaryItems,
   buildNavigationGroups,
 } from '@/components/layout/navigationConfig'
@@ -52,26 +53,13 @@ export function AppShell({ children }) {
   )
 
   const desktopPrimaryItems = useMemo(
-    () => buildDesktopPrimaryItems({ isCustomer, isSeller, isAdmin }),
-    [isCustomer, isSeller, isAdmin],
-  )
-
-  const primaryPaths = useMemo(
-    () => new Set(desktopPrimaryItems.map((item) => item.to)),
-    [desktopPrimaryItems],
+    () => buildDesktopPrimaryItems({ isCustomer, isSeller }),
+    [isCustomer, isSeller],
   )
 
   const desktopMoreGroups = useMemo(
-    () =>
-      navGroups
-        .map((group) => ({
-          ...group,
-          items: group.items.filter(
-            (item) => !primaryPaths.has(item.to) && item.to !== '/account',
-          ),
-        }))
-        .filter((group) => group.items.length > 0),
-    [navGroups, primaryPaths],
+    () => buildDesktopMoreGroups({ isAuthenticated, isCustomer, isSeller, isAdmin }),
+    [isAuthenticated, isCustomer, isSeller, isAdmin],
   )
 
   // Close desktop dropdown on outside click or Escape

@@ -2106,3 +2106,27 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.95s).
   - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho thao tác kéo/zoom/upload/mobile.
 - **Trạng thái tiếp theo**: **Hoàn thành Store Logo Upload & Crop Integration – chờ nghiệm thu** (chưa commit/push).
+
+---
+
+### Navigation Reorganization & Product Display Enhancement (03/12/2026)
+
+- **Phạm vi**:
+  - **Part A (Navigation)**: Sắp xếp lại thứ tự menu Desktop & Mobile trên [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js) và [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx), không thêm/xóa chức năng, không đổi route hoặc phân quyền (`CUSTOMER`, `SELLER`, `ADMIN`).
+  - **Part B & C (Backend Aggregation + Product Detail + Product Card)**: Bổ sung `averageRating`, `reviewCount` (`ReviewStatus.VISIBLE`) và `soldCount` (số lượng bán ròng theo `SellerOrderStatus.DELIVERED` loại trừ `SellerOrder` có `ReturnRequestStatus.REFUNDED`, giữ `RETURN_RECEIVED` và các trạng thái đổi trả chưa hoàn tiền) vào [ProductSummaryResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/dto/ProductSummaryResponse.java) và [ProductDetailResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/dto/ProductDetailResponse.java) bằng batch aggregation theo `productIds` (không thêm cột DB hay migration).
+- **Thay đổi chính**:
+  - **Backend**:
+    - [ProductReviewRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/review/repository/ProductReviewRepository.java): thêm `findVisibleRatingStatsByProductIdIn(...)`.
+    - [OrderItemRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/order/repository/OrderItemRepository.java): thêm `findNetDeliveredSoldCountsByProductIdIn(...)`.
+    - [ProductService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/service/ProductService.java): thêm `loadProductMetrics(List<Long> productIds)` dùng chung cho listing (`toSummaryPageFromIds`, `toSummaryPage`) và detail (`getPublicProductDetail`).
+    - [ProductMetricsIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/catalog/ProductMetricsIntegrationTest.java): kiểm thử `DELIVERED`, `RETURN_RECEIVED`, `REQUESTED`, `REFUNDED`, `SHIPPED`/`PENDING`/`CANCELLED`, `VISIBLE` vs `HIDDEN` review, trên cả `GET /api/v1/products/{id}` và `GET /api/v1/products/search`.
+  - **Frontend**:
+    - [ProductDetailPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/catalog/pages/ProductDetailPage.jsx): hiển thị `averageRating` (sao trực quan), `reviewCount`, `soldCount`; mô tả sản phẩm thu gọn/mở rộng (`Xem thêm` / `Thu gọn`, tự đo overflow không hiện nút khi mô tả ngắn); khu vực thông tin Shop phía trên phần đánh giá (dùng `storeApi.getPublicStore(product.storeId)` hiển thị logo/fallback, tên Shop, `StoreStatusBadge`, nút `Xem Shop` và `Chat với Shop`).
+    - [ProductsPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/catalog/pages/ProductsPage.jsx): bổ sung `averageRating` (`reviewCount`) và `soldCount` gọn gàng trên Product Card.
+- **Giới hạn nghiệp vụ đã ghi nhận**: `ReturnRequest` gắn ở cấp `SellerOrder` (không có `return_items`), nên khi một `SellerOrder` có `ReturnRequest.status = REFUNDED`, toàn bộ số lượng sản phẩm thuộc `SellerOrder` đó được loại trừ khỏi `soldCount`.
+- **Kiểm tra thực tế**:
+  - Backend: `.\backend\mvnw.cmd -o -f backend\pom.xml test "-Dtest=ProductMetricsIntegrationTest,CatalogIntegrationTest" "-Daether.syncContext.named.factory=noop"` (chạy ngoài sandbox để kết nối MariaDB; `StorageProvider` mock URL trong `ProductMetricsIntegrationTest`) → **6 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)**.
+  - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **Pass** (0 errors; 4 warnings có sẵn từ các file khác).
+  - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.99s).
+  - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho responsive Desktop/Mobile, Drawer scroll và `Xem thêm` / `Thu gọn`.
+- **Trạng thái tiếp theo**: **Hoàn thành Navigation Reorganization & Product Display Enhancement – chờ nghiệm thu** (chưa commit/push).

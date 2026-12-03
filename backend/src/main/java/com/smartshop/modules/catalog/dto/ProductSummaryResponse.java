@@ -29,12 +29,30 @@ public class ProductSummaryResponse {
     private BigDecimal maxPrice;
     private String primaryImageUrl;
     private LocalDateTime createdAt;
+    @Builder.Default
+    private Double averageRating = 0.0;
+    @Builder.Default
+    private Long reviewCount = 0L;
+    @Builder.Default
+    private Long soldCount = 0L;
 
     public static ProductSummaryResponse of(
         Product product,
         BigDecimal minPrice,
         BigDecimal maxPrice,
         String primaryImageUrl
+    ) {
+        return of(product, minPrice, maxPrice, primaryImageUrl, 0.0, 0L, 0L);
+    }
+
+    public static ProductSummaryResponse of(
+        Product product,
+        BigDecimal minPrice,
+        BigDecimal maxPrice,
+        String primaryImageUrl,
+        Double averageRating,
+        Long reviewCount,
+        Long soldCount
     ) {
         return ProductSummaryResponse.builder()
             .id(product.getId())
@@ -50,6 +68,9 @@ public class ProductSummaryResponse {
             .maxPrice(maxPrice)
             .primaryImageUrl(primaryImageUrl)
             .createdAt(product.getCreatedAt())
+            .averageRating(averageRating != null ? averageRating : 0.0)
+            .reviewCount(reviewCount != null ? reviewCount : 0L)
+            .soldCount(soldCount != null ? soldCount : 0L)
             .build();
     }
 }

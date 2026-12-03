@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -6,12 +6,15 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   MessageSquare,
   Minus,
   Package,
   Plus,
   ShoppingCart,
+  Star,
   Store,
   Tag,
   Zap,
@@ -28,9 +31,56 @@ import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { getProductGalleryImages } from '@/features/catalog/utils/productMedia'
 import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
 import { ReviewSection } from '@/features/review/components/ReviewSection'
+import { storeApi } from '@/features/store/api/storeApi'
+import { StoreStatusBadge } from '@/features/store/components/StoreStatusBadge'
 import { useAuth } from '@/hooks/useAuth'
 
 const CHECKOUT_SELECTION_KEY = 'smartshop_checkout_cart_item_ids'
+
+function formatCount(value) {
+  return new Intl.NumberFormat('vi-VN').format(value ?? 0)
+}
+
+function StoreInfoLogo({ url, name }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  const trimmed = url?.trim()
+  const showImage = Boolean(trimmed) && failedUrl !== trimmed
+
+  if (showImage) {
+    return (
+      <img
+        src={trimmed}
+        alt={name ? `Logo ${name}` : 'Logo cửa hàng'}
+        onError={() => setFailedUrl(trimmed)}
+        className="size-14 shrink-0 rounded-xl border border-border bg-white object-cover shadow-xs"
+      />
+    )
+  }
+
+  return (
+    <span className="flex size-14 shrink-0 items-center justify-center rounded-xl border border-blue-200 bg-secondary text-primary">
+      <Store className="size-6" aria-hidden="true" />
+    </span>
+  )
+}
+
+function RatingStars({ rating }) {
+  const rounded = Math.round(rating || 0)
+  return (
+    <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <Star
+          key={star}
+          className={`size-3.5 ${
+            star <= rounded
+              ? 'fill-amber-400 text-amber-400'
+              : 'text-muted-foreground/35'
+          }`}
+        />
+      ))}
+    </span>
+  )
+}
 
 export function ProductDetailPage() {
   const { id } = useParams()
@@ -41,6 +91,9 @@ export function ProductDetailPage() {
   const [selectedImageState, setSelectedImageState] = useState({ productId: id, url: null })
   const [quantity, setQuantity] = useState(1)
   const [cartFeedback, setCartFeedback] = useState(null)
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false)
+  const [canCollapseDescription, setCanCollapseDescription] = useState(false)
+  const descriptionRef = useRef(null)
   const openConversationMutation = useOpenConversationMutation()
   const isCustomer = (user?.roles || []).includes('CUSTOMER')
 
@@ -54,6 +107,39 @@ export function ProductDetailPage() {
   })
 
   const product = productQuery.data
+
+  const storeQuery = useQuery({
+    queryKey: ['public', 'store', product?.storeId],
+    queryFn: async () => {
+      const res = await storeApi.getPublicStore(product.storeId)
+      return res.data
+    },
+    enabled: Boolean(product?.storeId),
+  })
+
+  const publicStore = storeQuery.data
+
+  useEffect(() => {
+    const el = descriptionRef.current
+    if (!el || descriptionExpanded) return undefined
+    let frameId = requestAnimationFrame(() => {
+      setCanCollapseDescription(el.scrollHeight > el.clientHeight + 2)
+    })
+    const observer = new ResizeObserver(() => {
+      frameId = requestAnimationFrame(() => {
+        if (!descriptionExpanded && descriptionRef.current) {
+          setCanCollapseDescription(
+            descriptionRef.current.scrollHeight > descriptionRef.current.clientHeight + 2,
+          )
+        }
+      })
+    })
+    observer.observe(el)
+    return () => {
+      cancelAnimationFrame(frameId)
+      observer.disconnect()
+    }
+  }, [product?.description, descriptionExpanded])
 
   const variants = product?.variants || []
   const selectedVariant =
@@ -288,6 +374,30 @@ export function ProductDetailPage() {
                     <h1 className="text-2xl font-bold tracking-tight text-foreground">
                       {product.name}
                     </h1>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                      {product.reviewCount > 0 ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-semibold text-amber-600 tabular-nums">
+                            {Number(product.averageRating || 0).toFixed(1)}
+                          </span>
+                          <RatingStars rating={product.averageRating} />
+                          <span className="text-xs text-muted-foreground">
+                            ({formatCount(product.reviewCount)} đánh giá)
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                          <Star className="size-3.5 text-muted-foreground/50" aria-hidden="true" />
+                          Chưa có đánh giá
+                        </span>
+                      )}
+                      <span className="text-border" aria-hidden="true">|</span>
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {product.soldCount > 0
+                          ? `Đã bán ${formatCount(product.soldCount)}`
+                          : 'Chưa có lượt bán'}
+                      </span>
+                    </div>
                     {selectedVariant && (
                       <p className="mt-3 text-3xl font-bold text-primary tabular-nums">
                         {formatCurrency(selectedVariant.price)}
@@ -470,19 +580,122 @@ export function ProductDetailPage() {
                     <h2 className="text-sm font-semibold text-foreground">
                       Mô tả sản phẩm
                     </h2>
-                    <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+                    <p
+                      ref={descriptionRef}
+                      className={`whitespace-pre-line text-sm leading-relaxed text-muted-foreground ${
+                        descriptionExpanded ? '' : 'line-clamp-4'
+                      }`}
+                    >
                       {product.description || 'Chưa có mô tả chi tiết cho sản phẩm này.'}
                     </p>
+                    {(canCollapseDescription || descriptionExpanded) && product.description && (
+                      <button
+                        type="button"
+                        onClick={() => setDescriptionExpanded((prev) => !prev)}
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        {descriptionExpanded ? (
+                          <>
+                            Thu gọn
+                            <ChevronUp className="size-3.5" aria-hidden="true" />
+                          </>
+                        ) : (
+                          <>
+                            Xem thêm
+                            <ChevronDown className="size-3.5" aria-hidden="true" />
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
             </div>
 
-            <ReviewSection
-              targetType="PRODUCT"
-              targetId={product.id}
-              title="Đánh giá sản phẩm"
-            />
+            {/* Store Information Card */}
+            <div className="lg:col-span-12">
+              <Card className="border-border/80 shadow-sm">
+                <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <StoreInfoLogo
+                      url={publicStore?.logoUrl}
+                      name={publicStore?.storeName || product.storeName}
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate text-base font-bold text-foreground">
+                          {publicStore?.storeName || product.storeName}
+                        </h2>
+                        {publicStore?.status && (
+                          <StoreStatusBadge status={publicStore.status} />
+                        )}
+                      </div>
+                      {publicStore?.description ? (
+                        <p className="line-clamp-2 text-xs text-muted-foreground">
+                          {publicStore.description}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          Gian hàng chính thức trên SmartShop
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                    {isCustomer && product.storeId && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={openConversationMutation.isPending}
+                        onClick={() => {
+                          setCartFeedback(null)
+                          openConversationMutation.mutate(product.storeId, {
+                            onSuccess: (res) => {
+                              const convId = res?.data?.id
+                              navigate(
+                                convId ? `/messages?conversationId=${convId}` : '/messages',
+                                { state: { initialConversation: res?.data } },
+                              )
+                            },
+                            onError: (err) => {
+                              setCartFeedback({
+                                type: 'error',
+                                message:
+                                  err?.message || 'Không thể mở cuộc trò chuyện với Shop.',
+                              })
+                            },
+                          })
+                        }}
+                        className="cursor-pointer"
+                      >
+                        {openConversationMutation.isPending ? (
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <MessageSquare className="size-4" aria-hidden="true" />
+                        )}
+                        Chat với Shop
+                      </Button>
+                    )}
+                    <Button asChild variant="default" size="sm" className="cursor-pointer">
+                      <Link to={`/stores/${product.storeId}`}>
+                        <Store className="size-4" aria-hidden="true" />
+                        Xem Shop
+                      </Link>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="lg:col-span-12">
+              <ReviewSection
+                targetType="PRODUCT"
+                targetId={product.id}
+                title="Đánh giá sản phẩm"
+              />
+            </div>
           </motion.div>
         ) : null}
       </div>

@@ -34,6 +34,11 @@ import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.order.entity.SellerOrderStatus;
+import com.smartshop.modules.order.repository.OrderItemRepository;
+import com.smartshop.modules.returns.entity.ReturnRequestStatus;
+import com.smartshop.modules.review.entity.ReviewStatus;
+import com.smartshop.modules.review.repository.ProductReviewRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -45,6 +50,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,6 +74,8 @@ public class ProductService {
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
     private final StorageProvider storageProvider;
+    private final ProductReviewRepository productReviewRepository;
+    private final OrderItemRepository orderItemRepository;
 
     public ProductService(
         ProductRepository productRepository,
@@ -77,7 +85,9 @@ public class ProductService {
         StoreRepository storeRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
-        StorageProvider storageProvider
+        StorageProvider storageProvider,
+        ProductReviewRepository productReviewRepository,
+        OrderItemRepository orderItemRepository
     ) {
         this.productRepository = productRepository;
         this.variantRepository = variantRepository;
@@ -87,6 +97,8 @@ public class ProductService {
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
         this.storageProvider = storageProvider;
+        this.productReviewRepository = productReviewRepository;
+        this.orderItemRepository = orderItemRepository;
     }
 
     // ─── Public Queries ─────────────────────────────────────────────────────────
@@ -153,7 +165,18 @@ public class ProductService {
             hasLegacyPrimary(images)
         );
 
-        return ProductDetailResponse.of(product, variants, images, mediaImages);
+        ProductMetrics metrics = loadProductMetrics(List.of(productId))
+            .getOrDefault(productId, ProductMetrics.EMPTY);
+
+        return ProductDetailResponse.of(
+            product,
+            variants,
+            images,
+            mediaImages,
+            metrics.averageRating(),
+            metrics.reviewCount(),
+            metrics.soldCount()
+        );
     }
 
     // ─── Admin Queries & Actions ────────────────────────────────────────────────
@@ -872,14 +895,19 @@ public class ProductService {
         }
 
         Map<Long, String> primaryImages = resolvePrimaryImageUrls(ids);
+        Map<Long, ProductMetrics> metricsByProductId = loadProductMetrics(ids);
 
         return idPage.map(id -> {
             Product p = productMap.get(id);
+            ProductMetrics metrics = metricsByProductId.getOrDefault(id, ProductMetrics.EMPTY);
             return ProductSummaryResponse.of(
                 p,
                 minPrices.get(id),
                 maxPrices.get(id),
-                primaryImages.get(id)
+                primaryImages.get(id),
+                metrics.averageRating(),
+                metrics.reviewCount(),
+                metrics.soldCount()
             );
         });
     }
@@ -899,13 +927,72 @@ public class ProductService {
         }
 
         Map<Long, String> primaryImages = resolvePrimaryImageUrls(productIds);
+        Map<Long, ProductMetrics> metricsByProductId = loadProductMetrics(productIds);
 
-        return page.map(p -> ProductSummaryResponse.of(
-            p,
-            minPrices.get(p.getId()),
-            maxPrices.get(p.getId()),
-            primaryImages.get(p.getId())
-        ));
+        return page.map(p -> {
+            ProductMetrics metrics = metricsByProductId.getOrDefault(p.getId(), ProductMetrics.EMPTY);
+            return ProductSummaryResponse.of(
+                p,
+                minPrices.get(p.getId()),
+                maxPrices.get(p.getId()),
+                primaryImages.get(p.getId()),
+                metrics.averageRating(),
+                metrics.reviewCount(),
+                metrics.soldCount()
+            );
+        });
+    }
+
+    private Map<Long, ProductMetrics> loadProductMetrics(List<Long> productIds) {
+        if (productIds == null || productIds.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<Long, Double> avgRatings = new HashMap<>();
+        Map<Long, Long> reviewCounts = new HashMap<>();
+        for (Object[] row : productReviewRepository.findVisibleRatingStatsByProductIdIn(productIds, ReviewStatus.VISIBLE)) {
+            if (row == null || row.length < 3 || row[0] == null) {
+                continue;
+            }
+            Long pid = ((Number) row[0]).longValue();
+            long count = row[1] != null ? ((Number) row[1]).longValue() : 0L;
+            long sum = row[2] != null ? ((Number) row[2]).longValue() : 0L;
+            double avg = count == 0L
+                ? 0.0
+                : BigDecimal.valueOf(sum)
+                    .divide(BigDecimal.valueOf(count), 1, RoundingMode.HALF_UP)
+                    .doubleValue();
+            avgRatings.put(pid, avg);
+            reviewCounts.put(pid, count);
+        }
+
+        Map<Long, Long> soldCounts = new HashMap<>();
+        for (Object[] row : orderItemRepository.findNetDeliveredSoldCountsByProductIdIn(
+            productIds,
+            SellerOrderStatus.DELIVERED,
+            ReturnRequestStatus.REFUNDED
+        )) {
+            if (row == null || row.length < 2 || row[0] == null) {
+                continue;
+            }
+            Long pid = ((Number) row[0]).longValue();
+            long sold = row[1] != null ? ((Number) row[1]).longValue() : 0L;
+            soldCounts.put(pid, sold);
+        }
+
+        Map<Long, ProductMetrics> result = new HashMap<>(productIds.size());
+        for (Long pid : productIds) {
+            result.put(pid, new ProductMetrics(
+                avgRatings.getOrDefault(pid, 0.0),
+                reviewCounts.getOrDefault(pid, 0L),
+                soldCounts.getOrDefault(pid, 0L)
+            ));
+        }
+        return result;
+    }
+
+    private record ProductMetrics(double averageRating, long reviewCount, long soldCount) {
+        private static final ProductMetrics EMPTY = new ProductMetrics(0.0, 0L, 0L);
     }
 
     private Map<Long, String> resolvePrimaryImageUrls(List<Long> productIds) {

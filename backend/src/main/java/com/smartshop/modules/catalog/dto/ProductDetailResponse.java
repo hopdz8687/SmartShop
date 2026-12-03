@@ -32,13 +32,19 @@ public class ProductDetailResponse {
     private List<ProductImageResponse> images;
     @Builder.Default
     private List<ProductMediaResponse> mediaImages = List.of();
+    @Builder.Default
+    private Double averageRating = 0.0;
+    @Builder.Default
+    private Long reviewCount = 0L;
+    @Builder.Default
+    private Long soldCount = 0L;
 
     public static ProductDetailResponse of(
         Product product,
         List<ProductVariantResponse> variants,
         List<ProductImageResponse> images
     ) {
-        return of(product, variants, images, List.of());
+        return of(product, variants, images, List.of(), 0.0, 0L, 0L);
     }
 
     public static ProductDetailResponse of(
@@ -46,6 +52,18 @@ public class ProductDetailResponse {
         List<ProductVariantResponse> variants,
         List<ProductImageResponse> images,
         List<ProductMediaResponse> mediaImages
+    ) {
+        return of(product, variants, images, mediaImages, 0.0, 0L, 0L);
+    }
+
+    public static ProductDetailResponse of(
+        Product product,
+        List<ProductVariantResponse> variants,
+        List<ProductImageResponse> images,
+        List<ProductMediaResponse> mediaImages,
+        Double averageRating,
+        Long reviewCount,
+        Long soldCount
     ) {
         return ProductDetailResponse.builder()
             .id(product.getId())
@@ -63,6 +81,9 @@ public class ProductDetailResponse {
             .variants(variants)
             .images(images)
             .mediaImages(mediaImages == null ? List.of() : mediaImages)
+            .averageRating(averageRating != null ? averageRating : 0.0)
+            .reviewCount(reviewCount != null ? reviewCount : 0L)
+            .soldCount(soldCount != null ? soldCount : 0L)
             .build();
     }
 }
