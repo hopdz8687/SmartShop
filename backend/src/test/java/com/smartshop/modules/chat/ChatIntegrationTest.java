@@ -635,4 +635,81 @@ class ChatIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalElements").value(2));
     }
+
+    @Test
+    void shouldEnforceActiveStoreIdentityWhenSendingMessages() throws Exception {
+        User customer = createUser("CUSTOMER", "Msg Guard Customer");
+        User seller = createUser("SELLER", "Msg Guard Seller");
+        Store store = createStore(seller, "Msg Guard Store", StoreStatus.ACTIVE);
+
+        String custToken = tokenFor(customer, "CUSTOMER");
+        String sellerToken = tokenFor(seller, "SELLER");
+
+        // 1. Conversation where Seller uses STORE identity (Customer <-> Store)
+        String storeConvResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + custToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"storeId\":" + store.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString();
+        Long storeConvId = extractId(storeConvResp);
+
+        // 2. Conversation where Seller uses USER identity (Seller USER <-> Customer USER)
+        String userConvResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andReturn().getResponse().getContentAsString();
+        Long userConvId = extractId(userConvResp);
+
+        // Seller with ACTIVE store sends message as STORE -> 201
+        mockMvc.perform(post("/api/v1/conversations/" + storeConvId + "/messages")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Tin nhắn khi Store đang ACTIVE\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderIdentityType").value("STORE"));
+
+        // Store becomes SUSPENDED -> Seller sending as STORE is rejected (409 STORE_NOT_ACTIVE), no message created
+        store.setStatus(StoreStatus.SUSPENDED);
+        storeRepository.saveAndFlush(store);
+
+        mockMvc.perform(post("/api/v1/conversations/" + storeConvId + "/messages")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Tin nhắn khi Store bị SUSPENDED\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_ACTIVE"));
+
+        mockMvc.perform(get("/api/v1/conversations/" + storeConvId + "/messages")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1));
+
+        // Seller can still send as USER identity in the other conversation despite Store being SUSPENDED
+        mockMvc.perform(post("/api/v1/conversations/" + userConvId + "/messages")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Tin nhắn bằng USER identity vẫn hợp lệ\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderIdentityType").value("USER"));
+
+        // Store becomes soft-deleted -> Seller sending as STORE is rejected (403 ACCESS_DENIED), no message created
+        store.setStatus(StoreStatus.ACTIVE);
+        store.setDeletedAt(java.time.LocalDateTime.now());
+        storeRepository.saveAndFlush(store);
+
+        mockMvc.perform(post("/api/v1/conversations/" + storeConvId + "/messages")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Tin nhắn khi Store đã bị xóa\"}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+
+        mockMvc.perform(get("/api/v1/conversations/" + storeConvId + "/messages")
+                .header("Authorization", "Bearer " + custToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1));
+    }
 }

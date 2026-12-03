@@ -265,12 +265,21 @@ public class ChatService {
 
         boolean isStoreIdentity = senderParticipant.getIdentityType() == ChatIdentityType.STORE;
         Store senderStore = isStoreIdentity ? senderParticipant.getStore() : null;
-        if (isStoreIdentity && (senderStore == null || senderStore.getDeletedAt() != null)) {
-            throw new BusinessException(
-                HttpStatus.FORBIDDEN,
-                "ACCESS_DENIED",
-                "Store identity is no longer active for this conversation"
-            );
+        if (isStoreIdentity) {
+            if (senderStore == null || senderStore.getDeletedAt() != null) {
+                throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Store identity is no longer available for this conversation"
+                );
+            }
+            if (senderStore.getStatus() != StoreStatus.ACTIVE) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "STORE_NOT_ACTIVE",
+                    "Your store must be active to send messages with store identity"
+                );
+            }
         }
 
         Message message = Message.builder()
