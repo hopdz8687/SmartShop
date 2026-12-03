@@ -3,6 +3,7 @@ import { useLocation, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { ChatThread } from '@/features/chat/components/ChatThread'
 import { ConversationList } from '@/features/chat/components/ConversationList'
+import { NewConversationDialog } from '@/features/chat/components/NewConversationDialog'
 import { useConversationsQuery } from '@/features/chat/hooks/useChat'
 import { useAuth } from '@/hooks/useAuth'
 
@@ -12,6 +13,15 @@ export function MessagesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [searchQuery, setSearchQuery] = useState('')
   const [pageSize, setPageSize] = useState(20)
+  const [newDialogOpen, setNewDialogOpen] = useState(false)
+  const [openedConversation, setOpenedConversation] = useState(null)
+
+  const roles = user?.roles || []
+  const isCustomer = roles.includes('CUSTOMER')
+  const isSeller = roles.includes('SELLER')
+  const isAdmin = roles.includes('ADMIN')
+  // MSG-02C1: Only CUSTOMER and ADMIN (non-SELLER) can start new conversations via USER identity
+  const canCreateNewConversation = (isCustomer || isAdmin) && !isSeller
 
   const selectedParamId = searchParams.get('conversationId')
   const initialConversation = location.state?.initialConversation
@@ -35,16 +45,30 @@ export function MessagesPage() {
     )
     if (fromList) return fromList
     if (
+      openedConversation &&
+      String(openedConversation.id) === String(selectedParamId)
+    ) {
+      return openedConversation
+    }
+    if (
       initialConversation &&
       String(initialConversation.id) === String(selectedParamId)
     ) {
       return initialConversation
     }
     return null
-  }, [conversations, selectedParamId, initialConversation])
+  }, [conversations, selectedParamId, openedConversation, initialConversation])
 
   const handleSelectConversation = (conv) => {
     setSearchParams({ conversationId: String(conv.id) })
+  }
+
+  const handleConversationOpened = (conv) => {
+    setNewDialogOpen(false)
+    if (conv?.id) {
+      setOpenedConversation(conv)
+      setSearchParams({ conversationId: String(conv.id) })
+    }
   }
 
   const handleBackMobile = () => {
@@ -67,6 +91,8 @@ export function MessagesPage() {
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
               onSelect={handleSelectConversation}
+              canCreateNew={canCreateNewConversation}
+              onNewConversation={() => setNewDialogOpen(true)}
               isLoading={conversationsQuery.isLoading}
               isError={conversationsQuery.isError}
               errorMessage={conversationsQuery.error?.message}
@@ -91,6 +117,12 @@ export function MessagesPage() {
           </div>
         </div>
       </div>
+
+      <NewConversationDialog
+        open={newDialogOpen}
+        onClose={() => setNewDialogOpen(false)}
+        onConversationOpened={handleConversationOpened}
+      />
     </AppShell>
   )
 }

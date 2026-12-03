@@ -219,12 +219,19 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
   }
 
   const isCustomerSide = conversation.customerId === currentUserId
-  const counterpartyName = isCustomerSide
-    ? conversation.storeName
-    : conversation.customerName
-  const counterpartyAvatarUrl = isCustomerSide
-    ? conversation.storeLogoUrl
-    : conversation.customerAvatarUrl
+  const isStoreCounterparty = conversation.counterparty
+    ? conversation.counterparty.identityType === 'STORE'
+    : isCustomerSide
+  const counterpartyStoreId =
+    conversation.counterparty?.storeId ?? conversation.storeId
+  const counterpartyName =
+    conversation.counterparty?.displayName ||
+    (isCustomerSide ? conversation.storeName : conversation.customerName)
+  const counterpartyAvatarUrl = conversation.counterparty
+    ? conversation.counterparty.avatarUrl
+    : isCustomerSide
+      ? conversation.storeLogoUrl
+      : conversation.customerAvatarUrl
   const isClosed = conversation.status !== 'OPEN'
   const canSend = !isClosed && draft.trim().length > 0 && !sendMutation.isPending
 
@@ -247,14 +254,14 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
           <ParticipantAvatar
             url={counterpartyAvatarUrl}
             alt={counterpartyName}
-            isStore={isCustomerSide}
+            isStore={isStoreCounterparty}
           />
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              {isCustomerSide ? (
+              {isStoreCounterparty && counterpartyStoreId ? (
                 <Link
-                  to={`/stores/${conversation.storeId}`}
+                  to={`/stores/${counterpartyStoreId}`}
                   className="truncate text-sm font-bold text-foreground hover:text-primary hover:underline"
                 >
                   {counterpartyName}
@@ -275,9 +282,11 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
               </span>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              {isCustomerSide
+              {isStoreCounterparty
                 ? 'Cửa hàng SmartShop'
-                : `Trao đổi tại ${conversation.storeName}`}
+                : conversation.storeName
+                  ? `Trao đổi tại ${conversation.storeName}`
+                  : 'Thành viên SmartShop'}
             </p>
           </div>
         </div>
@@ -382,12 +391,20 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                       {!isOwn && (
                         <ParticipantAvatar
                           url={
-                            isCustomerSide
-                              ? conversation.storeLogoUrl || msg.senderAvatarUrl
-                              : msg.senderAvatarUrl || conversation.customerAvatarUrl
+                            msg.senderIdentityAvatarUrl ||
+                            (isStoreCounterparty
+                              ? counterpartyAvatarUrl || msg.senderAvatarUrl
+                              : msg.senderAvatarUrl || counterpartyAvatarUrl)
                           }
-                          alt={isCustomerSide ? conversation.storeName : msg.senderName}
-                          isStore={isCustomerSide}
+                          alt={
+                            msg.senderDisplayName ||
+                            (isStoreCounterparty ? counterpartyName : msg.senderName)
+                          }
+                          isStore={
+                            msg.senderIdentityType
+                              ? msg.senderIdentityType === 'STORE'
+                              : isStoreCounterparty
+                          }
                           sizeClass="size-7 mb-5"
                           iconClass="size-3.5"
                         />
@@ -395,7 +412,8 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                       <div className={`flex max-w-[80%] flex-col sm:max-w-[70%] ${isOwn ? 'items-end' : 'items-start'}`}>
                         {!isOwn && (
                           <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
-                            {isCustomerSide ? conversation.storeName : msg.senderName}
+                            {msg.senderDisplayName ||
+                              (isStoreCounterparty ? counterpartyName : msg.senderName)}
                           </span>
                         )}
                         <div

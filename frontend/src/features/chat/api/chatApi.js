@@ -8,8 +8,25 @@ export const chatApi = {
     return res.data
   },
 
-  async openOrCreateConversation(storeId) {
-    const res = await apiClient.post('/conversations', { storeId })
+  async getTargets({ keyword, type = 'ALL', senderIdentityType = 'USER', page = 0, size = 20 } = {}) {
+    const res = await apiClient.get('/conversations/targets', {
+      params: {
+        keyword: keyword?.trim() || undefined,
+        type,
+        senderIdentityType,
+        page,
+        size,
+      },
+    })
+    return res.data
+  },
+
+  async openOrCreateConversation(payload) {
+    const body =
+      typeof payload === 'object' && payload !== null
+        ? payload
+        : { storeId: payload }
+    const res = await apiClient.post('/conversations', body)
     return res.data
   },
 

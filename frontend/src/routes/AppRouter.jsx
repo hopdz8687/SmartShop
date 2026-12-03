@@ -63,8 +63,11 @@ export function AppRouter() {
           <Route path="/checkout" element={<CheckoutPage />} />
         </Route>
 
-        <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER']} />}>
+        <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']} />}>
           <Route path="/messages" element={<MessagesPage />} />
+        </Route>
+
+        <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER']} />}>
           <Route path="/videos/me" element={<MyVideosPage />} />
           <Route path="/videos/create" element={<VideoCreatePage />} />
         </Route>

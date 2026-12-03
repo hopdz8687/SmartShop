@@ -53,8 +53,8 @@ export function AppShell({ children }) {
   )
 
   const desktopPrimaryItems = useMemo(
-    () => buildDesktopPrimaryItems({ isCustomer, isSeller }),
-    [isCustomer, isSeller],
+    () => buildDesktopPrimaryItems({ isCustomer, isSeller, isAdmin }),
+    [isCustomer, isSeller, isAdmin],
   )
 
   const desktopMoreGroups = useMemo(

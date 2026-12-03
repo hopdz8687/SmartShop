@@ -28,10 +28,33 @@ export function useConversationMessagesQuery(conversationId, { size = 30 } = {})
   })
 }
 
+export function useChatTargetsQuery({
+  keyword = '',
+  type = 'ALL',
+  senderIdentityType = 'USER',
+  page = 0,
+  size = 20,
+  enabled = false,
+} = {}) {
+  const cleanKeyword = keyword.trim()
+  return useQuery({
+    queryKey: ['chat', 'targets', { keyword: cleanKeyword, type, senderIdentityType, page, size }],
+    queryFn: () =>
+      chatApi.getTargets({
+        keyword: cleanKeyword,
+        type,
+        senderIdentityType,
+        page,
+        size,
+      }),
+    enabled,
+  })
+}
+
 export function useOpenConversationMutation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (storeId) => chatApi.openOrCreateConversation(storeId),
+    mutationFn: (payload) => chatApi.openOrCreateConversation(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
     },

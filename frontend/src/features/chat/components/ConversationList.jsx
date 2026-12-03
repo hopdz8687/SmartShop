@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertCircle, MessageSquare, Search, Store, User, X } from 'lucide-react'
+import { AlertCircle, MessageSquare, MessageSquarePlus, Search, Store, User, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -70,6 +70,8 @@ export function ConversationList({
   searchQuery,
   onSearchChange,
   onSelect,
+  canCreateNew = false,
+  onNewConversation,
   isLoading,
   isError,
   errorMessage,
@@ -82,7 +84,9 @@ export function ConversationList({
   const filtered = conversations.filter((conv) => {
     if (!normalizedQuery) return true
     const isCustomerSide = conv.customerId === currentUserId
-    const displayName = isCustomerSide ? conv.storeName : conv.customerName
+    const displayName =
+      conv.counterparty?.displayName ||
+      (isCustomerSide ? conv.storeName : conv.customerName)
     return (
       displayName?.toLowerCase().includes(normalizedQuery) ||
       conv.storeName?.toLowerCase().includes(normalizedQuery) ||
@@ -105,6 +109,19 @@ export function ConversationList({
               </p>
             </div>
           </div>
+          {canCreateNew && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onNewConversation}
+              className="h-8 cursor-pointer gap-1.5 px-2.5 text-xs"
+            >
+              <MessageSquarePlus className="size-3.5 text-primary" aria-hidden="true" />
+              <span className="hidden sm:inline">Cuộc trò chuyện mới</span>
+              <span className="sm:hidden">Mới</span>
+            </Button>
+          )}
         </div>
 
         <div className="relative">
@@ -190,8 +207,20 @@ export function ConversationList({
             {filtered.map((conv) => {
               const isSelected = String(conv.id) === String(selectedId)
               const isCustomerSide = conv.customerId === currentUserId
-              const title = isCustomerSide ? conv.storeName : conv.customerName
-              const avatarUrl = isCustomerSide ? conv.storeLogoUrl : conv.customerAvatarUrl
+              const isStoreCounterparty = conv.counterparty
+                ? conv.counterparty.identityType === 'STORE'
+                : isCustomerSide
+              const title =
+                conv.counterparty?.displayName ||
+                (isCustomerSide ? conv.storeName : conv.customerName)
+              const avatarUrl = conv.counterparty
+                ? conv.counterparty.avatarUrl
+                : isCustomerSide
+                  ? conv.storeLogoUrl
+                  : conv.customerAvatarUrl
+              const identityBadge =
+                conv.counterparty?.identityLabel ||
+                (isStoreCounterparty ? 'Cửa hàng' : 'Cá nhân')
               const timeLabel = formatCompactTime(conv.lastMessageAt || conv.updatedAt)
 
               return (
@@ -225,15 +254,15 @@ export function ConversationList({
 
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                       <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
-                        {isCustomerSide ? (
+                        {isStoreCounterparty ? (
                           <>
                             <Store className="size-2.5" aria-hidden="true" />
-                            Shop
+                            {identityBadge}
                           </>
                         ) : (
                           <>
                             <User className="size-2.5" aria-hidden="true" />
-                            Khách
+                            {identityBadge}
                           </>
                         )}
                       </span>

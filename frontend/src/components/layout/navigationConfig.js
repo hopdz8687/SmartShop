@@ -44,7 +44,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
     },
   ]
 
-  if (isCustomer || isSeller) {
+  if (isCustomer || isSeller || isAdmin) {
     groups.push({
       id: 'communication',
       label: 'Liên lạc',
@@ -109,7 +109,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
   return groups
 }
 
-export function buildDesktopPrimaryItems({ isCustomer, isSeller }) {
+export function buildDesktopPrimaryItems({ isCustomer, isSeller, isAdmin }) {
   const items = [{ to: '/products', label: 'Sản phẩm', icon: ShoppingBag }]
 
   if (isCustomer) {
@@ -118,7 +118,7 @@ export function buildDesktopPrimaryItems({ isCustomer, isSeller }) {
 
   items.push({ to: '/videos', label: 'Video', icon: Clapperboard })
 
-  if (isCustomer || isSeller) {
+  if (isCustomer || isSeller || isAdmin) {
     items.push({ to: '/messages', label: 'Tin nhắn', icon: MessageSquare })
   }
 
@@ -127,7 +127,7 @@ export function buildDesktopPrimaryItems({ isCustomer, isSeller }) {
 
 export function buildDesktopMoreGroups({ isAuthenticated, isCustomer, isSeller, isAdmin }) {
   const allGroups = buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, isAdmin })
-  const primaryPaths = new Set(buildDesktopPrimaryItems({ isCustomer, isSeller }).map((item) => item.to))
+  const primaryPaths = new Set(buildDesktopPrimaryItems({ isCustomer, isSeller, isAdmin }).map((item) => item.to))
   const excludedPaths = new Set([...primaryPaths, '/account', '/cart'])
 
   const desktopOrder = ['customer', 'seller', 'explore', 'admin']

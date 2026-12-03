@@ -2171,3 +2171,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Integration Tests (`.\backend\mvnw.cmd -o -f backend\pom.xml test "-Dtest=ChatIntegrationTest" "-Daether.syncContext.named.factory=noop"`): **7 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)** (bao gồm `shouldEnforceActiveStoreIdentityWhenSendingMessages` kiểm tra chặn gửi tin bằng `STORE` identity khi Store `SUSPENDED` / soft-deleted, vẫn giữ quyền gửi bằng `USER` identity và bảo toàn tin nhắn lịch sử).
   - Migration V10 & Post-Migration Validation trên `smartshop_dev` (`10.4.32-MariaDB`): `flyway_schema_history` version `10` (`success = 1`), `A1 = 0` dòng, `A2 = 0` dòng, `B1 (null_pair_keys) = 0`, `B2 = 0` dòng, `C (unclassified/system/user/store errors) = 0`, đối chiếu sau backfill: `5` conversations, `43` messages (`9` `USER`, `34` `STORE`, `0` `SYSTEM`).
 - **Trạng thái tiếp theo**: **Hoàn thành MSG-02B Backend & Database – chờ nghiệm thu và phê duyệt triển khai Frontend MSG-02C** (chưa commit/push).
+
+---
+
+### MSG-02C1 – Frontend: New Conversation Dialog & Target Selection (03/12/2026)
+
+- **Phạm vi**: Xây dựng chức năng **Cuộc trò chuyện mới** trên Frontend cho `CUSTOMER` và `ADMIN` (sử dụng danh tính `USER`, không tự áp dụng ngầm danh tính cho `SELLER` — phần chọn danh tính `USER`/`STORE` của `SELLER` thuộc MSG-02C2). Không sửa Backend, Database hay API.
+- **Thay đổi chính**:
+  - [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx), [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js), [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx): mở quyền `/messages` và hiển thị menu `Tin nhắn` cho `ADMIN` bên cạnh `CUSTOMER` và `SELLER`.
+  - [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js) & [useChat.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/hooks/useChat.js): thêm `getTargets` (`GET /api/v1/conversations/targets`) và `useChatTargetsQuery`; cập nhật `openOrCreateConversation` hỗ trợ `{ senderIdentityType, targetIdentityType, targetId }` trong khi vẫn tương thích ngược `{ storeId }` cho `ProductDetailPage.jsx` và `StoreDetailPage.jsx`.
+  - [NewConversationDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/NewConversationDialog.jsx) *(mới)*: dialog `"Cuộc trò chuyện mới"` có ô tìm kiếm debounce 250ms, bộ lọc `Tất cả` / `Người dùng` / `Cửa hàng`, hiển thị avatar/logo + fallback, nhãn tách biệt `identityLabel` (`Cá nhân` / `Cửa hàng`) và `roleLabel` (`Khách hàng` / `Người bán` / `Quản trị viên`), trạng thái loading/empty/error, chống nhấn đúp (`inFlightRef` + `isPending`), chỉ tạo khi người dùng chọn đối tượng và bấm `"Bắt đầu trò chuyện"`.
+  - [ConversationList.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ConversationList.jsx), [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx), [MessagesPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/pages/MessagesPage.jsx): tích hợp nút `"Cuộc trò chuyện mới"` chỉ cho `(isCustomer || isAdmin) && !isSeller`, mở ngay conversation được Backend trả về (kể cả conversation đã tồn tại) và hỗ trợ `counterparty` / `senderDisplayName` / `senderIdentityAvatarUrl` cùng fallback dữ liệu legacy & avatar sync MSG-01.
+- **Kiểm tra thực tế**:
+  - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **Pass** (0 errors; 4 warnings có sẵn từ các file khác).
+  - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 2.00s).
+  - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho các luồng CUSTOMER/ADMIN/SELLER trên UI.
+- **Trạng thái tiếp theo**: **Hoàn thành MSG-02C1 – chờ nghiệm thu** (chưa commit/push).
