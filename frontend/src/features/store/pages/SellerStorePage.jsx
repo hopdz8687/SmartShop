@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
+  Camera,
   CheckCircle2,
   ExternalLink,
-  Image as ImageIcon,
   Loader2,
   Lock,
   RotateCcw,
   Save,
   Store,
+  Upload,
   X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -29,7 +30,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  getDefaultAcceptForPurpose,
+  validateMediaFile,
+} from '@/features/media/utils/mediaValidation'
 import { storeApi } from '@/features/store/api/storeApi'
+import { StoreLogoCropDialog } from '@/features/store/components/StoreLogoCropDialog'
 import { StorePreviewCard } from '@/features/store/components/StorePreviewCard'
 import {
   formatDateTime,
@@ -63,44 +69,70 @@ function HeaderStoreLogo({ url, name }) {
   )
 }
 
-function LogoInlinePreview({ url }) {
+function LogoUploadPreview({ url, name, onChooseClick }) {
   const [failedUrl, setFailedUrl] = useState(null)
   const trimmed = url?.trim()
   const showImage = Boolean(trimmed) && failedUrl !== trimmed
 
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/30 p-3">
-      {showImage ? (
-        <img
-          src={trimmed}
-          alt="Xem trước logo"
-          onError={() => setFailedUrl(trimmed)}
-          className="size-12 shrink-0 rounded-lg border border-border bg-white object-cover"
-        />
-      ) : (
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-border bg-background text-muted-foreground">
-          <ImageIcon className="size-5" aria-hidden="true" />
-        </span>
-      )}
-      <div className="min-w-0 flex-1 text-xs">
-        <p className="font-semibold text-foreground">
-          {showImage
-            ? 'Xem trước logo từ URL'
-            : trimmed
-              ? 'Không thể tải ảnh từ URL này'
-              : 'Chưa có logo'}
-        </p>
-        <p className="mt-0.5 text-muted-foreground">
-          Sử dụng URL ảnh công khai (HTTPS). Chưa hỗ trợ tải ảnh trực tiếp từ thiết bị.
-        </p>
+    <div className="flex flex-col gap-4 rounded-xl border border-border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-center gap-3.5">
+        {showImage ? (
+          <img
+            src={trimmed}
+            alt={name ? `Logo ${name}` : 'Logo cửa hàng'}
+            onError={() => setFailedUrl(trimmed)}
+            className="size-16 shrink-0 rounded-xl border border-border bg-white object-cover shadow-xs"
+          />
+        ) : (
+          <span className="flex size-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-border bg-background text-muted-foreground">
+            <Store className="size-7" aria-hidden="true" />
+          </span>
+        )}
+        <div className="min-w-0 text-xs">
+          <p className="font-semibold text-foreground">
+            {showImage
+              ? 'Logo cửa hàng hiện tại'
+              : trimmed
+                ? 'Không thể tải ảnh logo hiện tại'
+                : 'Chưa có logo cửa hàng'}
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            Hỗ trợ ảnh JPG, PNG, WebP (tối đa 5 MB). Ảnh sẽ được cắt theo tỷ lệ 1:1.
+          </p>
+        </div>
       </div>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onChooseClick}
+        className="w-full shrink-0 cursor-pointer sm:w-auto"
+      >
+        {showImage ? (
+          <>
+            <Camera className="size-4" aria-hidden="true" />
+            Thay đổi logo
+          </>
+        ) : (
+          <>
+            <Upload className="size-4" aria-hidden="true" />
+            Tải logo lên
+          </>
+        )}
+      </Button>
     </div>
   )
 }
 
 export function SellerStorePage() {
   const queryClient = useQueryClient()
+  const fileInputRef = useRef(null)
+  const initializedStoreIdRef = useRef(null)
   const [feedback, setFeedback] = useState(null)
+  const [logoError, setLogoError] = useState(null)
+  const [cropFile, setCropFile] = useState(null)
 
   const storeQuery = useQuery({
     queryKey: MY_STORE_KEY,
@@ -133,7 +165,8 @@ export function SellerStorePage() {
   const watchedValues = useWatch({ control })
 
   useEffect(() => {
-    if (store) {
+    if (store && initializedStoreIdRef.current !== store.id) {
+      initializedStoreIdRef.current = store.id
       reset({
         storeName: store.storeName || '',
         description: store.description || '',
@@ -160,7 +193,7 @@ export function SellerStorePage() {
       storeApi.updateMyStore({
         storeName: values.storeName.trim(),
         description: values.description?.trim() || '',
-        logoUrl: values.logoUrl?.trim() || '',
+        logoUrl: store?.logoUrl?.trim() || '',
         contactEmail: values.contactEmail?.trim() || '',
         contactPhone: values.contactPhone?.trim() || '',
       }),
@@ -216,6 +249,39 @@ export function SellerStorePage() {
       logoUrl: store.logoUrl || '',
       contactEmail: store.contactEmail || '',
       contactPhone: store.contactPhone || '',
+    })
+  }
+
+  const handleOpenLogoPicker = () => {
+    setLogoError(null)
+    fileInputRef.current?.click()
+  }
+
+  const handleLogoFileChange = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    const check = validateMediaFile(file, 'STORE_LOGO')
+    if (!check.valid) {
+      setLogoError(check.message)
+      return
+    }
+
+    setLogoError(null)
+    setCropFile(file)
+  }
+
+  const handleLogoUpdateSuccess = (updatedStore) => {
+    setCropFile(null)
+    setLogoError(null)
+    queryClient.setQueryData(MY_STORE_KEY, updatedStore)
+    if (updatedStore?.id) {
+      queryClient.invalidateQueries({ queryKey: ['store', updatedStore.id] })
+    }
+    setFeedback({
+      type: 'success',
+      message: 'Đã cập nhật logo cửa hàng thành công.',
     })
   }
 
@@ -475,25 +541,27 @@ export function SellerStorePage() {
                         </p>
                       </div>
 
-                      <div className="space-y-3">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="logoUrl">Logo URL</Label>
-                          <Input
-                            id="logoUrl"
-                            disabled={updateMutation.isPending}
-                            placeholder="https://example.com/logo.png"
-                            aria-invalid={Boolean(errors.logoUrl)}
-                            {...register('logoUrl')}
-                          />
-                          {errors.logoUrl && (
-                            <p role="alert" className="text-xs font-medium text-destructive">
-                              {errors.logoUrl.message}
-                            </p>
-                          )}
-                        </div>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={getDefaultAcceptForPurpose('STORE_LOGO')}
+                        onChange={handleLogoFileChange}
+                        className="hidden"
+                        aria-label="Chọn tệp ảnh logo cửa hàng"
+                      />
 
-                        <LogoInlinePreview url={watchedValues?.logoUrl} />
-                      </div>
+                      <LogoUploadPreview
+                        url={store.logoUrl}
+                        name={store.storeName}
+                        onChooseClick={handleOpenLogoPicker}
+                      />
+
+                      {logoError && (
+                        <Alert variant="destructive">
+                          <AlertCircle className="size-4" aria-hidden="true" />
+                          <AlertDescription>{logoError}</AlertDescription>
+                        </Alert>
+                      )}
                     </section>
 
                     {/* Form Actions */}
@@ -534,7 +602,7 @@ export function SellerStorePage() {
                   slug={store.slug}
                   status={store.status}
                   description={watchedValues?.description ?? store.description}
-                  logoUrl={watchedValues?.logoUrl ?? store.logoUrl}
+                  logoUrl={store.logoUrl}
                   contactEmail={watchedValues?.contactEmail ?? store.contactEmail}
                   contactPhone={watchedValues?.contactPhone ?? store.contactPhone}
                   isDirty={isDirty}
@@ -544,6 +612,13 @@ export function SellerStorePage() {
           </div>
         ) : null}
       </div>
+
+      <StoreLogoCropDialog
+        open={Boolean(cropFile)}
+        file={cropFile}
+        onClose={() => setCropFile(null)}
+        onSuccess={handleLogoUpdateSuccess}
+      />
     </AppShell>
   )
 }

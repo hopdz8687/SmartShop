@@ -2085,3 +2085,24 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): pass (`dist/index.html`, built in 2.91s).
   - Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing).
 - **Trạng thái tiếp theo**: **Hoàn thành cải thiện UI `/seller/store` – chờ nghiệm thu** (chưa commit/push).
+
+---
+
+### Store Logo Upload & Crop Integration (03/12/2026)
+
+- **Phạm vi**: Tích hợp tải lên, cắt ảnh 1:1 và liên kết Media (`STORE_LOGO`) cho logo cửa hàng trên `/seller/store` theo phương án đã được phê duyệt (không thay đổi DDL/migration, không thêm `MediaPurpose`/`MediaEntityType`, không ảnh hưởng Account Avatar).
+- **Backend**:
+  - Tạo [UpdateStoreLogoRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/store/dto/UpdateStoreLogoRequest.java) (`@NotNull Long mediaId`).
+  - Thêm `PUT /api/v1/seller/stores/me/logo` trong [SellerStoreController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/store/controller/SellerStoreController.java) (lấy `sellerUserId` từ `@AuthenticationPrincipal CustomUserDetails`).
+  - Thêm `StoreService.updateMyStoreLogo(sellerUserId, mediaId)` trong [StoreService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/store/service/StoreService.java): lock `Store`, chỉ detach `MediaLink` cũ thuộc `MediaPurpose.STORE_LOGO` (giữ nguyên purpose khác như `STORE_COVER`), attach `mediaId` mới qua `MediaLinkService` (`MediaEntityType.STORE`), đồng bộ `store.logoUrl` và rollback toàn bộ transaction nếu có lỗi.
+  - Tạo [SellerStoreLogoIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/store/SellerStoreLogoIntegrationTest.java) kiểm thử: attach thành công, idempotent cùng `mediaId`, từ chối media không thuộc sở hữu (`403`), từ chối sai purpose (`400 MEDIA_PURPOSE_ENTITY_MISMATCH`), rollback giữ nguyên logo cũ khi lỗi, thay thế logo cũ → detach + enqueue `MediaDeleteOutbox`, và không ảnh hưởng `STORE_COVER`.
+- **Frontend**:
+  - Thêm `storeApi.updateMyStoreLogo(mediaId)` trong [storeApi.js](file:///c:/Projects/SmartShop/frontend/src/features/store/api/storeApi.js).
+  - Tạo [StoreLogoCropDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/components/StoreLogoCropDialog.jsx): tái sử dụng pattern Canvas + Pointer Events 1:1 từ `AvatarCropDialog.jsx`, kéo ảnh, zoom (`1.0x`–`3.0x`), xem trước 1:1, export WebP/JPEG, upload với `purpose = 'STORE_LOGO'` và `onUploadProgress`, gọi `updateMyStoreLogo(mediaId)`, giữ nguyên logo cũ và hỗ trợ thử lại khi có lỗi.
+  - Cập nhật [SellerStorePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/pages/SellerStorePage.jsx): thay ô nhập `Logo URL` bằng khu vực xem trước & nút `Tải logo lên` / `Thay đổi logo` (validate JPG/PNG/WebP tối đa 5 MB), đồng bộ logo mới vào Store Header, `StorePreviewCard` và cache query sau khi Backend xác nhận thành công, giữ fallback `<Store />` và khả năng hiển thị `logoUrl` cũ.
+- **Kiểm tra thực tế**:
+  - Backend: `.\backend\mvnw.cmd -o -f backend\pom.xml test "-Dtest=SellerStoreLogoIntegrationTest,StoreAndSellerIntegrationTest" "-Daether.syncContext.named.factory=noop"` → **25 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)** (chạy ngoài sandbox để kết nối MariaDB; `StorageProvider` được mock URL trong test).
+  - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **0 errors** (4 warnings có sẵn từ các file khác).
+  - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.95s).
+  - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho thao tác kéo/zoom/upload/mobile.
+- **Trạng thái tiếp theo**: **Hoàn thành Store Logo Upload & Crop Integration – chờ nghiệm thu** (chưa commit/push).

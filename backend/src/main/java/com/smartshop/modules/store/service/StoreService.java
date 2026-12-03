@@ -1,7 +1,15 @@
 package com.smartshop.modules.store.service;
 
+import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.DuplicateResourceException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.store.dto.PublicStoreResponse;
 import com.smartshop.modules.store.dto.StoreResponse;
 import com.smartshop.modules.store.dto.UpdateStoreRequest;
@@ -10,10 +18,12 @@ import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -24,9 +34,20 @@ public class StoreService {
     private static final int MAX_SLUG_RETRIES = 5;
 
     private final StoreRepository storeRepository;
+    private final MediaLinkService mediaLinkService;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final StorageProvider storageProvider;
 
-    public StoreService(StoreRepository storeRepository) {
+    public StoreService(
+        StoreRepository storeRepository,
+        MediaLinkService mediaLinkService,
+        MediaLinkRepository mediaLinkRepository,
+        StorageProvider storageProvider
+    ) {
         this.storeRepository = storeRepository;
+        this.mediaLinkService = mediaLinkService;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.storageProvider = storageProvider;
     }
 
     /**
@@ -85,6 +106,61 @@ public class StoreService {
         store.setContactPhone(trimToNull(request.getContactPhone()));
 
         Store saved = storeRepository.saveAndFlush(store);
+        return StoreResponse.from(saved);
+    }
+
+    @Transactional
+    public StoreResponse updateMyStoreLogo(Long sellerUserId, Long mediaId) {
+        if (mediaId == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "MEDIA_ID_REQUIRED", "Media ID is required");
+        }
+
+        Store existingStore = storeRepository.findByUserId(sellerUserId)
+            .filter(s -> s.getDeletedAt() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
+
+        Store store = storeRepository.lockByIdForUpdate(existingStore.getId())
+            .filter(s -> s.getDeletedAt() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
+
+        List<MediaLink> existingLogoLinks = mediaLinkRepository
+            .findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(MediaEntityType.STORE, store.getId())
+            .stream()
+            .filter(link -> link.getMedia() != null && link.getMedia().getPurpose() == MediaPurpose.STORE_LOGO)
+            .toList();
+
+        MediaLink alreadyLinked = existingLogoLinks.stream()
+            .filter(link -> link.getMedia().getId().equals(mediaId))
+            .findFirst()
+            .orElse(null);
+
+        if (alreadyLinked != null) {
+            String currentPublicUrl = storageProvider.buildPublicUrl(alreadyLinked.getMedia().getStorageKey());
+            if (!currentPublicUrl.equals(store.getLogoUrl())) {
+                store.setLogoUrl(currentPublicUrl);
+                store = storeRepository.saveAndFlush(store);
+            }
+            return StoreResponse.from(store);
+        }
+
+        if (!existingLogoLinks.isEmpty()) {
+            List<Long> oldMediaIds = existingLogoLinks.stream()
+                .map(link -> link.getMedia().getId())
+                .toList();
+            mediaLinkService.detachMedia(sellerUserId, MediaEntityType.STORE, store.getId(), oldMediaIds);
+        }
+
+        List<MediaLink> attached = mediaLinkService.attachMedia(
+            sellerUserId,
+            MediaEntityType.STORE,
+            store.getId(),
+            List.of(new MediaAttachItem(mediaId, 0))
+        );
+
+        String publicUrl = storageProvider.buildPublicUrl(attached.get(0).getMedia().getStorageKey());
+        store.setLogoUrl(publicUrl);
+        Store saved = storeRepository.saveAndFlush(store);
+
         return StoreResponse.from(saved);
     }
 

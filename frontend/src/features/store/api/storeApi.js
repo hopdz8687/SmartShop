@@ -54,4 +54,9 @@ export const storeApi = {
     const response = await apiClient.put('/seller/stores/me', payload)
     return response.data
   },
+
+  async updateMyStoreLogo(mediaId) {
+    const response = await apiClient.put('/seller/stores/me/logo', { mediaId })
+    return response.data
+  },
 }
