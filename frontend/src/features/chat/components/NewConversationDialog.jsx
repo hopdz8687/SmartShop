@@ -163,15 +163,15 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-conversation-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-slate-950/60 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-xs sm:p-4"
       onClick={() => !openMutation.isPending && onClose?.()}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl sm:max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3 sm:px-5 sm:py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex size-8 items-center justify-center rounded-lg bg-secondary text-primary">
               <MessageSquarePlus className="size-4" aria-hidden="true" />
@@ -202,11 +202,11 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
 
         {/* Seller Sender Identity Selection */}
         {isSeller && (
-          <div className="space-y-2 border-b border-border/70 bg-muted/20 px-5 py-3.5">
+          <div className="max-h-[38dvh] shrink-0 space-y-2 overflow-y-auto border-b border-border/70 bg-muted/20 px-4 py-2.5 sm:px-5 sm:py-3">
             <p className="text-xs font-semibold text-foreground">
               Nhắn tin với tư cách
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Chọn danh tính gửi tin">
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Chọn danh tính gửi tin">
               <button
                 type="button"
                 role="radio"
@@ -285,7 +285,7 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
         )}
 
         {/* Search & Filter */}
-        <div className="space-y-3 border-b border-border/70 px-5 py-3.5">
+        <div className="shrink-0 space-y-2.5 border-b border-border/70 px-4 py-2.5 sm:px-5 sm:py-3">
           <div className="relative">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -335,7 +335,7 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
         </div>
 
         {/* Target Results */}
-        <div className="min-h-[200px] flex-1 overflow-y-auto px-3 py-2.5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
           {targetsQuery.isLoading ? (
             <div className="space-y-2 p-2">
               {[1, 2, 3, 4].map((idx) => (
@@ -435,7 +435,7 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
         </div>
 
         {/* Footer */}
-        <div className="space-y-3 border-t border-border bg-muted/20 px-5 py-3.5">
+        <div className="shrink-0 space-y-2.5 border-t border-border bg-card px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
           {submitError && (
             <Alert variant="destructive">
               <AlertCircle className="size-4" aria-hidden="true" />
@@ -443,13 +443,13 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
             </Alert>
           )}
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"
               disabled={openMutation.isPending}
               onClick={onClose}
-              className="cursor-pointer"
+              className="w-full cursor-pointer sm:w-auto"
             >
               Hủy
             </Button>
@@ -457,7 +457,7 @@ function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpen
               type="button"
               disabled={!selectedTarget || openMutation.isPending}
               onClick={handleStartConversation}
-              className="cursor-pointer"
+              className="w-full cursor-pointer sm:w-auto"
             >
               {openMutation.isPending ? (
                 <>

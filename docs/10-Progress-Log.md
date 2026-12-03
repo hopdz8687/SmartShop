@@ -2204,4 +2204,5 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **Pass** (0 errors; 4 warnings có sẵn từ các file khác).
   - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.98s).
   - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho các luồng SELLER chọn `USER`/`STORE`, Store `SUSPENDED`, và tạo 2 hội thoại độc lập với cùng đối tượng.
+- **Cập nhật UI Fix (03/12/2026)**: Sửa layout responsive của [NewConversationDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/NewConversationDialog.jsx) (`shrink-0` cho Header, Sender Identity và Footer; bỏ `min-h-[200px]` và dùng `min-h-0 flex-1 overflow-y-auto` cho danh sách kết quả; tối ưu 2 cột cho lựa chọn danh tính và nút Footer trên mobile kèm safe-area padding). Kiểm tra lại `oxlint` (0 errors) và `vite build` (pass, built in 1.90s).
 - **Trạng thái tiếp theo**: **Hoàn thành MSG-02C2 – chờ nghiệm thu** (chưa commit/push).
