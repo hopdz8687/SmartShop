@@ -19,6 +19,7 @@ import {
   useConversationMessagesQuery,
   useSendMessageMutation,
 } from '@/features/chat/hooks/useChat'
+import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
 import { sendMessageSchema } from '@/features/chat/schemas/chatSchema'
 
 function formatMessageTime(value) {
@@ -218,42 +219,17 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     )
   }
 
-  const hasParticipantModel = Boolean(conversation.counterparty || conversation.myParticipant)
-  const isCustomerSide = conversation.customerId === currentUserId
-  const isStoreCounterparty = conversation.counterparty
-    ? conversation.counterparty.identityType === 'STORE'
-    : isCustomerSide
-  const counterpartyStoreId = conversation.counterparty
-    ? conversation.counterparty.storeId
-    : conversation.storeId
-  const counterpartyName =
-    conversation.counterparty?.displayName ||
-    (!hasParticipantModel
-      ? isCustomerSide
-        ? conversation.storeName
-        : conversation.customerName
-      : null) ||
-    'Cuộc trò chuyện'
-  const counterpartyAvatarUrl = conversation.counterparty
-    ? conversation.counterparty.avatarUrl
-    : !hasParticipantModel
-      ? isCustomerSide
-        ? conversation.storeLogoUrl
-        : conversation.customerAvatarUrl
-      : null
-  const counterpartyIdentityLabel =
-    conversation.counterparty?.identityLabel ||
-    (isStoreCounterparty ? 'Cửa hàng' : 'Cá nhân')
-  const counterpartyRoleLabel = conversation.counterparty?.roleLabel || null
-  const myIdentityType = conversation.myParticipant
-    ? conversation.myParticipant.identityType
-    : isCustomerSide
-      ? 'USER'
-      : 'STORE'
-  const myIdentityLabel =
-    conversation.myParticipant?.identityLabel ||
-    (myIdentityType === 'STORE' ? 'Cửa hàng' : 'Cá nhân')
-  const myDisplayName = conversation.myParticipant?.displayName || null
+  const {
+    counterpartyName,
+    counterpartyAvatarUrl,
+    counterpartyIdentityLabel,
+    counterpartyRoleLabel,
+    counterpartyStoreId,
+    isStoreCounterparty,
+    myIdentityType,
+    myIdentityLabel,
+    myDisplayName,
+  } = resolveParticipantDisplay(conversation, currentUserId)
   const isClosed = conversation.status !== 'OPEN'
   const canSend = !isClosed && draft.trim().length > 0 && !sendMutation.isPending
 
@@ -293,14 +269,16 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                   {counterpartyName}
                 </h2>
               )}
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-                {isStoreCounterparty ? (
-                  <Store className="size-2.5" aria-hidden="true" />
-                ) : (
-                  <User className="size-2.5" aria-hidden="true" />
-                )}
-                {counterpartyIdentityLabel}
-              </span>
+              {counterpartyIdentityLabel && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
+                  {isStoreCounterparty ? (
+                    <Store className="size-2.5" aria-hidden="true" />
+                  ) : (
+                    <User className="size-2.5" aria-hidden="true" />
+                  )}
+                  {counterpartyIdentityLabel}
+                </span>
+              )}
               {counterpartyRoleLabel && (
                 <span className="inline-flex shrink-0 items-center rounded border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                   {counterpartyRoleLabel}
@@ -316,11 +294,13 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                 {isClosed ? 'Đã đóng' : 'Đang mở'}
               </span>
             </div>
-            <p className="truncate text-xs text-muted-foreground">
-              Bạn đang nhắn với tư cách:{' '}
-              <span className="font-semibold text-foreground">{myIdentityLabel}</span>
-              {myIdentityType === 'STORE' && myDisplayName ? ` (${myDisplayName})` : ''}
-            </p>
+            {myIdentityLabel && (
+              <p className="truncate text-xs text-muted-foreground">
+                Bạn đang nhắn với tư cách:{' '}
+                <span className="font-semibold text-foreground">{myIdentityLabel}</span>
+                {myIdentityType === 'STORE' && myDisplayName ? ` (${myDisplayName})` : ''}
+              </p>
+            )}
           </div>
         </div>
       </div>

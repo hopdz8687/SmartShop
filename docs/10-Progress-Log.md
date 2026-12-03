@@ -2220,3 +2220,24 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run lint` (`oxlint`): PASS (0 errors, 4 warnings có sẵn ở file khác).
   - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.92s).
   - Chưa chạy kiểm thử trình duyệt trực tiếp (live browser E2E).
+
+### MSG-02C4 – Frontend: Chat Access, Role Navigation & Legacy Compatibility (04/12/2026)
+- **Trạng thái**: Hoàn thành – chờ nghiệm thu (chưa commit/push).
+- **Kết quả Audit (không cần sửa source code)**:
+  - **Route Guard & Access**: [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx) bảo vệ `/messages` bằng `<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']} />`; [ProtectedRoute.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/ProtectedRoute.jsx) kiểm tra `allowedRoles.some((role) => userRoles.includes(role))`, hỗ trợ đúng cả tài khoản đơn role và đa role (`CUSTOMER + SELLER`, `ADMIN + SELLER`), đồng thời redirect tài khoản không hợp lệ về `/account` và chưa đăng nhập về `/login`.
+  - **Navigation (Desktop & Mobile)**: [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js), [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx) và [MobileNavDrawer.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/MobileNavDrawer.jsx) hiển thị mục `Tin nhắn` (`/messages`) đúng một lần cho `isCustomer || isSeller || isAdmin`, loại trừ khỏi dropdown `Chức năng` trên Desktop để tránh trùng lặp, tự đóng drawer khi click trên Mobile và kích hoạt active state qua `NavLink`.
+  - **MessagesPage & Role Identity**: [MessagesPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/pages/MessagesPage.jsx) và [NewConversationDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/NewConversationDialog.jsx) dùng `isSeller = roles.includes('SELLER')` nên tài khoản `CUSTOMER`, `ADMIN` dùng `USER` identity còn `SELLER`, `CUSTOMER + SELLER`, `ADMIN + SELLER` đều có lựa chọn `USER` / `STORE` mà không ghi đè quyền của role khác.
+  - **Legacy Compatibility (`Chat với Shop`)**: [StoreDetailPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/store/pages/StoreDetailPage.jsx) và [ProductDetailPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/catalog/pages/ProductDetailPage.jsx) gọi `openConversationMutation.mutate(storeId)` qua [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js) để gửi đúng payload `{ storeId }` và điều hướng về `/messages?conversationId=...` kèm `state.initialConversation`.
+- **Kiểm tra**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): PASS (0 errors, 4 warnings có sẵn ở file khác).
+  - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.95s).
+  - Chưa chạy kiểm thử trình duyệt trực tiếp (live browser E2E) theo từng tài khoản thực tế.
+
+- **Cập nhật Review Fix MSG-02C3 (04/12/2026) – Participant Metadata Partial Fallback**:
+  - Tách logic phân giải hiển thị thành [participantDisplay.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/utils/participantDisplay.js) (`resolveParticipantDisplay`) và áp dụng cho [ConversationList.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ConversationList.jsx) cùng [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx).
+  - Loại bỏ biến boolean gộp `hasParticipantModel`; tách độc lập trạng thái `myParticipant` và `counterparty`:
+    - Có đủ cả hai: dùng trực tiếp `myParticipant` và `counterparty`, không ghi đè bằng legacy fields.
+    - Chỉ có `myParticipant`: chỉ hiển thị danh tính bản thân, không suy đoán danh tính đối phương (`counterpartyIdentityLabel = null`, ẩn badge danh tính đối phương và không gắn link cửa hàng từ legacy `storeId`), chỉ lấy tên/avatar legacy khi `customerId` và `currentUserId` xác định an toàn.
+    - Chỉ có `counterparty`: chỉ hiển thị đối phương, không suy đoán `myParticipant`, ẩn badge `Bạn: ...` và dòng `Bạn đang nhắn với tư cách: ...`.
+    - Không có cả hai: giữ nguyên legacy fallback cho hội thoại cũ `CUSTOMER ↔ STORE`.
+  - Kiểm tra lại `oxlint` (0 errors), `vite build` (PASS, built in 1.87s) và kiểm tra 8 tình huống qua Node (`ALL_8_CASES_PASSED`). Chưa chạy kiểm thử trình duyệt trực tiếp.
