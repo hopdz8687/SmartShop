@@ -317,24 +317,99 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
 
 ## 10. Migration Strategy (MSG-02 — Safe Production Rollout)
 
-### 10.1. Preflight Audit trước khi chạy Migration (Bắt buộc)
+### 10.1. Preflight Audit & Ghi nhận Baseline trước khi Migration (Bắt buộc)
 
-Trước khi thực hiện bất kỳ thay đổi DDL nào, phải chạy các truy vấn kiểm tra trên dữ liệu hiện có (`conversations`, `messages`, `stores`) để thống kê và phát hiện dữ liệu bất thường:
+Trước khi thực hiện bất kỳ thay đổi DDL nào, DBA/kỹ thuật viên vận hành **bắt buộc** chạy các truy vấn dưới đây trên dữ liệu hiện có (`conversations`, `messages`, `stores`, `users`) và lưu kết quả làm **Migration Preflight Baseline Report** (lưu dưới dạng log/artifact vận hành ngoài Database — **không** tạo thêm bảng hay cột mới trong DB chỉ để lưu baseline).
+
+> **Nguyên tắc JOIN:** Luôn dùng **`LEFT JOIN`** thay vì `INNER JOIN` để không bỏ sót các bản ghi thiếu liên kết hoặc bất thường dữ liệu (ngay cả khi schema có Foreign Key).
 
 ```sql
--- 1. Thống kê tổng quan messages theo phân loại dự kiến
+-- 1. Baseline tổng số conversations & kiểm tra tính nhất quán legacy của conversations
+SELECT
+  COUNT(*) AS total_conversations,
+  SUM(CASE WHEN cu.id IS NULL OR s.id IS NULL OR su.id IS NULL THEN 1 ELSE 0 END) AS broken_link_conversations,
+  SUM(CASE WHEN cu.id IS NOT NULL AND s.id IS NOT NULL AND su.id IS NOT NULL AND c.customer_id = s.user_id THEN 1 ELSE 0 END) AS self_chat_conversations
+FROM conversations c
+LEFT JOIN users cu ON cu.id = c.customer_id
+LEFT JOIN stores s ON s.id = c.store_id
+LEFT JOIN users su ON su.id = s.user_id;
+
+-- 2. Baseline messages theo message_type
+SELECT
+  m.message_type,
+  COUNT(*) AS message_count
+FROM messages m
+GROUP BY m.message_type;
+
+-- 3. Baseline & phân loại messages theo 6 nhóm loại trừ lẫn nhau (tổng 6 nhóm = COUNT(*))
 SELECT
   COUNT(*) AS total_messages,
-  SUM(CASE WHEN m.message_type = 'SYSTEM' THEN 1 ELSE 0 END) AS system_messages,
-  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id = s.user_id THEN 1 ELSE 0 END) AS ambiguous_self_chat_messages,
-  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id <> s.user_id AND m.sender_id = c.customer_id THEN 1 ELSE 0 END) AS customer_user_messages,
-  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND c.customer_id <> s.user_id AND m.sender_id = s.user_id THEN 1 ELSE 0 END) AS seller_store_messages,
-  SUM(CASE WHEN m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_id) THEN 1 ELSE 0 END) AS invalid_sender_messages
+  SUM(CASE
+        WHEN c.id IS NULL OR s.id IS NULL OR cu.id IS NULL OR su.id IS NULL OR u.id IS NULL THEN 1
+        ELSE 0
+      END) AS missing_link_messages,
+  SUM(CASE
+        WHEN c.id IS NOT NULL AND s.id IS NOT NULL AND cu.id IS NOT NULL AND su.id IS NOT NULL AND u.id IS NOT NULL
+         AND m.message_type = 'SYSTEM' THEN 1
+        ELSE 0
+      END) AS system_messages,
+  SUM(CASE
+        WHEN c.id IS NOT NULL AND s.id IS NOT NULL AND cu.id IS NOT NULL AND su.id IS NOT NULL AND u.id IS NOT NULL
+         AND m.message_type <> 'SYSTEM'
+         AND c.customer_id = s.user_id THEN 1
+        ELSE 0
+      END) AS ambiguous_self_chat_messages,
+  SUM(CASE
+        WHEN c.id IS NOT NULL AND s.id IS NOT NULL AND cu.id IS NOT NULL AND su.id IS NOT NULL AND u.id IS NOT NULL
+         AND m.message_type <> 'SYSTEM'
+         AND c.customer_id <> s.user_id
+         AND m.sender_id = c.customer_id THEN 1
+        ELSE 0
+      END) AS customer_user_messages,
+  SUM(CASE
+        WHEN c.id IS NOT NULL AND s.id IS NOT NULL AND cu.id IS NOT NULL AND su.id IS NOT NULL AND u.id IS NOT NULL
+         AND m.message_type <> 'SYSTEM'
+         AND c.customer_id <> s.user_id
+         AND m.sender_id = s.user_id THEN 1
+        ELSE 0
+      END) AS seller_store_messages,
+  SUM(CASE
+        WHEN c.id IS NOT NULL AND s.id IS NOT NULL AND cu.id IS NOT NULL AND su.id IS NOT NULL AND u.id IS NOT NULL
+         AND m.message_type <> 'SYSTEM'
+         AND c.customer_id <> s.user_id
+         AND m.sender_id NOT IN (c.customer_id, s.user_id) THEN 1
+        ELSE 0
+      END) AS invalid_sender_messages
 FROM messages m
-JOIN conversations c ON c.id = m.conversation_id
-JOIN stores s ON s.id = c.store_id;
+LEFT JOIN conversations c ON c.id = m.conversation_id
+LEFT JOIN stores s ON s.id = c.store_id
+LEFT JOIN users u ON u.id = m.sender_id
+LEFT JOIN users cu ON cu.id = c.customer_id
+LEFT JOIN users su ON su.id = s.user_id;
 
--- 2. Liệt kê chi tiết các message có sender bất thường hoặc mơ hồ (không khớp identity hợp lệ hoặc tự chat)
+-- 4. Liệt kê chi tiết các conversations bất thường
+SELECT
+  c.id AS conversation_id,
+  c.customer_id,
+  c.store_id,
+  s.user_id AS store_owner_user_id,
+  CASE
+    WHEN cu.id IS NULL THEN 'MISSING_CUSTOMER_USER'
+    WHEN s.id IS NULL THEN 'MISSING_STORE'
+    WHEN su.id IS NULL THEN 'MISSING_STORE_OWNER_USER'
+    WHEN c.customer_id = s.user_id THEN 'SELF_CHAT_CONVERSATION'
+    ELSE 'OK'
+  END AS anomaly_reason
+FROM conversations c
+LEFT JOIN users cu ON cu.id = c.customer_id
+LEFT JOIN stores s ON s.id = c.store_id
+LEFT JOIN users su ON su.id = s.user_id
+WHERE cu.id IS NULL
+   OR s.id IS NULL
+   OR su.id IS NULL
+   OR c.customer_id = s.user_id;
+
+-- 5. Liệt kê chi tiết các messages bất thường hoặc unresolved/ambiguous
 SELECT
   m.id AS message_id,
   m.conversation_id,
@@ -343,19 +418,36 @@ SELECT
   c.customer_id,
   c.store_id,
   s.user_id AS store_owner_user_id,
+  CASE
+    WHEN c.id IS NULL THEN 'MISSING_CONVERSATION'
+    WHEN s.id IS NULL THEN 'MISSING_STORE'
+    WHEN cu.id IS NULL THEN 'MISSING_CUSTOMER_USER'
+    WHEN su.id IS NULL THEN 'MISSING_STORE_OWNER_USER'
+    WHEN u.id IS NULL THEN 'MISSING_SENDER_USER'
+    WHEN c.customer_id = s.user_id THEN 'AMBIGUOUS_SELF_CHAT'
+    ELSE 'INVALID_SENDER_NOT_IN_CONVERSATION'
+  END AS anomaly_reason,
   m.created_at
 FROM messages m
-JOIN conversations c ON c.id = m.conversation_id
-JOIN stores s ON s.id = c.store_id
-WHERE (m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_id))
-   OR (m.message_type <> 'SYSTEM' AND c.customer_id = s.user_id);
+LEFT JOIN conversations c ON c.id = m.conversation_id
+LEFT JOIN stores s ON s.id = c.store_id
+LEFT JOIN users u ON u.id = m.sender_id
+LEFT JOIN users cu ON cu.id = c.customer_id
+LEFT JOIN users su ON su.id = s.user_id
+WHERE c.id IS NULL
+   OR s.id IS NULL
+   OR cu.id IS NULL
+   OR su.id IS NULL
+   OR u.id IS NULL
+   OR (m.message_type <> 'SYSTEM' AND c.customer_id = s.user_id)
+   OR (m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_id));
 ```
 
 ### 10.2. Quy tắc xử lý dữ liệu bất thường & `SYSTEM` messages
 
 - **Không tự động gán `'USER'` cho sender không xác định:** Tuyệt đối không dùng `DEFAULT 'USER'` để fallback, không tự suy đoán danh tính từ dữ liệu không đủ căn cứ, và không âm thầm bỏ qua bản ghi bất thường.
-- **Cơ chế Fail-Fast:** Nếu bước Preflight Audit phát hiện `invalid_sender_messages > 0` hoặc `ambiguous_self_chat_messages > 0`, quá trình migration **phải dừng ngay lập tức** trước khi thực hiện các thay đổi không thể đảo ngược. Phải báo cáo rõ số lượng và danh sách `message_id` / `conversation_id` để chủ dự án quyết định phương án xử lý dữ liệu lịch sử trước khi áp dụng migration chính thức (không tự ý tạo bảng exception mới khi chưa được phê duyệt).
-- **Xử lý `SYSTEM` messages (`message_type = 'SYSTEM'`):** Biểu diễn riêng với `sender_identity_type = 'SYSTEM'` và `sender_store_id = NULL`, **không** gán là `'USER'`. *(Giới hạn schema hiện tại: `messages.sender_id` đang là `BIGINT NOT NULL` có `FK -> users(id)`, nên bản ghi `SYSTEM` vẫn giữ `sender_id` hiện có).*
+- **Cơ chế Fail-Fast:** Nếu bước Preflight Audit phát hiện bất kỳ nhóm bất thường nào `> 0` (`broken_link_conversations`, `self_chat_conversations`, `missing_link_messages`, `ambiguous_self_chat_messages`, hoặc `invalid_sender_messages`), quá trình migration **phải dừng ngay lập tức** trước khi thực hiện các thay đổi không thể đảo ngược. Phải báo cáo rõ số lượng và danh sách `message_id` / `conversation_id` để chủ dự án quyết định phương án xử lý thủ công trước khi áp dụng migration chính thức (không tự ý tạo bảng exception mới khi chưa được phê duyệt).
+- **Xử lý `SYSTEM` messages (`message_type = 'SYSTEM'`):** Biểu diễn riêng với `sender_identity_type = 'SYSTEM'` và `sender_store_id = NULL`, **không** gán là `'USER'` hoặc `'STORE'`. *(Giới hạn schema hiện tại: `messages.sender_id` đang là `BIGINT NOT NULL` có `FK -> users(id)`, nên bản ghi `SYSTEM` vẫn giữ `sender_id` hiện có).*
 
 ### 10.3. Thứ tự thực hiện Migration (khi đã pass Preflight Audit & được phê duyệt)
 
@@ -406,42 +498,129 @@ WHERE (m.message_type <> 'SYSTEM' AND m.sender_id NOT IN (c.customer_id, s.user_
        AND c.customer_id <> s.user_id
        AND m.sender_id = s.user_id;
      ```
-3. **Bước 3 — Post-Migration Validation (Bắt buộc trước khi khóa constraint):**
-   ```sql
-   -- A. Phát hiện conversation có 0, 1 hoặc > 2 participants (kỳ vọng = 0)
-   SELECT c.id AS conversation_id, COUNT(cp.id) AS participant_count
-   FROM conversations c
-   LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id
-   GROUP BY c.id
-   HAVING COUNT(cp.id) <> 2;
 
-   -- B. Kiểm tra participant_pair_key bị NULL hoặc trùng (kỳ vọng = 0)
-   SELECT COUNT(*) AS null_pair_keys
-   FROM conversations
-   WHERE participant_pair_key IS NULL;
+### 10.4. Post-Migration Validation & Đối chiếu Baseline (Bắt buộc trước khi khóa Constraint)
 
-   -- C. Kiểm tra không còn message chưa phân loại sender_identity_type (kỳ vọng = 0)
-   SELECT COUNT(*) AS unclassified_messages
-   FROM messages
-   WHERE sender_identity_type IS NULL
-      OR sender_identity_type NOT IN ('USER', 'STORE', 'SYSTEM')
-      OR (sender_identity_type = 'STORE' AND sender_store_id IS NULL)
-      OR (sender_identity_type IN ('USER', 'SYSTEM') AND sender_store_id IS NOT NULL);
+Chạy toàn bộ các truy vấn dưới đây sau Bước 2. **Chỉ được phép chuyển sang Bước 4 (khóa constraint) khi mọi chỉ số lỗi đều bằng `0` và các chỉ số đối chiếu khớp 100% với Baseline Report.**
 
-   -- D. Đối chiếu số lượng message trước/sau và thống kê từng nhóm (kỳ vọng mismatched_count = 0)
-   SELECT
-     COUNT(*) AS total_after,
-     SUM(CASE WHEN sender_identity_type = 'USER' THEN 1 ELSE 0 END) AS total_user,
-     SUM(CASE WHEN sender_identity_type = 'STORE' THEN 1 ELSE 0 END) AS total_store,
-     SUM(CASE WHEN sender_identity_type = 'SYSTEM' THEN 1 ELSE 0 END) AS total_system
-   FROM messages;
-   ```
-4. **Bước 4 — Enforce Constraints sau khi Validation pass 100%:**
-   - `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
-   - `ALTER TABLE conversations ADD UNIQUE KEY uk_conversations_pair_key (participant_pair_key);`
-   - `ALTER TABLE messages MODIFY COLUMN sender_identity_type VARCHAR(20) NOT NULL;`
+```sql
+-- A. Kiểm tra chính xác 2 participants cho mỗi conversation (kỳ vọng trả về 0 dòng)
+SELECT c.id AS conversation_id, COUNT(cp.id) AS participant_count
+FROM conversations c
+LEFT JOIN conversation_participants cp ON cp.conversation_id = c.id
+GROUP BY c.id
+HAVING COUNT(cp.id) <> 2;
 
-### 10.4. Giới hạn Rollback
+-- B. Kiểm tra participant_pair_key NULL hoặc trùng (kỳ vọng = 0)
+SELECT COUNT(*) AS null_pair_keys
+FROM conversations
+WHERE participant_pair_key IS NULL;
+
+-- C. Thống kê số lượng từng nhóm lỗi sender identity (kỳ vọng tất cả = 0)
+SELECT
+  SUM(CASE WHEN m.sender_identity_type IS NULL OR m.sender_identity_type NOT IN ('USER', 'STORE', 'SYSTEM') THEN 1 ELSE 0 END) AS unclassified_messages,
+  SUM(CASE WHEN (m.message_type = 'SYSTEM' AND (m.sender_identity_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+             OR (m.sender_identity_type = 'SYSTEM' AND (m.message_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+           THEN 1 ELSE 0 END) AS system_inconsistent_messages,
+  SUM(CASE WHEN m.sender_identity_type = 'USER' AND m.message_type <> 'SYSTEM'
+            AND (m.sender_store_id IS NOT NULL OR COALESCE(cp_match.match_count, 0) <> 1)
+           THEN 1 ELSE 0 END) AS invalid_user_messages,
+  SUM(CASE WHEN m.sender_identity_type = 'STORE' AND m.message_type <> 'SYSTEM'
+            AND (m.sender_store_id IS NULL OR COALESCE(cp_match.match_count, 0) <> 1)
+           THEN 1 ELSE 0 END) AS invalid_store_messages
+FROM messages m
+LEFT JOIN (
+  SELECT
+    m2.id AS message_id,
+    COUNT(cp.id) AS match_count
+  FROM messages m2
+  JOIN conversation_participants cp
+    ON cp.conversation_id = m2.conversation_id
+   AND cp.identity_type = m2.sender_identity_type
+   AND cp.user_id = m2.sender_id
+   AND (
+     (m2.sender_identity_type = 'USER' AND cp.store_id IS NULL)
+     OR (m2.sender_identity_type = 'STORE' AND cp.store_id = m2.sender_store_id)
+   )
+  GROUP BY m2.id
+) cp_match ON cp_match.message_id = m.id;
+
+-- D. Liệt kê chi tiết các message lỗi quan hệ sender identity / participant (kỳ vọng 0 dòng)
+SELECT
+  m.id AS message_id,
+  m.conversation_id,
+  m.sender_id,
+  m.message_type,
+  m.sender_identity_type,
+  m.sender_store_id,
+  CASE
+    WHEN m.sender_identity_type IS NULL OR m.sender_identity_type NOT IN ('USER', 'STORE', 'SYSTEM')
+      THEN 'UNCLASSIFIED_SENDER_IDENTITY'
+    WHEN (m.message_type = 'SYSTEM' AND (m.sender_identity_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+      OR (m.sender_identity_type = 'SYSTEM' AND (m.message_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+      THEN 'INCONSISTENT_SYSTEM_MESSAGE'
+    WHEN m.sender_identity_type = 'USER' AND m.sender_store_id IS NOT NULL
+      THEN 'USER_MESSAGE_HAS_STORE_ID'
+    WHEN m.sender_identity_type = 'STORE' AND m.sender_store_id IS NULL
+      THEN 'STORE_MESSAGE_MISSING_STORE_ID'
+    WHEN COALESCE(cp_match.match_count, 0) = 0
+      THEN 'NO_MATCHING_PARTICIPANT_IN_CONVERSATION'
+    WHEN cp_match.match_count > 1
+      THEN 'MULTIPLE_MATCHING_PARTICIPANTS'
+    ELSE 'UNKNOWN_ERROR'
+  END AS error_reason
+FROM messages m
+LEFT JOIN (
+  SELECT
+    m2.id AS message_id,
+    COUNT(cp.id) AS match_count
+  FROM messages m2
+  JOIN conversation_participants cp
+    ON cp.conversation_id = m2.conversation_id
+   AND cp.identity_type = m2.sender_identity_type
+   AND cp.user_id = m2.sender_id
+   AND (
+     (m2.sender_identity_type = 'USER' AND cp.store_id IS NULL)
+     OR (m2.sender_identity_type = 'STORE' AND cp.store_id = m2.sender_store_id)
+   )
+  GROUP BY m2.id
+) cp_match ON cp_match.message_id = m.id
+WHERE m.sender_identity_type IS NULL
+   OR m.sender_identity_type NOT IN ('USER', 'STORE', 'SYSTEM')
+   OR (m.message_type = 'SYSTEM' AND (m.sender_identity_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+   OR (m.sender_identity_type = 'SYSTEM' AND (m.message_type <> 'SYSTEM' OR m.sender_store_id IS NOT NULL))
+   OR (m.sender_identity_type = 'USER' AND (m.sender_store_id IS NOT NULL OR COALESCE(cp_match.match_count, 0) <> 1))
+   OR (m.sender_identity_type = 'STORE' AND (m.sender_store_id IS NULL OR COALESCE(cp_match.match_count, 0) <> 1));
+
+-- E. Thống kê sau migration để đối chiếu với Baseline Report
+SELECT COUNT(*) AS total_conversations_after FROM conversations;
+
+SELECT message_type, COUNT(*) AS message_count_after
+FROM messages
+GROUP BY message_type;
+
+SELECT
+  COUNT(*) AS total_messages_after,
+  SUM(CASE WHEN sender_identity_type = 'USER' THEN 1 ELSE 0 END) AS total_user_after,
+  SUM(CASE WHEN sender_identity_type = 'STORE' THEN 1 ELSE 0 END) AS total_store_after,
+  SUM(CASE WHEN sender_identity_type = 'SYSTEM' THEN 1 ELSE 0 END) AS total_system_after
+FROM messages;
+```
+
+**Quy trình đối chiếu Baseline & Điều kiện nghiệm thu Migration:**
+- Vì Baseline Report được lưu ngoài Database (không tạo bảng/cột baseline trong DB), không thực hiện phép so sánh tự động chỉ bằng một câu SQL đơn lẻ trong DB; kỹ thuật viên/script triển khai phải đối chiếu trực tiếp kết quả Truy vấn `E` với kết quả Baseline tại Mục `10.1`:
+  1. `total_conversations_after == total_conversations` (Mục 10.1 #1).
+  2. `total_messages_after == total_messages` (Mục 10.1 #3).
+  3. Số lượng theo từng `message_type` (`TEXT`, `IMAGE`, `SYSTEM`) trước và sau phải khớp nhau 100%.
+  4. `total_user_after == customer_user_messages`, `total_store_after == seller_store_messages`, `total_system_after == system_messages`.
+- **Không được xem migration thành công** nếu có bất kỳ chênh lệch nào chưa giải thích được hoặc bất kỳ truy vấn `A`, `B`, `C`, `D` nào có lỗi `> 0`.
+
+**Bước 4 — Enforce Constraints sau khi Post-Migration Validation & Đối chiếu Baseline đạt 100%:**
+- `ALTER TABLE conversations MODIFY COLUMN participant_pair_key VARCHAR(128) NOT NULL;`
+- `ALTER TABLE conversations ADD UNIQUE KEY uk_conversations_pair_key (participant_pair_key);`
+- `ALTER TABLE messages MODIFY COLUMN sender_identity_type VARCHAR(20) NOT NULL;`
+
+### 10.5. Giới hạn Rollback
 
 - **Trước khi phát sinh hội thoại mới (`USER ↔ USER`, `STORE ↔ STORE`):** Có thể rollback code và giữ nguyên bảng/cột mở rộng hoặc hạ cấp nếu cần.
 - **Sau khi đã phát sinh hội thoại mới (`customer_id IS NULL` hoặc `store_id IS NULL`):** **Không thể rollback tự động** về schema `NOT NULL` cũ mà không mất hoặc hỏng dữ liệu hội thoại mới. Cần backup DB trước khi chạy migration trên production.
