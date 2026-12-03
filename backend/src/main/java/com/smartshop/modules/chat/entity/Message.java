@@ -1,5 +1,6 @@
 package com.smartshop.modules.chat.entity;
 
+import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.user.entity.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -58,6 +59,18 @@ public class Message {
     )
     private User sender;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sender_identity_type", nullable = false, length = 20)
+    @Builder.Default
+    private MessageSenderIdentityType senderIdentityType = MessageSenderIdentityType.USER;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+        name = "sender_store_id",
+        foreignKey = @ForeignKey(name = "fk_messages_sender_store")
+    )
+    private Store senderStore;
+
     @Column(name = "content", nullable = false, columnDefinition = "TEXT")
     private String content;
 
@@ -76,5 +89,10 @@ public class Message {
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();
         if (messageType == null) messageType = MessageType.TEXT;
+        if (senderIdentityType == null) {
+            senderIdentityType = messageType == MessageType.SYSTEM
+                ? MessageSenderIdentityType.SYSTEM
+                : MessageSenderIdentityType.USER;
+        }
     }
 }

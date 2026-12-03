@@ -12,9 +12,10 @@ import java.util.List;
 
 public interface MessageRepository extends JpaRepository<Message, Long> {
 
-    @EntityGraph(attributePaths = {"sender"})
+    @EntityGraph(attributePaths = {"sender", "senderStore"})
     Page<Message> findWithSenderByConversationId(Long conversationId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"sender", "senderStore"})
     @Query("""
         SELECT m FROM Message m
         WHERE m.id IN (

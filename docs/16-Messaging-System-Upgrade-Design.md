@@ -266,7 +266,7 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
 - **Authorization:** `CUSTOMER`, `SELLER`, `ADMIN`.
 - **Query Params:** `keyword` (optional, trim), `type` (`ALL` | `USER` | `STORE`, default `ALL`), `senderIdentityType` (`USER` | `STORE`, default `USER` — dùng để loại trừ chính mình và Store của mình khi cần), `page` (default `0`), `size` (default `10`, max `30`).
 - **Response Item (`ChatTargetResponse`):**
-  - Chỉ trả về: `identityType` (`USER` | `STORE`), `targetId` (`userId` hoặc `storeId`), `displayName` (`fullName` hoặc `storeName`), `avatarUrl` (`avatarUrl` hoặc `logoUrl`), `badgeLabel` (`Thành viên` | `Cửa hàng` | `Quản trị viên`).
+  - Chỉ trả về: `identityType` (`USER` | `STORE`), `targetId` (`userId` hoặc `storeId`), `displayName` (`fullName` hoặc `storeName`), `avatarUrl` (`avatarUrl` hoặc `logoUrl`), `badgeLabel` (`Khách hàng` | `Người bán` | `Quản trị viên` cho `USER` identity; `Cửa hàng` cho `STORE` identity).
   - **Bảo mật dữ liệu:** Tuyệt đối **không** trả về `email`, `phone`, `passwordHash` hoặc thông tin cá nhân nhạy cảm khác.
   - Chỉ trả về User `ACTIVE` (`deletedAt IS NULL`) và Store `ACTIVE` (`deletedAt IS NULL`).
 
@@ -286,7 +286,7 @@ Giữ prefix `/api/v1/conversations` và chuẩn `ApiResponse<T>`.
 2. **Bắt đầu hội thoại mới & Chọn danh tính cho Seller:**
    - Thêm nút **"Tin nhắn mới"** trong `ConversationList.jsx` mở `NewConversationDialog`:
      - Nếu người dùng là `SELLER` có Store `ACTIVE` (lấy từ `storeApi.getMyStore()` hoặc trạng thái store), hiển thị bộ chọn danh tính gửi: **Cá nhân (`USER`)** hoặc **Cửa hàng (`STORE`)**.
-     - Ô tìm kiếm gọi `GET /api/v1/conversations/targets` (debounce) hiển thị kết quả phân biệt rõ badge `Cửa hàng` / `Cá nhân` / `Quản trị viên`.
+     - Ô tìm kiếm gọi `GET /api/v1/conversations/targets` (debounce) hiển thị kết quả phân biệt rõ nhãn `Cửa hàng` (cho `STORE` identity) và `Khách hàng` / `Người bán` / `Quản trị viên` (cho `USER` identity).
      - Chọn đối tượng → gọi `POST /api/v1/conversations` với `{ senderIdentityType, targetIdentityType, targetId }` và điều hướng tới `/messages?conversationId=...`.
 3. **Hiển thị danh sách hội thoại & Header (`ConversationList.jsx`, `ChatThread.jsx`):**
    - Ưu tiên đọc `conv.counterparty` và `conv.myParticipant` từ API mới; fallback về `isCustomerSide` nếu gặp dữ liệu legacy.
@@ -758,9 +758,8 @@ FROM messages;
 
 ## 13. Open Questions / Decisions Required
 
-Các câu hỏi nghiệp vụ của **MSG-02** đã được chủ dự án phê duyệt toàn bộ. Các điểm sau chỉ còn chờ xác nhận cho **MSG-03 / MSG-04 / MSG-05** (hoặc chi tiết UX nhỏ của MSG-02 khi triển khai):
+Các câu hỏi nghiệp vụ và UX của **MSG-02** (bao gồm nhãn vai trò `Khách hàng`, `Người bán`, `Quản trị viên` trên Targets API) đã được chủ dự án phê duyệt toàn bộ. Các điểm sau chỉ còn chờ xác nhận cho **MSG-03 / MSG-04 / MSG-05**:
 
-1. **(MSG-02 UX):** Trong `GET /api/v1/conversations/targets`, khi `CUSTOMER` hoặc `ADMIN` tìm kiếm người dùng để chat, có cần ẩn/hiện vai trò (`Khách hàng`, `Người bán`, `Quản trị viên`) không, hay hiển thị chung là `Thành viên` / `Quản trị viên`?
-2. **(MSG-03):** Quyền hiển thị Media trong Chat dùng `MediaVisibility.PRIVATE` + signed URL (`MediaAccessService`) hay `PUBLIC`? Và tối đa bao nhiêu file mỗi tin nhắn?
-3. **(MSG-04):** Tin nhắn có bị giới hạn thời gian thu hồi (ví dụ 15 phút / 24 giờ) hay được thu hồi bất kỳ lúc nào?
-4. **(MSG-05):** Giữ REST polling nâng cao (`unreadCount` + cursor) hay phê duyệt bổ sung `spring-boot-starter-websocket` (STOMP/SockJS)?
+1. **(MSG-03):** Quyền hiển thị Media trong Chat dùng `MediaVisibility.PRIVATE` + signed URL (`MediaAccessService`) hay `PUBLIC`? Và tối đa bao nhiêu file mỗi tin nhắn?
+2. **(MSG-04):** Tin nhắn có bị giới hạn thời gian thu hồi (ví dụ 15 phút / 24 giờ) hay được thu hồi bất kỳ lúc nào?
+3. **(MSG-05):** Giữ REST polling nâng cao (`unreadCount` + cursor) hay phê duyệt bổ sung `spring-boot-starter-websocket` (STOMP/SockJS)?

@@ -18,4 +18,7 @@ public interface UserRoleRepository extends JpaRepository<UserRole, UserRoleId> 
 
     @Query("SELECT ur FROM UserRole ur JOIN FETCH ur.role WHERE ur.id.userId = :userId")
     List<UserRole> findWithRoleByUserId(@Param("userId") Long userId);
+
+    @Query("SELECT ur FROM UserRole ur JOIN FETCH ur.role WHERE ur.id.userId IN :userIds")
+    List<UserRole> findWithRoleByUserIdIn(@Param("userIds") List<Long> userIds);
 }

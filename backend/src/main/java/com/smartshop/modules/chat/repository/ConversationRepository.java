@@ -10,12 +10,17 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
 
     @EntityGraph(attributePaths = {"customer", "store", "store.user"})
     Optional<Conversation> findWithParticipantsById(Long id);
+
+    Optional<Conversation> findByParticipantPairKey(String participantPairKey);
+
+    List<Conversation> findByIdIn(List<Long> ids);
 
     @EntityGraph(attributePaths = {"customer", "store", "store.user"})
     Optional<Conversation> findWithParticipantsByCustomerIdAndStoreId(Long customerId, Long storeId);

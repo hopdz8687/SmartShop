@@ -30,7 +30,8 @@ import java.time.LocalDateTime;
 @Table(
     name = "conversations",
     uniqueConstraints = {
-        @UniqueConstraint(name = "uk_conversation_customer_store", columnNames = {"customer_id", "store_id"})
+        @UniqueConstraint(name = "uk_conversation_customer_store", columnNames = {"customer_id", "store_id"}),
+        @UniqueConstraint(name = "uk_conversations_pair_key", columnNames = "participant_pair_key")
     },
     indexes = {
         @Index(name = "idx_conversations_store_updated", columnList = "store_id,updated_at")
@@ -47,21 +48,22 @@ public class Conversation {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
         name = "customer_id",
-        nullable = false,
         foreignKey = @ForeignKey(name = "fk_conversations_customer")
     )
     private User customer;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
         name = "store_id",
-        nullable = false,
         foreignKey = @ForeignKey(name = "fk_conversations_store")
     )
     private Store store;
+
+    @Column(name = "participant_pair_key", nullable = false, length = 128)
+    private String participantPairKey;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
@@ -85,5 +87,9 @@ public class Conversation {
     @PreUpdate
     void onUpdate() {
         updatedAt = LocalDateTime.now();
+    }
+
+    public static String buildParticipantPairKey(String keyA, String keyB) {
+        return keyA.compareTo(keyB) <= 0 ? keyA + "|" + keyB : keyB + "|" + keyA;
     }
 }

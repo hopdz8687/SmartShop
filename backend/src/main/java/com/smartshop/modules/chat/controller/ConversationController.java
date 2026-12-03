@@ -1,10 +1,12 @@
 package com.smartshop.modules.chat.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.chat.dto.ChatTargetResponse;
 import com.smartshop.modules.chat.dto.ConversationResponse;
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
 import com.smartshop.modules.chat.dto.MessageResponse;
 import com.smartshop.modules.chat.dto.SendMessageRequest;
+import com.smartshop.modules.chat.entity.ChatIdentityType;
 import com.smartshop.modules.chat.service.ChatService;
 import com.smartshop.security.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -19,7 +21,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/conversations")
@@ -42,13 +47,33 @@ public class ConversationController {
         return ResponseEntity.ok(ApiResponse.ok("Conversations retrieved", page));
     }
 
+    @GetMapping("/targets")
+    public ResponseEntity<ApiResponse<Page<ChatTargetResponse>>> searchTargets(
+        @AuthenticationPrincipal CustomUserDetails currentUser,
+        @RequestParam(required = false) String keyword,
+        @RequestParam(defaultValue = "ALL") String type,
+        @RequestParam(defaultValue = "USER") ChatIdentityType senderIdentityType,
+        @PageableDefault(size = 10) Pageable pageable
+    ) {
+        Page<ChatTargetResponse> page = chatService.searchTargets(
+            currentUser.getUserId(),
+            keyword,
+            type,
+            senderIdentityType,
+            pageable
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Chat targets retrieved", page));
+    }
+
     @PostMapping
     public ResponseEntity<ApiResponse<ConversationResponse>> openOrCreateConversation(
         @Valid @RequestBody CreateConversationRequest request,
         @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         ChatService.ConversationOpenResult result = chatService.openOrCreateConversation(
-            currentUser.getUserId(), request
+            currentUser.getUserId(),
+            currentUser.getRoleNames() != null ? Set.copyOf(currentUser.getRoleNames()) : Set.of(),
+            request
         );
         if (result.created()) {
             return ResponseEntity.status(HttpStatus.CREATED)

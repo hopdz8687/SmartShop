@@ -1,6 +1,6 @@
 package com.smartshop.modules.chat.dto;
 
-import jakarta.validation.constraints.NotNull;
+import com.smartshop.modules.chat.entity.ChatIdentityType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -14,6 +14,12 @@ import lombok.Setter;
 @Builder
 public class CreateConversationRequest {
 
-    @NotNull(message = "Store ID is required")
     private Long storeId;
+    private ChatIdentityType senderIdentityType;
+    private ChatIdentityType targetIdentityType;
+    private Long targetId;
+
+    public CreateConversationRequest(Long storeId) {
+        this.storeId = storeId;
+    }
 }

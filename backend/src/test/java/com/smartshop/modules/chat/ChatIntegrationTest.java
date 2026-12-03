@@ -1,6 +1,7 @@
 package com.smartshop.modules.chat;
 
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
+import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.ConversationRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
 import com.smartshop.modules.chat.service.ChatService;
@@ -65,6 +66,9 @@ class ChatIntegrationTest {
     private ConversationRepository conversationRepository;
 
     @Autowired
+    private ConversationParticipantRepository participantRepository;
+
+    @Autowired
     private MessageRepository messageRepository;
 
     @Autowired
@@ -89,17 +93,21 @@ class ChatIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        if (!createdUserIds.isEmpty()) {
-            var convs = conversationRepository.findAll().stream()
-                .filter(c -> createdUserIds.contains(c.getCustomer().getId())
-                    || createdStoreIds.contains(c.getStore().getId()))
+        if (!createdUserIds.isEmpty() || !createdStoreIds.isEmpty()) {
+            var convIds = participantRepository.findAll().stream()
+                .filter(p -> createdUserIds.contains(p.getUser().getId())
+                    || (p.getStore() != null && createdStoreIds.contains(p.getStore().getId())))
+                .map(p -> p.getConversation().getId())
+                .distinct()
                 .toList();
-            var convIds = convs.stream().map(c -> c.getId()).toList();
             if (!convIds.isEmpty()) {
                 messageRepository.deleteAll(messageRepository.findAll().stream()
                     .filter(m -> convIds.contains(m.getConversation().getId()))
                     .toList());
-                conversationRepository.deleteAll(convs);
+                participantRepository.deleteAll(participantRepository.findAll().stream()
+                    .filter(p -> convIds.contains(p.getConversation().getId()))
+                    .toList());
+                conversationRepository.deleteAllById(convIds);
             }
         }
         if (!createdStoreIds.isEmpty()) {
@@ -259,10 +267,15 @@ class ChatIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
         }
 
-        // Admin cannot access chat endpoints -> 403
+        // Admin can access chat list (empty), but cannot read conversations they are not a member of -> 403
         mockMvc.perform(get("/api/v1/conversations")
                 .header("Authorization", "Bearer " + adminToken))
-            .andExpect(status().isForbidden());
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+        mockMvc.perform(get("/api/v1/conversations/" + conversationId + "/messages")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
 
         // Unauthenticated -> 401
         mockMvc.perform(get("/api/v1/conversations"))
@@ -452,5 +465,174 @@ class ChatIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[0].senderAvatarUrl").value("https://cdn.smartshop.test/avatars/customer-v2.webp"))
             .andExpect(jsonPath("$.data.content[1].senderAvatarUrl").value("https://cdn.smartshop.test/avatars/seller-v2.webp"));
+    }
+
+    @Test
+    void shouldSupportAllIdentityPairsSeparateSellerIdentitiesAndSecurityChecks() throws Exception {
+        User customer1 = createUser("CUSTOMER", "Alice Customer");
+        User customer2 = createUser("CUSTOMER", "Bob Customer");
+        User sellerA = createUser("SELLER", "Seller Alpha");
+        User sellerB = createUser("SELLER", "Seller Beta");
+        User sellerInactive = createUser("SELLER", "Seller Inactive");
+        User admin = createUser("ADMIN", "Super Admin");
+
+        Store storeA = createStore(sellerA, "Alpha Shop", StoreStatus.ACTIVE);
+        Store storeB = createStore(sellerB, "Beta Shop", StoreStatus.ACTIVE);
+        Store storeSuspended = createStore(sellerInactive, "Suspended Shop", StoreStatus.SUSPENDED);
+
+        String cust1Token = tokenFor(customer1, "CUSTOMER");
+        String sellerAToken = tokenFor(sellerA, "SELLER");
+        String sellerBToken = tokenFor(sellerB, "SELLER");
+        String sellerInactiveToken = tokenFor(sellerInactive, "SELLER");
+        String adminToken = tokenFor(admin, "ADMIN");
+
+        // 1. CUSTOMER USER <-> CUSTOMER USER
+        String c2cResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + cust1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer2.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.myParticipant.identityType").value("USER"))
+            .andExpect(jsonPath("$.data.counterparty.identityType").value("USER"))
+            .andExpect(jsonPath("$.data.counterparty.displayName").value("Bob Customer"))
+            .andReturn().getResponse().getContentAsString();
+        Long c2cId = extractId(c2cResp);
+        assertThat(participantRepository.findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(c2cId)).hasSize(2);
+
+        // 2. SELLER USER <-> STORE B (independent from STORE A <-> STORE B)
+        String sellerUserToStoreBResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"STORE\",\"targetId\":" + storeB.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.myParticipant.identityType").value("USER"))
+            .andExpect(jsonPath("$.data.counterparty.identityType").value("STORE"))
+            .andReturn().getResponse().getContentAsString();
+        Long sellerUserToStoreBId = extractId(sellerUserToStoreBResp);
+
+        // 3. SELLER STORE A <-> STORE B (must be a separate conversation)
+        String storeAToStoreBResp = mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"STORE\",\"targetId\":" + storeB.getId() + "}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.myParticipant.identityType").value("STORE"))
+            .andExpect(jsonPath("$.data.myParticipant.storeId").value(storeA.getId()))
+            .andExpect(jsonPath("$.data.counterparty.identityType").value("STORE"))
+            .andExpect(jsonPath("$.data.counterparty.storeId").value(storeB.getId()))
+            .andReturn().getResponse().getContentAsString();
+        Long storeAToStoreBId = extractId(storeAToStoreBResp);
+        assertThat(storeAToStoreBId).isNotEqualTo(sellerUserToStoreBId);
+
+        // 4. SELLER USER <-> USER & SELLER STORE <-> USER
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer1.getId() + "}"))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer2.getId() + "}"))
+            .andExpect(status().isCreated());
+
+        // 5. ADMIN USER <-> USER & ADMIN USER <-> STORE
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer1.getId() + "}"))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"STORE\",\"targetId\":" + storeA.getId() + "}"))
+            .andExpect(status().isCreated());
+
+        // 6. Send messages: backend determines senderIdentityType & senderStoreId from DB participant
+        mockMvc.perform(post("/api/v1/conversations/" + storeAToStoreBId + "/messages")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Alpha Shop xin chào Beta Shop\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderIdentityType").value("STORE"))
+            .andExpect(jsonPath("$.data.senderStoreId").value(storeA.getId()))
+            .andExpect(jsonPath("$.data.senderDisplayName").value("Alpha Shop"));
+
+        mockMvc.perform(post("/api/v1/conversations/" + sellerUserToStoreBId + "/messages")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Tôi hỏi mua với tư cách cá nhân\"}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.senderIdentityType").value("USER"))
+            .andExpect(jsonPath("$.data.senderStoreId").doesNotExist())
+            .andExpect(jsonPath("$.data.senderDisplayName").value("Seller Alpha"));
+
+        // 7. Block all forms of self-chat
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + cust1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer1.getId() + "}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("CANNOT_CHAT_SELF"));
+
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"STORE\",\"targetId\":" + storeA.getId() + "}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("CANNOT_CHAT_SELF"));
+
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"STORE\",\"targetId\":" + storeA.getId() + "}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("CANNOT_CHAT_OWN_STORE"));
+
+        // 8. Block non-seller using STORE identity & suspended/deleted store
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + cust1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer2.getId() + "}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("STORE_IDENTITY_FORBIDDEN"));
+
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerInactiveToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer2.getId() + "}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_ACTIVE"));
+
+        // Soft-deleted store cannot be used as STORE identity
+        storeSuspended.setStatus(StoreStatus.ACTIVE);
+        storeSuspended.setDeletedAt(java.time.LocalDateTime.now());
+        storeRepository.saveAndFlush(storeSuspended);
+        mockMvc.perform(post("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerInactiveToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"senderIdentityType\":\"STORE\",\"targetIdentityType\":\"USER\",\"targetId\":" + customer2.getId() + "}"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_FOUND"));
+
+        // 9. Targets API returns separated identityLabel & roleLabel without PII
+        mockMvc.perform(get("/api/v1/conversations/targets")
+                .header("Authorization", "Bearer " + sellerAToken)
+                .param("keyword", "Super Admin")
+                .param("type", "USER"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].displayName").value("Super Admin"))
+            .andExpect(jsonPath("$.data.content[0].identityLabel").value("Cá nhân"))
+            .andExpect(jsonPath("$.data.content[0].roleLabel").value("Quản trị viên"))
+            .andExpect(jsonPath("$.data.content[0].email").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].phone").doesNotExist());
+
+        // Seller B's list contains both conversations (with Seller A's USER and STORE identities)
+        mockMvc.perform(get("/api/v1/conversations")
+                .header("Authorization", "Bearer " + sellerBToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2));
     }
 }

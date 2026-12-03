@@ -2,23 +2,32 @@ package com.smartshop.modules.chat.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.chat.dto.ChatTargetResponse;
 import com.smartshop.modules.chat.dto.ConversationResponse;
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
 import com.smartshop.modules.chat.dto.MessageResponse;
 import com.smartshop.modules.chat.dto.SendMessageRequest;
+import com.smartshop.modules.chat.entity.ChatIdentityType;
 import com.smartshop.modules.chat.entity.Conversation;
+import com.smartshop.modules.chat.entity.ConversationParticipant;
 import com.smartshop.modules.chat.entity.ConversationStatus;
 import com.smartshop.modules.chat.entity.Message;
+import com.smartshop.modules.chat.entity.MessageSenderIdentityType;
 import com.smartshop.modules.chat.entity.MessageType;
+import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.ConversationRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
+import com.smartshop.modules.user.entity.UserRole;
+import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.user.repository.UserRoleRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -30,10 +39,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -41,24 +55,48 @@ public class ChatService {
 
     public record ConversationOpenResult(ConversationResponse conversation, boolean created) {}
 
+    private record ResolvedOpenSpec(
+        ChatIdentityType senderIdentityType,
+        ChatIdentityType targetIdentityType,
+        Long targetId
+    ) {}
+
+    private record ResolvedIdentities(
+        ChatIdentityType senderIdentityType,
+        User senderUser,
+        Store senderStore,
+        ChatIdentityType targetIdentityType,
+        User targetUser,
+        Store targetStore,
+        String senderKey,
+        String targetKey,
+        String pairKey
+    ) {}
+
     private final ConversationRepository conversationRepository;
+    private final ConversationParticipantRepository participantRepository;
     private final MessageRepository messageRepository;
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
+    private final UserRoleRepository userRoleRepository;
     private final TransactionTemplate requiresNewWriteTx;
     private final TransactionTemplate readOnlyTx;
 
     public ChatService(
         ConversationRepository conversationRepository,
+        ConversationParticipantRepository participantRepository,
         MessageRepository messageRepository,
         StoreRepository storeRepository,
         UserRepository userRepository,
+        UserRoleRepository userRoleRepository,
         PlatformTransactionManager transactionManager
     ) {
         this.conversationRepository = conversationRepository;
+        this.participantRepository = participantRepository;
         this.messageRepository = messageRepository;
         this.storeRepository = storeRepository;
         this.userRepository = userRepository;
+        this.userRoleRepository = userRoleRepository;
 
         this.requiresNewWriteTx = new TransactionTemplate(transactionManager);
         this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -69,79 +107,122 @@ public class ChatService {
     }
 
     public ConversationOpenResult openOrCreateConversation(
-        Long customerId,
+        Long actorUserId,
         CreateConversationRequest request
     ) {
+        return openOrCreateConversation(actorUserId, null, request);
+    }
+
+    public ConversationOpenResult openOrCreateConversation(
+        Long actorUserId,
+        Set<String> actorRoles,
+        CreateConversationRequest request
+    ) {
+        ResolvedOpenSpec spec = normalizeOpenRequest(request);
+
         ConversationOpenResult preCheck = readOnlyTx.execute(status -> {
-            Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(
-                    request.getStoreId(), StoreStatus.ACTIVE
-                )
-                .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
-
-            if (store.getUser().getId().equals(customerId)) {
-                throw new BusinessException(
-                    HttpStatus.CONFLICT,
-                    "CANNOT_CHAT_OWN_STORE",
-                    "Cannot start a conversation with your own store"
-                );
-            }
-
-            return findExistingConversationResult(customerId, store.getId()).orElse(null);
+            ResolvedIdentities identities = resolveAndValidateIdentities(actorUserId, actorRoles, spec);
+            return findExistingByPairKey(identities.pairKey(), actorUserId).orElse(null);
         });
 
         if (preCheck != null) {
             return preCheck;
         }
 
+        String pairKeyForCatch;
         try {
             return requiresNewWriteTx.execute(status -> {
-                Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(
-                        request.getStoreId(), StoreStatus.ACTIVE
-                    )
-                    .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
-                User customer = userRepository.findById(customerId)
-                    .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Customer not found"));
+                ResolvedIdentities identities = resolveAndValidateIdentities(actorUserId, actorRoles, spec);
+                Optional<ConversationOpenResult> existing = findExistingByPairKey(identities.pairKey(), actorUserId);
+                if (existing.isPresent()) {
+                    return existing.get();
+                }
+
+                User legacyCustomer = resolveLegacyCustomer(identities);
+                Store legacyStore = resolveLegacyStore(identities);
 
                 Conversation newConv = Conversation.builder()
-                    .customer(customer)
-                    .store(store)
+                    .customer(legacyCustomer)
+                    .store(legacyStore)
+                    .participantPairKey(identities.pairKey())
                     .status(ConversationStatus.OPEN)
                     .build();
-                Conversation saved = conversationRepository.saveAndFlush(newConv);
-                return new ConversationOpenResult(ConversationResponse.from(saved, null), true);
+                Conversation savedConv = conversationRepository.saveAndFlush(newConv);
+
+                ConversationParticipant p1 = ConversationParticipant.builder()
+                    .conversation(savedConv)
+                    .participantSlot(1)
+                    .identityType(identities.senderIdentityType())
+                    .user(identities.senderUser())
+                    .store(identities.senderStore())
+                    .participantKey(identities.senderKey())
+                    .build();
+
+                ConversationParticipant p2 = ConversationParticipant.builder()
+                    .conversation(savedConv)
+                    .participantSlot(2)
+                    .identityType(identities.targetIdentityType())
+                    .user(identities.targetUser())
+                    .store(identities.targetStore())
+                    .participantKey(identities.targetKey())
+                    .build();
+
+                List<ConversationParticipant> savedParticipants = participantRepository.saveAllAndFlush(List.of(p1, p2));
+                if (savedParticipants.size() != 2) {
+                    throw new BusinessException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "CONVERSATION_PARTICIPANTS_INVALID",
+                        "Conversation must have exactly two participants"
+                    );
+                }
+
+                return new ConversationOpenResult(
+                    ConversationResponse.from(savedConv, savedParticipants, actorUserId, null),
+                    true
+                );
             });
         } catch (DataIntegrityViolationException ex) {
-            // Only treat as concurrent duplicate creation if the (customerId, storeId) row now exists;
-            // otherwise rethrow so unrelated DB errors are never swallowed.
-            return readOnlyTx.execute(status -> findExistingConversationResult(customerId, request.getStoreId()))
+            pairKeyForCatch = readOnlyTx.execute(status ->
+                resolveAndValidateIdentities(actorUserId, actorRoles, spec).pairKey()
+            );
+            return readOnlyTx.execute(status -> findExistingByPairKey(pairKeyForCatch, actorUserId))
                 .orElseThrow(() -> ex);
         }
     }
 
-    private Optional<ConversationOpenResult> findExistingConversationResult(Long customerId, Long storeId) {
-        return conversationRepository
-            .findWithParticipantsByCustomerIdAndStoreId(customerId, storeId)
-            .map(conv -> {
-                Message lastMsg = findLatestMessageMap(List.of(conv.getId())).get(conv.getId());
-                return new ConversationOpenResult(ConversationResponse.from(conv, lastMsg), false);
-            });
-    }
-
     @Transactional(readOnly = true)
     public Page<ConversationResponse> getMyConversations(Long userId, Pageable pageable) {
-        Pageable effectivePageable = pageable.getSort().isUnsorted()
-            ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "updatedAt", "id"))
-            : pageable;
+        Pageable effectivePageable = PageRequest.of(
+            pageable.getPageNumber(),
+            pageable.getPageSize()
+        );
 
-        Page<Conversation> page = conversationRepository.findByMemberUserId(userId, effectivePageable);
-        if (page.isEmpty()) {
-            return page.map(c -> ConversationResponse.from(c, null));
+        Page<Long> idPage = participantRepository.findMemberConversationIds(userId, effectivePageable);
+        if (idPage.isEmpty()) {
+            return new PageImpl<>(List.of(), effectivePageable, idPage.getTotalElements());
         }
 
-        List<Long> ids = page.getContent().stream().map(Conversation::getId).toList();
+        List<Long> ids = idPage.getContent();
+        Map<Long, Conversation> convMap = conversationRepository.findByIdIn(ids).stream()
+            .collect(Collectors.toMap(Conversation::getId, c -> c));
+
+        Map<Long, List<ConversationParticipant>> participantsByConv = participantRepository
+            .findWithIdentitiesByConversationIdInOrderByConversationIdAscParticipantSlotAsc(ids)
+            .stream()
+            .collect(Collectors.groupingBy(p -> p.getConversation().getId()));
+
         Map<Long, Message> latestMap = findLatestMessageMap(ids);
 
-        return page.map(c -> ConversationResponse.from(c, latestMap.get(c.getId())));
+        List<ConversationResponse> content = ids.stream()
+            .map(id -> ConversationResponse.from(
+                convMap.get(id),
+                participantsByConv.getOrDefault(id, List.of()),
+                userId,
+                latestMap.get(id)
+            ))
+            .toList();
+
+        return new PageImpl<>(content, effectivePageable, idPage.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -150,8 +231,8 @@ public class ChatService {
         Long conversationId,
         Pageable pageable
     ) {
-        Conversation conversation = findConversationOrThrow(conversationId);
-        verifyMembership(conversation, userId);
+        findConversationOrThrow(conversationId);
+        requireMemberParticipant(conversationId, userId);
 
         Pageable effectivePageable = pageable.getSort().isUnsorted()
             ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.ASC, "createdAt", "id"))
@@ -168,7 +249,7 @@ public class ChatService {
         SendMessageRequest request
     ) {
         Conversation conversation = findConversationOrThrow(conversationId);
-        verifyMembership(conversation, userId);
+        ConversationParticipant senderParticipant = requireMemberParticipant(conversationId, userId);
 
         if (conversation.getStatus() != ConversationStatus.OPEN) {
             throw new BusinessException(
@@ -179,11 +260,26 @@ public class ChatService {
         }
 
         User sender = userRepository.findById(userId)
-            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+            .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
+            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Active user not found"));
+
+        boolean isStoreIdentity = senderParticipant.getIdentityType() == ChatIdentityType.STORE;
+        Store senderStore = isStoreIdentity ? senderParticipant.getStore() : null;
+        if (isStoreIdentity && (senderStore == null || senderStore.getDeletedAt() != null)) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "Store identity is no longer active for this conversation"
+            );
+        }
 
         Message message = Message.builder()
             .conversation(conversation)
             .sender(sender)
+            .senderIdentityType(
+                isStoreIdentity ? MessageSenderIdentityType.STORE : MessageSenderIdentityType.USER
+            )
+            .senderStore(senderStore)
             .content(request.getContent().trim())
             .messageType(MessageType.TEXT)
             .build();
@@ -193,23 +289,308 @@ public class ChatService {
         return MessageResponse.from(saved);
     }
 
+    @Transactional(readOnly = true)
+    public Page<ChatTargetResponse> searchTargets(
+        Long actorUserId,
+        String keyword,
+        String type,
+        ChatIdentityType senderIdentityType,
+        Pageable pageable
+    ) {
+        String cleanKeyword = trimToNull(keyword);
+        String cleanType = type == null || type.isBlank() ? "ALL" : type.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("ALL", "USER", "STORE").contains(cleanType)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_TARGET_TYPE", "Target type must be ALL, USER, or STORE");
+        }
+
+        ChatIdentityType effectiveSenderType = senderIdentityType != null ? senderIdentityType : ChatIdentityType.USER;
+        Long excludeStoreId = null;
+        if (effectiveSenderType == ChatIdentityType.STORE) {
+            Store ownStore = storeRepository.findByUserId(actorUserId)
+                .filter(s -> s.getDeletedAt() == null && s.getStatus() == StoreStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "STORE_IDENTITY_FORBIDDEN",
+                    "You do not own an active store"
+                ));
+            excludeStoreId = ownStore.getId();
+        }
+
+        int size = Math.min(Math.max(1, pageable.getPageSize()), 30);
+        int page = Math.max(0, pageable.getPageNumber());
+        int fetchLimit = (page + 1) * size;
+        Pageable fetchPageable = PageRequest.of(0, fetchLimit);
+
+        List<ChatTargetResponse> combined = new ArrayList<>();
+
+        if ("ALL".equals(cleanType) || "STORE".equals(cleanType)) {
+            List<Store> stores = storeRepository.searchActiveChatTargets(
+                cleanKeyword,
+                actorUserId,
+                excludeStoreId,
+                fetchPageable
+            );
+            for (Store store : stores) {
+                combined.add(ChatTargetResponse.builder()
+                    .identityType(ChatIdentityType.STORE)
+                    .targetId(store.getId())
+                    .displayName(store.getStoreName())
+                    .avatarUrl(store.getLogoUrl())
+                    .identityLabel("Cửa hàng")
+                    .roleLabel("Người bán")
+                    .build());
+            }
+        }
+
+        if ("ALL".equals(cleanType) || "USER".equals(cleanType)) {
+            List<User> users = userRepository.searchActiveChatTargets(
+                cleanKeyword,
+                actorUserId,
+                fetchPageable
+            );
+            Map<Long, List<String>> rolesByUserId = loadRolesByUserIds(users.stream().map(User::getId).toList());
+            for (User user : users) {
+                combined.add(ChatTargetResponse.builder()
+                    .identityType(ChatIdentityType.USER)
+                    .targetId(user.getId())
+                    .displayName(user.getFullName())
+                    .avatarUrl(user.getAvatarUrl())
+                    .identityLabel("Cá nhân")
+                    .roleLabel(resolveAccountRoleLabel(rolesByUserId.getOrDefault(user.getId(), List.of())))
+                    .build());
+            }
+        }
+
+        combined.sort(Comparator.comparing(
+            ChatTargetResponse::getDisplayName,
+            Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
+        ));
+
+        int fromIndex = Math.min(page * size, combined.size());
+        int toIndex = Math.min(fromIndex + size, combined.size());
+        List<ChatTargetResponse> slice = combined.subList(fromIndex, toIndex);
+        return new PageImpl<>(slice, PageRequest.of(page, size), combined.size());
+    }
+
+    private ResolvedOpenSpec normalizeOpenRequest(CreateConversationRequest request) {
+        if (request == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_CHAT_REQUEST", "Request body is required");
+        }
+        boolean hasNewFields = request.getSenderIdentityType() != null
+            || request.getTargetIdentityType() != null
+            || request.getTargetId() != null;
+
+        if (!hasNewFields && request.getStoreId() != null) {
+            return new ResolvedOpenSpec(ChatIdentityType.USER, ChatIdentityType.STORE, request.getStoreId());
+        }
+        if (request.getSenderIdentityType() == null
+            || request.getTargetIdentityType() == null
+            || request.getTargetId() == null) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_CHAT_REQUEST",
+                "senderIdentityType, targetIdentityType, and targetId are required"
+            );
+        }
+        return new ResolvedOpenSpec(
+            request.getSenderIdentityType(),
+            request.getTargetIdentityType(),
+            request.getTargetId()
+        );
+    }
+
+    private ResolvedIdentities resolveAndValidateIdentities(
+        Long actorUserId,
+        Set<String> actorRoles,
+        ResolvedOpenSpec spec
+    ) {
+        User actorUser = userRepository.findById(actorUserId)
+            .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
+            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Active user not found"));
+
+        Store senderStore = null;
+        if (spec.senderIdentityType() == ChatIdentityType.STORE) {
+            Set<String> effectiveRoles = actorRoles != null
+                ? actorRoles
+                : userRoleRepository.findWithRoleByUserId(actorUserId).stream()
+                    .map(ur -> ur.getRole().getName())
+                    .collect(Collectors.toSet());
+
+            if (!effectiveRoles.contains("SELLER")) {
+                throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "STORE_IDENTITY_FORBIDDEN",
+                    "Only seller accounts can message with a store identity"
+                );
+            }
+
+            Store ownStore = storeRepository.findByUserId(actorUserId)
+                .filter(s -> s.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
+
+            if (ownStore.getStatus() != StoreStatus.ACTIVE) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "STORE_NOT_ACTIVE",
+                    "Your store must be active to message as a store"
+                );
+            }
+            senderStore = ownStore;
+        }
+
+        User targetUser;
+        Store targetStore = null;
+        if (spec.targetIdentityType() == ChatIdentityType.USER) {
+            targetUser = userRepository.findById(spec.targetId())
+                .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Active target user not found"));
+        } else {
+            targetStore = storeRepository.findByIdAndStatusAndDeletedAtIsNull(spec.targetId(), StoreStatus.ACTIVE)
+                .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Active store not found"));
+            targetUser = targetStore.getUser();
+            if (targetUser == null || targetUser.getDeletedAt() != null || targetUser.getStatus() != UserStatus.ACTIVE) {
+                throw new ResourceNotFoundException("STORE_NOT_FOUND", "Active store owner not found");
+            }
+        }
+
+        // Prevent all forms of self-chat
+        if (spec.senderIdentityType() == ChatIdentityType.USER
+            && spec.targetIdentityType() == ChatIdentityType.USER
+            && actorUser.getId().equals(targetUser.getId())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "CANNOT_CHAT_SELF",
+                "Cannot start a conversation with yourself"
+            );
+        }
+        if (spec.senderIdentityType() == ChatIdentityType.STORE
+            && spec.targetIdentityType() == ChatIdentityType.STORE
+            && senderStore.getId().equals(targetStore.getId())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "CANNOT_CHAT_SELF",
+                "Cannot start a conversation with your own store"
+            );
+        }
+        if (spec.senderIdentityType() == ChatIdentityType.USER
+            && spec.targetIdentityType() == ChatIdentityType.STORE
+            && targetStore.getUser().getId().equals(actorUser.getId())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "CANNOT_CHAT_OWN_STORE",
+                "Cannot start a conversation with your own store"
+            );
+        }
+        if (spec.senderIdentityType() == ChatIdentityType.STORE
+            && spec.targetIdentityType() == ChatIdentityType.USER
+            && senderStore.getUser().getId().equals(targetUser.getId())) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "CANNOT_CHAT_OWN_STORE",
+                "Cannot start a conversation between your store and your personal account"
+            );
+        }
+
+        String senderKey = ConversationParticipant.buildParticipantKey(
+            spec.senderIdentityType(),
+            actorUser.getId(),
+            senderStore != null ? senderStore.getId() : null
+        );
+        String targetKey = ConversationParticipant.buildParticipantKey(
+            spec.targetIdentityType(),
+            targetUser.getId(),
+            targetStore != null ? targetStore.getId() : null
+        );
+        String pairKey = Conversation.buildParticipantPairKey(senderKey, targetKey);
+
+        return new ResolvedIdentities(
+            spec.senderIdentityType(),
+            actorUser,
+            senderStore,
+            spec.targetIdentityType(),
+            targetUser,
+            targetStore,
+            senderKey,
+            targetKey,
+            pairKey
+        );
+    }
+
+    private Optional<ConversationOpenResult> findExistingByPairKey(String pairKey, Long actorUserId) {
+        return conversationRepository.findByParticipantPairKey(pairKey)
+            .map(conv -> {
+                List<ConversationParticipant> participants = participantRepository
+                    .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conv.getId());
+                Message lastMsg = findLatestMessageMap(List.of(conv.getId())).get(conv.getId());
+                return new ConversationOpenResult(
+                    ConversationResponse.from(conv, participants, actorUserId, lastMsg),
+                    false
+                );
+            });
+    }
+
+    private User resolveLegacyCustomer(ResolvedIdentities identities) {
+        if (identities.senderIdentityType() == ChatIdentityType.USER
+            && identities.targetIdentityType() == ChatIdentityType.STORE) {
+            return identities.senderUser();
+        }
+        if (identities.senderIdentityType() == ChatIdentityType.STORE
+            && identities.targetIdentityType() == ChatIdentityType.USER) {
+            return identities.targetUser();
+        }
+        return null;
+    }
+
+    private Store resolveLegacyStore(ResolvedIdentities identities) {
+        if (identities.senderIdentityType() == ChatIdentityType.USER
+            && identities.targetIdentityType() == ChatIdentityType.STORE) {
+            return identities.targetStore();
+        }
+        if (identities.senderIdentityType() == ChatIdentityType.STORE
+            && identities.targetIdentityType() == ChatIdentityType.USER) {
+            return identities.senderStore();
+        }
+        return null;
+    }
+
     private Conversation findConversationOrThrow(Long conversationId) {
-        return conversationRepository.findWithParticipantsById(conversationId)
+        return conversationRepository.findById(conversationId)
             .orElseThrow(() -> new ResourceNotFoundException("CONVERSATION_NOT_FOUND", "Conversation not found"));
     }
 
-    private void verifyMembership(Conversation conversation, Long userId) {
-        boolean isCustomerMember = conversation.getCustomer().getId().equals(userId);
-        boolean isSellerMember = conversation.getStore().getUser().getId().equals(userId)
-            && conversation.getStore().getDeletedAt() == null;
+    private ConversationParticipant requireMemberParticipant(Long conversationId, Long userId) {
+        List<ConversationParticipant> participants = participantRepository
+            .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conversationId);
 
-        if (!isCustomerMember && !isSellerMember) {
+        if (participants.size() != 2) {
             throw new BusinessException(
-                HttpStatus.FORBIDDEN,
-                "ACCESS_DENIED",
-                "You are not a member of this conversation"
+                HttpStatus.CONFLICT,
+                "CONVERSATION_PARTICIPANTS_INVALID",
+                "Conversation participant state is invalid"
             );
         }
+
+        for (ConversationParticipant participant : participants) {
+            if (participant.getUser().getId().equals(userId)) {
+                if (participant.getIdentityType() == ChatIdentityType.STORE) {
+                    Store store = participant.getStore();
+                    if (store == null || store.getDeletedAt() != null) {
+                        throw new BusinessException(
+                            HttpStatus.FORBIDDEN,
+                            "ACCESS_DENIED",
+                            "Store is no longer available for this conversation"
+                        );
+                    }
+                }
+                return participant;
+            }
+        }
+
+        throw new BusinessException(
+            HttpStatus.FORBIDDEN,
+            "ACCESS_DENIED",
+            "You are not a member of this conversation"
+        );
     }
 
     private Map<Long, Message> findLatestMessageMap(List<Long> conversationIds) {
@@ -219,5 +600,35 @@ public class ChatService {
         return messageRepository.findLatestByConversationIdIn(conversationIds)
             .stream()
             .collect(Collectors.toMap(m -> m.getConversation().getId(), m -> m, (a, b) -> a));
+    }
+
+    private Map<Long, List<String>> loadRolesByUserIds(List<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<String>> roles = new HashMap<>();
+        for (UserRole ur : userRoleRepository.findWithRoleByUserIdIn(userIds)) {
+            roles.computeIfAbsent(ur.getId().getUserId(), k -> new ArrayList<>())
+                .add(ur.getRole().getName());
+        }
+        return roles;
+    }
+
+    private String resolveAccountRoleLabel(List<String> roleNames) {
+        if (roleNames.contains("ADMIN")) {
+            return "Quản trị viên";
+        }
+        if (roleNames.contains("SELLER")) {
+            return "Người bán";
+        }
+        return "Khách hàng";
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }
