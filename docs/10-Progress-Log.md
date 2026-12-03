@@ -2053,3 +2053,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử thực tế**:
   - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=UserPasswordIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest" test` (với MariaDB thực tế): **11/11 passed** (`0 failures`, `0 errors`, `0 skipped`), **BUILD SUCCESS** (53.341 s).
 - **Trạng thái tiếp theo**: **AC-01B Slice 1 hoàn thành – chờ duyệt để chuyển sang Slice 2 (Frontend Change Password UI)** (chưa commit/push).
+
+### AC-01B (Slice 2) – Frontend Change Password (03/12/2026)
+
+- **Phạm vi**: Frontend (`frontend/`) tích hợp API `PUT /api/v1/users/me/password` từ Slice 1; không thay đổi Backend, Database hoặc luồng Login/Register/Avatar.
+- **Files & Tích hợp**:
+  - `frontend/src/features/auth/api/authApi.js`: thêm `changePassword(payload)` gọi `PUT /api/v1/users/me/password`.
+  - `frontend/src/features/auth/schemas/authSchemas.js`: thêm `changePasswordSchema` (giữ nguyên giá trị mật khẩu không trim, `8–72` ký tự, khớp `confirmPassword`, khác `currentPassword`).
+  - `frontend/src/features/auth/components/ChangePasswordForm.jsx`: tái sử dụng `PasswordInput`, React Hook Form + Zod, chống submit trùng, map các lỗi Backend (`INVALID_CURRENT_PASSWORD`, `PASSWORD_CONFIRMATION_MISMATCH`, `PASSWORD_UNCHANGED`, `fieldErrors`), giữ nguyên phiên đăng nhập hiện tại và reset 3 ô mật khẩu khi thành công.
+  - `frontend/src/features/auth/pages/AccountPage.jsx`: kích hoạt mục điều hướng `Đổi mật khẩu` (gỡ trạng thái `Sắp có` / `disabled`), chuyển đổi mượt giữa `Hồ sơ cá nhân` và `Đổi mật khẩu` trên cả desktop và mobile.
+- **Kiểm tra chất lượng**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, **0 warnings trong tất cả file AC-01B** (chỉ còn 4 warnings sẵn có từ trước).
+  - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
+  - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt trong phiên này.
+- **Trạng thái tiếp theo**: **AC-01B hoàn thành – chờ nghiệm thu** (chưa commit/push).

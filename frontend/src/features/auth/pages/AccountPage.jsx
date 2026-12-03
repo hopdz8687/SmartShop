@@ -34,6 +34,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { authApi } from '@/features/auth/api/authApi'
 import { AvatarCropDialog } from '@/features/auth/components/AvatarCropDialog'
+import { ChangePasswordForm } from '@/features/auth/components/ChangePasswordForm'
 import { profileUpdateSchema } from '@/features/auth/schemas/authSchemas'
 import {
   getDefaultAcceptForPurpose,
@@ -60,6 +61,7 @@ export function AccountPage() {
   const avatarInputId = useId()
   const avatarInputRef = useRef(null)
 
+  const [activeTab, setActiveTab] = useState('profile')
   const [isEditing, setIsEditing] = useState(false)
   const [serverError, setServerError] = useState(null)
   const [successMessage, setSuccessMessage] = useState(null)
@@ -195,8 +197,13 @@ export function AccountPage() {
                 >
                   <button
                     type="button"
-                    aria-current="page"
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl bg-secondary px-3 py-2 text-sm font-semibold text-primary"
+                    aria-current={activeTab === 'profile' ? 'page' : undefined}
+                    onClick={() => setActiveTab('profile')}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
+                      activeTab === 'profile'
+                        ? 'bg-secondary font-semibold text-primary'
+                        : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
                   >
                     <UserIcon className="size-4 shrink-0" aria-hidden="true" />
                     <span>Hồ sơ cá nhân</span>
@@ -204,26 +211,29 @@ export function AccountPage() {
 
                   <button
                     type="button"
-                    disabled
-                    aria-disabled="true"
-                    className="inline-flex shrink-0 cursor-not-allowed items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground/70"
+                    aria-current={activeTab === 'password' ? 'page' : undefined}
+                    onClick={() => setActiveTab('password')}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors ${
+                      activeTab === 'password'
+                        ? 'bg-secondary font-semibold text-primary'
+                        : 'font-medium text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
                   >
-                    <span className="inline-flex items-center gap-2.5">
-                      <KeyRound className="size-4 shrink-0" aria-hidden="true" />
-                      <span>Đổi mật khẩu</span>
-                    </span>
-                    <Badge variant="outline" className="text-[10px] font-normal">
-                      Sắp có
-                    </Badge>
+                    <KeyRound className="size-4 shrink-0" aria-hidden="true" />
+                    <span>Đổi mật khẩu</span>
                   </button>
                 </nav>
               </CardContent>
             </Card>
           </aside>
 
-          {/* Right Main Profile Content */}
+          {/* Right Main Content */}
           <div className="space-y-6 lg:col-span-9">
-            {successMessage && (
+            {activeTab === 'password' ? (
+              <ChangePasswordForm />
+            ) : (
+              <>
+                {successMessage && (
               <Alert className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="size-4" aria-hidden="true" />
                 <AlertDescription className="flex items-center justify-between gap-2">
@@ -459,6 +469,8 @@ export function AccountPage() {
                 </div>
               </CardContent>
             </Card>
+              </>
+            )}
 
             {(isCustomer || isSeller || isAdmin) && (
               <Card className="border-border/80 shadow-sm">

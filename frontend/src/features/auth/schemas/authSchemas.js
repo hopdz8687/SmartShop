@@ -52,3 +52,24 @@ export const profileUpdateSchema = z.object({
     .optional()
     .or(z.literal('')),
 })
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+    newPassword: z
+      .string()
+      .min(8, 'Mật khẩu mới phải có ít nhất 8 ký tự')
+      .max(72, 'Mật khẩu mới không vượt quá 72 ký tự')
+      .refine((value) => value.trim().length > 0, {
+        message: 'Mật khẩu mới không được chỉ gồm khoảng trắng',
+      }),
+    confirmPassword: z.string().min(1, 'Vui lòng xác nhận mật khẩu mới'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    message: 'Mật khẩu xác nhận không khớp',
+    path: ['confirmPassword'],
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    message: 'Mật khẩu mới phải khác mật khẩu hiện tại',
+    path: ['newPassword'],
+  })

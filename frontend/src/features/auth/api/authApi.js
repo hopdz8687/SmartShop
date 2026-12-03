@@ -30,4 +30,9 @@ export const authApi = {
     const { data } = await apiClient.put('/users/me/avatar', { mediaId })
     return data
   },
+
+  async changePassword(payload) {
+    const { data } = await apiClient.put('/users/me/password', payload)
+    return data
+  },
 }
