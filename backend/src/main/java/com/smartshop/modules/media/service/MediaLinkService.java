@@ -4,6 +4,9 @@ import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.catalog.entity.Product;
 import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.chat.entity.Message;
+import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
+import com.smartshop.modules.chat.repository.MessageRepository;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
@@ -60,6 +63,8 @@ public class MediaLinkService {
     private final ProductReviewRepository productReviewRepository;
     private final StoreReviewRepository storeReviewRepository;
     private final VideoRepository videoRepository;
+    private final MessageRepository messageRepository;
+    private final ConversationParticipantRepository conversationParticipantRepository;
     private final Clock clock;
 
     @Autowired
@@ -73,7 +78,9 @@ public class MediaLinkService {
         ReturnRequestRepository returnRequestRepository,
         ProductReviewRepository productReviewRepository,
         StoreReviewRepository storeReviewRepository,
-        VideoRepository videoRepository
+        VideoRepository videoRepository,
+        MessageRepository messageRepository,
+        ConversationParticipantRepository conversationParticipantRepository
     ) {
         this(
             mediaFileRepository,
@@ -86,6 +93,8 @@ public class MediaLinkService {
             productReviewRepository,
             storeReviewRepository,
             videoRepository,
+            messageRepository,
+            conversationParticipantRepository,
             Clock.system(APP_ZONE)
         );
     }
@@ -101,6 +110,8 @@ public class MediaLinkService {
         ProductReviewRepository productReviewRepository,
         StoreReviewRepository storeReviewRepository,
         VideoRepository videoRepository,
+        MessageRepository messageRepository,
+        ConversationParticipantRepository conversationParticipantRepository,
         Clock clock
     ) {
         this.mediaFileRepository = mediaFileRepository;
@@ -113,6 +124,8 @@ public class MediaLinkService {
         this.productReviewRepository = productReviewRepository;
         this.storeReviewRepository = storeReviewRepository;
         this.videoRepository = videoRepository;
+        this.messageRepository = messageRepository;
+        this.conversationParticipantRepository = conversationParticipantRepository;
         this.clock = clock;
     }
 
@@ -369,6 +382,17 @@ public class MediaLinkService {
                     throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's video media");
                 }
             }
+            case MESSAGE -> {
+                Message message = messageRepository.lockByIdForUpdate(entityId)
+                    .orElseThrow(() -> new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found"));
+                if (!message.getSender().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's message media");
+                }
+                Long conversationId = message.getConversation().getId();
+                if (!conversationParticipantRepository.existsActiveMember(conversationId, actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "You are not an active member of this conversation");
+                }
+            }
         }
     }
 
@@ -381,6 +405,7 @@ public class MediaLinkService {
             case PRODUCT_REVIEW -> purpose == MediaPurpose.PRODUCT_REVIEW;
             case STORE_REVIEW -> purpose == MediaPurpose.STORE_REVIEW;
             case VIDEO -> purpose == MediaPurpose.VIDEO_SHOPPING;
+            case MESSAGE -> purpose == MediaPurpose.CHAT_MEDIA;
         };
     }
 
@@ -389,6 +414,21 @@ public class MediaLinkService {
         Long entityId,
         Map<MediaPurpose, Map<MediaType, Integer>> incomingCounts
     ) {
+        if (entityType == MediaEntityType.MESSAGE) {
+            int totalIncoming = incomingCounts.values().stream()
+                .flatMap(m -> m.values().stream())
+                .mapToInt(Integer::intValue)
+                .sum();
+            long existingTotal = mediaLinkRepository.countByEntityTypeAndEntityId(entityType, entityId);
+            if (existingTotal + totalIncoming > 5) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
+                    "Exceeded total media attachment limit for MESSAGE: max 5"
+                );
+            }
+        }
+
         for (Map.Entry<MediaPurpose, Map<MediaType, Integer>> entry : incomingCounts.entrySet()) {
             MediaPurpose purpose = entry.getKey();
             for (Map.Entry<MediaType, Integer> typeEntry : entry.getValue().entrySet()) {
@@ -416,7 +456,7 @@ public class MediaLinkService {
         return switch (purpose) {
             case USER_AVATAR, STORE_LOGO, STORE_COVER -> mediaType == MediaType.IMAGE ? 1 : 0;
             case PRODUCT_IMAGE -> mediaType == MediaType.IMAGE ? 10 : 0;
-            case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE -> mediaType == MediaType.IMAGE ? 5 : 1;
+            case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE, CHAT_MEDIA -> mediaType == MediaType.IMAGE ? 5 : 1;
             case VIDEO_SHOPPING -> mediaType == MediaType.VIDEO ? 1 : 0;
         };
     }

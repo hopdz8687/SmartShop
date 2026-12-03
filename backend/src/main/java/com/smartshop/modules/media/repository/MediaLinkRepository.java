@@ -28,6 +28,8 @@ public interface MediaLinkRepository extends JpaRepository<MediaLink, Long> {
 
     List<MediaLink> findByMediaIdAndEntityType(Long mediaId, MediaEntityType entityType);
 
+    long countByEntityTypeAndEntityId(MediaEntityType entityType, Long entityId);
+
     @Query("""
         SELECT ml FROM MediaLink ml
         JOIN FETCH ml.media m

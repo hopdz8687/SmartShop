@@ -8,5 +8,6 @@ public enum MediaPurpose {
     PRODUCT_REVIEW,
     STORE_REVIEW,
     RETURN_EVIDENCE,
-    VIDEO_SHOPPING
+    VIDEO_SHOPPING,
+    CHAT_MEDIA
 }

@@ -2,6 +2,9 @@ package com.smartshop.modules.media.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.chat.entity.Message;
+import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
+import com.smartshop.modules.chat.repository.MessageRepository;
 import com.smartshop.modules.media.config.MediaR2Properties;
 import com.smartshop.modules.media.dto.MediaAccessUrlResponse;
 import com.smartshop.modules.media.dto.ReturnEvidenceMediaResponse;
@@ -37,6 +40,8 @@ public class MediaAccessService {
     private final MediaFileRepository mediaFileRepository;
     private final MediaLinkRepository mediaLinkRepository;
     private final ReturnRequestRepository returnRequestRepository;
+    private final MessageRepository messageRepository;
+    private final ConversationParticipantRepository conversationParticipantRepository;
     private final StorageProvider storageProvider;
     private final MediaR2Properties r2Properties;
     private final TransactionTemplate readOnlyTxTemplate;
@@ -47,6 +52,8 @@ public class MediaAccessService {
         MediaFileRepository mediaFileRepository,
         MediaLinkRepository mediaLinkRepository,
         ReturnRequestRepository returnRequestRepository,
+        MessageRepository messageRepository,
+        ConversationParticipantRepository conversationParticipantRepository,
         StorageProvider storageProvider,
         MediaR2Properties r2Properties,
         PlatformTransactionManager transactionManager
@@ -55,6 +62,8 @@ public class MediaAccessService {
             mediaFileRepository,
             mediaLinkRepository,
             returnRequestRepository,
+            messageRepository,
+            conversationParticipantRepository,
             storageProvider,
             r2Properties,
             createReadOnlyTemplate(transactionManager),
@@ -66,6 +75,8 @@ public class MediaAccessService {
         MediaFileRepository mediaFileRepository,
         MediaLinkRepository mediaLinkRepository,
         ReturnRequestRepository returnRequestRepository,
+        MessageRepository messageRepository,
+        ConversationParticipantRepository conversationParticipantRepository,
         StorageProvider storageProvider,
         MediaR2Properties r2Properties,
         TransactionTemplate readOnlyTxTemplate,
@@ -74,10 +85,21 @@ public class MediaAccessService {
         this.mediaFileRepository = mediaFileRepository;
         this.mediaLinkRepository = mediaLinkRepository;
         this.returnRequestRepository = returnRequestRepository;
+        this.messageRepository = messageRepository;
+        this.conversationParticipantRepository = conversationParticipantRepository;
         this.storageProvider = storageProvider;
         this.r2Properties = r2Properties;
         this.readOnlyTxTemplate = readOnlyTxTemplate;
         this.clock = clock;
+    }
+
+    public MediaAccessUrlResponse generateAccessUrl(
+        Long mediaId,
+        Long actorUserId,
+        boolean isAdmin,
+        Integer requestedTtlSeconds
+    ) {
+        return generateReturnEvidenceAccessUrl(mediaId, actorUserId, isAdmin, requestedTtlSeconds);
     }
 
     public MediaAccessUrlResponse generateReturnEvidenceAccessUrl(
@@ -194,15 +216,29 @@ public class MediaAccessService {
             MediaFile media = mediaFileRepository.findById(mediaId)
                 .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
 
-            if (media.getVisibility() != MediaVisibility.PRIVATE
-                || media.getPurpose() != MediaPurpose.RETURN_EVIDENCE) {
+            if (media.getVisibility() != MediaVisibility.PRIVATE) {
                 if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
                     throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
                 }
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_ACCESS_URL_NOT_SUPPORTED",
-                    "Signed access URL is only supported for private return evidence"
+                    "Signed access URL is only supported for private media"
+                );
+            }
+
+            if (media.getPurpose() == MediaPurpose.CHAT_MEDIA) {
+                return verifyChatMediaAccess(media, actorUserId);
+            }
+
+            if (media.getPurpose() != MediaPurpose.RETURN_EVIDENCE) {
+                if (!isAdmin && !media.getOwner().getId().equals(actorUserId)) {
+                    throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+                }
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_ACCESS_URL_NOT_SUPPORTED",
+                    "Signed access URL is only supported for private return evidence or chat media"
                 );
             }
 
@@ -267,6 +303,35 @@ public class MediaAccessService {
             throw new IllegalStateException("Media access verification returned null");
         }
         return result;
+    }
+
+    private VerifiedPrivateMedia verifyChatMediaAccess(MediaFile media, Long actorUserId) {
+        List<MediaLink> links = mediaLinkRepository.findByMediaIdAndEntityType(
+            media.getId(),
+            MediaEntityType.MESSAGE
+        );
+        if (links.size() != 1) {
+            throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+        }
+
+        Long messageId = links.getFirst().getEntityId();
+        Message message = messageRepository.findById(messageId)
+            .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
+
+        Long conversationId = message.getConversation().getId();
+        if (!conversationParticipantRepository.existsActiveMember(conversationId, actorUserId)) {
+            throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+        }
+
+        if (media.getStatus() != MediaStatus.ATTACHED) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_INVALID_STATUS",
+                "Media is not in ATTACHED status"
+            );
+        }
+
+        return new VerifiedPrivateMedia(media.getVisibility(), media.getStorageKey());
     }
 
     private static TransactionTemplate createReadOnlyTemplate(PlatformTransactionManager transactionManager) {

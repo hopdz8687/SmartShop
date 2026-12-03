@@ -2,6 +2,7 @@ package com.smartshop.modules.chat.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.chat.dto.ChatMediaItemDto;
 import com.smartshop.modules.chat.dto.ChatTargetResponse;
 import com.smartshop.modules.chat.dto.ConversationResponse;
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
@@ -17,6 +18,15 @@ import com.smartshop.modules.chat.entity.MessageType;
 import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.ConversationRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaType;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -79,6 +89,8 @@ public class ChatService {
     private final StoreRepository storeRepository;
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
+    private final MediaLinkService mediaLinkService;
+    private final MediaLinkRepository mediaLinkRepository;
     private final TransactionTemplate requiresNewWriteTx;
     private final TransactionTemplate readOnlyTx;
 
@@ -89,6 +101,8 @@ public class ChatService {
         StoreRepository storeRepository,
         UserRepository userRepository,
         UserRoleRepository userRoleRepository,
+        MediaLinkService mediaLinkService,
+        MediaLinkRepository mediaLinkRepository,
         PlatformTransactionManager transactionManager
     ) {
         this.conversationRepository = conversationRepository;
@@ -97,6 +111,8 @@ public class ChatService {
         this.storeRepository = storeRepository;
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
+        this.mediaLinkService = mediaLinkService;
+        this.mediaLinkRepository = mediaLinkRepository;
 
         this.requiresNewWriteTx = new TransactionTemplate(transactionManager);
         this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -238,8 +254,30 @@ public class ChatService {
             ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.ASC, "createdAt", "id"))
             : pageable;
 
-        return messageRepository.findWithSenderByConversationId(conversationId, effectivePageable)
-            .map(MessageResponse::from);
+        Page<Message> messagePage = messageRepository.findWithSenderByConversationId(conversationId, effectivePageable);
+        if (messagePage.isEmpty()) {
+            return messagePage.map(MessageResponse::from);
+        }
+
+        List<Long> messageIds = messagePage.getContent().stream().map(Message::getId).toList();
+        Map<Long, List<ChatMediaItemDto>> mediaByMessageId = mediaLinkRepository
+            .findEntityMediaLinksByEntityIds(
+                MediaEntityType.MESSAGE,
+                messageIds,
+                MediaVisibility.PRIVATE,
+                MediaPurpose.CHAT_MEDIA,
+                MediaStatus.ATTACHED
+            )
+            .stream()
+            .collect(Collectors.groupingBy(
+                MediaLink::getEntityId,
+                Collectors.mapping(ChatMediaItemDto::from, Collectors.toList())
+            ));
+
+        return messagePage.map(msg -> MessageResponse.from(
+            msg,
+            mediaByMessageId.getOrDefault(msg.getId(), List.of())
+        ));
     }
 
     @Transactional
@@ -248,6 +286,26 @@ public class ChatService {
         Long conversationId,
         SendMessageRequest request
     ) {
+        String cleanContent = request != null ? trimToNull(request.getContent()) : null;
+        List<Long> mediaIds = request != null && request.getMediaIds() != null
+            ? request.getMediaIds()
+            : List.of();
+
+        if (cleanContent == null && mediaIds.isEmpty()) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_MESSAGE_PAYLOAD",
+                "Message must contain text content or at least one media attachment"
+            );
+        }
+        if (mediaIds.size() > 5) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
+                "At most 5 media attachments are allowed per message"
+            );
+        }
+
         Conversation conversation = findConversationOrThrow(conversationId);
         ConversationParticipant senderParticipant = requireMemberParticipant(conversationId, userId);
 
@@ -289,13 +347,42 @@ public class ChatService {
                 isStoreIdentity ? MessageSenderIdentityType.STORE : MessageSenderIdentityType.USER
             )
             .senderStore(senderStore)
-            .content(request.getContent().trim())
+            .content(cleanContent)
             .messageType(MessageType.TEXT)
             .build();
 
         Message saved = messageRepository.saveAndFlush(message);
+        List<ChatMediaItemDto> mediaDtos = List.of();
+
+        if (!mediaIds.isEmpty()) {
+            List<MediaAttachItem> attachItems = new ArrayList<>(mediaIds.size());
+            for (int i = 0; i < mediaIds.size(); i++) {
+                attachItems.add(new MediaAttachItem(mediaIds.get(i), i));
+            }
+            List<MediaLink> attachedLinks = mediaLinkService.attachMedia(
+                userId,
+                MediaEntityType.MESSAGE,
+                saved.getId(),
+                attachItems
+            );
+
+            boolean hasImage = attachedLinks.stream()
+                .anyMatch(link -> link.getMedia().getMediaType() == MediaType.IMAGE);
+            boolean hasVideo = attachedLinks.stream()
+                .anyMatch(link -> link.getMedia().getMediaType() == MediaType.VIDEO);
+            MessageType resolvedType = (hasImage && hasVideo)
+                ? MessageType.MEDIA
+                : (hasVideo ? MessageType.VIDEO : MessageType.IMAGE);
+            saved.setMessageType(resolvedType);
+            saved = messageRepository.saveAndFlush(saved);
+
+            mediaDtos = attachedLinks.stream()
+                .map(ChatMediaItemDto::from)
+                .toList();
+        }
+
         conversationRepository.touchUpdatedAt(conversationId, LocalDateTime.now());
-        return MessageResponse.from(saved);
+        return MessageResponse.from(saved, mediaDtos);
     }
 
     @Transactional(readOnly = true)

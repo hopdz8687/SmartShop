@@ -9,8 +9,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface MessageRepository extends JpaRepository<Message, Long> {
+
+    @Query(value = "SELECT * FROM messages WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Message> lockByIdForUpdate(@Param("id") Long id);
 
     @EntityGraph(attributePaths = {"sender", "senderStore"})
     Page<Message> findWithSenderByConversationId(Long conversationId, Pageable pageable);

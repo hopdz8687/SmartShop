@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Builder
@@ -23,9 +24,15 @@ public class MessageResponse {
     private String senderIdentityAvatarUrl;
     private String content;
     private MessageType messageType;
+    @Builder.Default
+    private List<ChatMediaItemDto> media = List.of();
     private LocalDateTime createdAt;
 
     public static MessageResponse from(Message message) {
+        return from(message, List.of());
+    }
+
+    public static MessageResponse from(Message message, List<ChatMediaItemDto> media) {
         boolean isStore = message.getSenderIdentityType() == MessageSenderIdentityType.STORE
             && message.getSenderStore() != null;
 
@@ -48,6 +55,7 @@ public class MessageResponse {
             .senderIdentityAvatarUrl(identityAvatar)
             .content(message.getContent())
             .messageType(message.getMessageType())
+            .media(media != null ? media : List.of())
             .createdAt(message.getCreatedAt())
             .build();
     }

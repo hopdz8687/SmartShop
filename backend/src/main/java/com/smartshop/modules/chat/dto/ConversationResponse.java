@@ -93,10 +93,29 @@ public class ConversationResponse {
             .myParticipant(ConversationParticipantDto.from(myPart))
             .counterparty(ConversationParticipantDto.from(otherPart))
             .status(conversation.getStatus())
-            .lastMessageContent(lastMessage != null ? lastMessage.getContent() : null)
+            .lastMessageContent(resolveLastMessagePreview(lastMessage))
             .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)
             .createdAt(conversation.getCreatedAt())
             .updatedAt(conversation.getUpdatedAt())
             .build();
+    }
+
+    private static String resolveLastMessagePreview(Message lastMessage) {
+        if (lastMessage == null) {
+            return null;
+        }
+        String content = lastMessage.getContent();
+        if (content != null && !content.isBlank()) {
+            return content;
+        }
+        if (lastMessage.getMessageType() == null) {
+            return null;
+        }
+        return switch (lastMessage.getMessageType()) {
+            case IMAGE -> "[Hình ảnh]";
+            case VIDEO -> "[Video]";
+            case MEDIA -> "[Tệp đính kèm]";
+            default -> content;
+        };
     }
 }

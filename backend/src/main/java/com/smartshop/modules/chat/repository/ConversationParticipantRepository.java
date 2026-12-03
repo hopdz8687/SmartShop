@@ -42,4 +42,18 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
             """
     )
     Page<Long> findMemberConversationIds(@Param("userId") Long userId, Pageable pageable);
+
+    @Query("""
+        SELECT COUNT(cp) > 0
+        FROM ConversationParticipant cp
+        LEFT JOIN cp.store s
+        WHERE cp.conversation.id = :conversationId
+          AND cp.user.id = :userId
+          AND (cp.identityType = com.smartshop.modules.chat.entity.ChatIdentityType.USER
+               OR (s IS NOT NULL AND s.deletedAt IS NULL))
+        """)
+    boolean existsActiveMember(
+        @Param("conversationId") Long conversationId,
+        @Param("userId") Long userId
+    );
 }

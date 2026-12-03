@@ -52,7 +52,7 @@ public class MediaController {
     ) {
         Long userId = currentUser != null ? currentUser.getUserId() : null;
         boolean isAdmin = currentUser != null && currentUser.getRoleNames().contains("ADMIN");
-        MediaAccessUrlResponse response = mediaAccessService.generateReturnEvidenceAccessUrl(
+        MediaAccessUrlResponse response = mediaAccessService.generateAccessUrl(
             mediaId,
             userId,
             isAdmin,
