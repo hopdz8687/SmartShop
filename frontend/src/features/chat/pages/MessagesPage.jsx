@@ -20,8 +20,7 @@ export function MessagesPage() {
   const isCustomer = roles.includes('CUSTOMER')
   const isSeller = roles.includes('SELLER')
   const isAdmin = roles.includes('ADMIN')
-  // MSG-02C1: Only CUSTOMER and ADMIN (non-SELLER) can start new conversations via USER identity
-  const canCreateNewConversation = (isCustomer || isAdmin) && !isSeller
+  const canCreateNewConversation = isCustomer || isSeller || isAdmin
 
   const selectedParamId = searchParams.get('conversationId')
   const initialConversation = location.state?.initialConversation
@@ -120,6 +119,8 @@ export function MessagesPage() {
 
       <NewConversationDialog
         open={newDialogOpen}
+        user={user}
+        isSeller={isSeller}
         onClose={() => setNewDialogOpen(false)}
         onConversationOpened={handleConversationOpened}
       />

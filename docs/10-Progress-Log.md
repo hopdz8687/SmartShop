@@ -2187,3 +2187,21 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 2.00s).
   - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho các luồng CUSTOMER/ADMIN/SELLER trên UI.
 - **Trạng thái tiếp theo**: **Hoàn thành MSG-02C1 – chờ nghiệm thu** (chưa commit/push).
+
+---
+
+### MSG-02C2 – Frontend: Seller Sender Identity Selection (03/12/2026)
+
+- **Phạm vi**: Bổ sung cho `SELLER` khả năng chọn danh tính gửi (`USER` = Cá nhân hoặc `STORE` = Cửa hàng) khi tạo cuộc trò chuyện mới trong `NewConversationDialog.jsx` và `MessagesPage.jsx`; đồng thời reset `selectedTarget` & `submitError` khi thay đổi sender identity, bộ lọc hoặc từ khóa tìm kiếm. Không sửa Backend, Database hay API.
+- **Thay đổi chính**:
+  - [MessagesPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/pages/MessagesPage.jsx): cập nhật `canCreateNewConversation = isCustomer || isSeller || isAdmin` (bỏ `!isSeller`), truyền `user` và `isSeller` vào `NewConversationDialog`.
+  - [NewConversationDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/NewConversationDialog.jsx):
+    - Khi `isSeller`: tải `storeApi.getMyStore()` (`['seller', 'store', 'me']`) và hiển thị 2 lựa chọn danh tính **Cá nhân (`USER`)** (tên + avatar User) và **Cửa hàng (`STORE`)** (tên + logo Store; khóa chọn `STORE` nếu Store chưa tải xong, lỗi hoặc không ở trạng thái `ACTIVE`, kèm thông báo rõ ràng).
+    - Khi `!isSeller` (`CUSTOMER` / `ADMIN`): ẩn bước chọn danh tính, mặc định `senderIdentityType = 'USER'`.
+    - Truyền `effectiveSenderIdentityType` vào cả `useChatTargetsQuery` (`GET /api/v1/conversations/targets`) và `openMutation.mutate` (`POST /api/v1/conversations`).
+    - Xóa `selectedTarget` và `submitError` ngay trong các handler thay đổi `senderIdentityType`, `targetType` hoặc `keyword` (không dùng `useEffect` dư thừa).
+- **Kiểm tra thực tế**:
+  - Frontend lint: `npm.cmd --prefix frontend run lint` (`oxlint`) → **Pass** (0 errors; 4 warnings có sẵn từ các file khác).
+  - Frontend build: `npm.cmd --prefix frontend run build` (`vite build`) → **Pass** (`dist/index.html`, built in 1.98s).
+  - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho các luồng SELLER chọn `USER`/`STORE`, Store `SUSPENDED`, và tạo 2 hội thoại độc lập với cùng đối tượng.
+- **Trạng thái tiếp theo**: **Hoàn thành MSG-02C2 – chờ nghiệm thu** (chưa commit/push).

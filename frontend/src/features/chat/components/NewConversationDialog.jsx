@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   AlertCircle,
   Check,
@@ -18,6 +19,7 @@ import {
   useChatTargetsQuery,
   useOpenConversationMutation,
 } from '@/features/chat/hooks/useChat'
+import { storeApi } from '@/features/store/api/storeApi'
 
 const TARGET_TYPE_FILTERS = [
   { value: 'ALL', label: 'Tất cả' },
@@ -25,7 +27,7 @@ const TARGET_TYPE_FILTERS = [
   { value: 'STORE', label: 'Cửa hàng' },
 ]
 
-function TargetAvatar({ url, name, isStore }) {
+function TargetAvatar({ url, name, isStore, sizeClass = 'size-10', iconClass = 'size-4' }) {
   const [failedUrl, setFailedUrl] = useState(null)
   const trimmed = url?.trim()
   const showImage = Boolean(trimmed) && failedUrl !== trimmed
@@ -36,23 +38,24 @@ function TargetAvatar({ url, name, isStore }) {
         src={trimmed}
         alt={name || 'Ảnh đại diện'}
         onError={() => setFailedUrl(trimmed)}
-        className="size-10 shrink-0 rounded-full border border-border bg-white object-cover"
+        className={`${sizeClass} shrink-0 rounded-full border border-border bg-white object-cover`}
       />
     )
   }
 
   return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-primary">
+    <span className={`flex ${sizeClass} shrink-0 items-center justify-center rounded-full bg-secondary text-primary`}>
       {isStore ? (
-        <Store className="size-4" aria-hidden="true" />
+        <Store className={iconClass} aria-hidden="true" />
       ) : (
-        <User className="size-4" aria-hidden="true" />
+        <User className={iconClass} aria-hidden="true" />
       )}
     </span>
   )
 }
 
-function NewConversationDialogBody({ onClose, onConversationOpened }) {
+function NewConversationDialogBody({ user, isSeller, onClose, onConversationOpened }) {
+  const [senderIdentityType, setSenderIdentityType] = useState('USER')
   const [keyword, setKeyword] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [targetType, setTargetType] = useState('ALL')
@@ -61,6 +64,20 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
   const inFlightRef = useRef(false)
 
   const openMutation = useOpenConversationMutation()
+
+  const myStoreQuery = useQuery({
+    queryKey: ['seller', 'store', 'me'],
+    queryFn: async () => {
+      const res = await storeApi.getMyStore()
+      return res.data
+    },
+    enabled: Boolean(isSeller),
+  })
+
+  const myStore = myStoreQuery.data
+  const isStoreIdentityAvailable = Boolean(
+    myStore && myStore.status === 'ACTIVE' && !myStore.deletedAt,
+  )
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -79,16 +96,39 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [openMutation.isPending, onClose])
 
+  const effectiveSenderIdentityType = isSeller ? senderIdentityType : 'USER'
+
   const targetsQuery = useChatTargetsQuery({
     keyword: debouncedKeyword,
     type: targetType,
-    senderIdentityType: 'USER',
+    senderIdentityType: effectiveSenderIdentityType,
     page: 0,
     size: 20,
     enabled: true,
   })
 
   const targets = targetsQuery.data?.data?.content || []
+
+  const handleSelectSenderIdentity = (nextIdentity) => {
+    if (nextIdentity === senderIdentityType) return
+    if (nextIdentity === 'STORE' && !isStoreIdentityAvailable) return
+    setSenderIdentityType(nextIdentity)
+    setSelectedTarget(null)
+    setSubmitError(null)
+  }
+
+  const handleKeywordChange = (value) => {
+    setKeyword(value)
+    setSelectedTarget(null)
+    setSubmitError(null)
+  }
+
+  const handleSelectTargetType = (nextType) => {
+    if (nextType === targetType) return
+    setTargetType(nextType)
+    setSelectedTarget(null)
+    setSubmitError(null)
+  }
 
   const handleStartConversation = () => {
     if (!selectedTarget || inFlightRef.current || openMutation.isPending) return
@@ -97,7 +137,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
 
     openMutation.mutate(
       {
-        senderIdentityType: 'USER',
+        senderIdentityType: effectiveSenderIdentityType,
         targetIdentityType: selectedTarget.identityType,
         targetId: selectedTarget.targetId,
       },
@@ -127,7 +167,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
       onClick={() => !openMutation.isPending && onClose?.()}
     >
       <div
-        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -141,7 +181,9 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
                 Cuộc trò chuyện mới
               </h2>
               <p className="text-xs text-muted-foreground">
-                Tìm kiếm người dùng hoặc cửa hàng để bắt đầu trò chuyện
+                {isSeller
+                  ? 'Chọn danh tính gửi và tìm kiếm đối tượng để bắt đầu'
+                  : 'Tìm kiếm người dùng hoặc cửa hàng để bắt đầu trò chuyện'}
               </p>
             </div>
           </div>
@@ -158,6 +200,90 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
           </Button>
         </div>
 
+        {/* Seller Sender Identity Selection */}
+        {isSeller && (
+          <div className="space-y-2 border-b border-border/70 bg-muted/20 px-5 py-3.5">
+            <p className="text-xs font-semibold text-foreground">
+              Nhắn tin với tư cách
+            </p>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Chọn danh tính gửi tin">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={senderIdentityType === 'USER'}
+                onClick={() => handleSelectSenderIdentity('USER')}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all ${
+                  senderIdentityType === 'USER'
+                    ? 'border-primary bg-secondary/70 ring-1 ring-primary/30'
+                    : 'border-border bg-card hover:border-primary/40'
+                }`}
+              >
+                <TargetAvatar
+                  url={user?.avatarUrl}
+                  name={user?.fullName || 'Cá nhân'}
+                  isStore={false}
+                  sizeClass="size-8"
+                  iconClass="size-3.5"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-foreground">Cá nhân</p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {user?.fullName || 'Tài khoản cá nhân'}
+                  </p>
+                </div>
+                {senderIdentityType === 'USER' && (
+                  <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={senderIdentityType === 'STORE'}
+                disabled={!isStoreIdentityAvailable || myStoreQuery.isLoading}
+                onClick={() => handleSelectSenderIdentity('STORE')}
+                className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all ${
+                  !isStoreIdentityAvailable || myStoreQuery.isLoading
+                    ? 'cursor-not-allowed border-border/60 bg-muted/40 opacity-65'
+                    : senderIdentityType === 'STORE'
+                      ? 'cursor-pointer border-primary bg-secondary/70 ring-1 ring-primary/30'
+                      : 'cursor-pointer border-border bg-card hover:border-primary/40'
+                }`}
+              >
+                <TargetAvatar
+                  url={myStore?.logoUrl}
+                  name={myStore?.storeName || 'Cửa hàng'}
+                  isStore={true}
+                  sizeClass="size-8"
+                  iconClass="size-3.5"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-foreground">Cửa hàng</p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {myStoreQuery.isLoading
+                      ? 'Đang tải cửa hàng...'
+                      : myStore?.storeName || 'Chưa khả dụng'}
+                  </p>
+                </div>
+                {senderIdentityType === 'STORE' && (
+                  <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {myStoreQuery.isError && (
+              <p className="text-[11px] text-destructive">
+                Không thể tải thông tin cửa hàng. Bạn vẫn có thể nhắn bằng danh tính Cá nhân.
+              </p>
+            )}
+            {myStore && myStore.status !== 'ACTIVE' && (
+              <p className="text-[11px] text-amber-700">
+                Cửa hàng đang ở trạng thái {myStore.status}, không thể dùng danh tính Cửa hàng để tạo hội thoại mới.
+              </p>
+            )}
+          </div>
+        )}
+
         {/* Search & Filter */}
         <div className="space-y-3 border-b border-border/70 px-5 py-3.5">
           <div className="relative">
@@ -167,10 +293,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
             />
             <Input
               value={keyword}
-              onChange={(e) => {
-                setKeyword(e.target.value)
-                setSubmitError(null)
-              }}
+              onChange={(e) => handleKeywordChange(e.target.value)}
               placeholder="Tìm theo tên người dùng hoặc tên cửa hàng..."
               aria-label="Tìm kiếm đối tượng trò chuyện"
               autoFocus
@@ -179,7 +302,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
             {keyword && (
               <button
                 type="button"
-                onClick={() => setKeyword('')}
+                onClick={() => handleKeywordChange('')}
                 aria-label="Xóa từ khóa"
                 className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
               >
@@ -197,10 +320,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => {
-                    setTargetType(filter.value)
-                    setSubmitError(null)
-                  }}
+                  onClick={() => handleSelectTargetType(filter.value)}
                   className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                     active
                       ? 'bg-primary text-primary-foreground'
@@ -215,7 +335,7 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
         </div>
 
         {/* Target Results */}
-        <div className="min-h-[220px] flex-1 overflow-y-auto px-3 py-2.5">
+        <div className="min-h-[200px] flex-1 overflow-y-auto px-3 py-2.5">
           {targetsQuery.isLoading ? (
             <div className="space-y-2 p-2">
               {[1, 2, 3, 4].map((idx) => (
@@ -355,10 +475,12 @@ function NewConversationDialogBody({ onClose, onConversationOpened }) {
   )
 }
 
-export function NewConversationDialog({ open, onClose, onConversationOpened }) {
+export function NewConversationDialog({ open, user, isSeller, onClose, onConversationOpened }) {
   if (!open) return null
   return (
     <NewConversationDialogBody
+      user={user}
+      isSeller={isSeller}
       onClose={onClose}
       onConversationOpened={onConversationOpened}
     />
