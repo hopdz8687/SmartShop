@@ -8,6 +8,7 @@ import com.smartshop.modules.media.entity.MediaLink;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.user.dto.ChangePasswordRequest;
 import com.smartshop.modules.user.dto.UpdateProfileRequest;
 import com.smartshop.modules.user.dto.UserResponse;
 import com.smartshop.modules.user.entity.User;
@@ -15,6 +16,7 @@ import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,19 +30,22 @@ public class UserService {
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
     private final StorageProvider storageProvider;
+    private final PasswordEncoder passwordEncoder;
 
     public UserService(
         UserRepository userRepository,
         UserRoleRepository userRoleRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
-        StorageProvider storageProvider
+        StorageProvider storageProvider,
+        PasswordEncoder passwordEncoder
     ) {
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
         this.storageProvider = storageProvider;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional(readOnly = true)
@@ -115,6 +120,39 @@ public class UserService {
         User saved = userRepository.saveAndFlush(user);
 
         return UserResponse.from(saved, loadRoleNames(saved.getId()));
+    }
+
+    @Transactional
+    public void changePassword(Long userId, ChangePasswordRequest request) {
+        User user = requireActiveUser(userId, true);
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPasswordHash())) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_CURRENT_PASSWORD",
+                "Current password is incorrect"
+            );
+        }
+
+        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "PASSWORD_CONFIRMATION_MISMATCH",
+                "Password confirmation does not match"
+            );
+        }
+
+        if (request.getNewPassword().equals(request.getCurrentPassword())
+            || passwordEncoder.matches(request.getNewPassword(), user.getPasswordHash())) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "PASSWORD_UNCHANGED",
+                "New password must be different from current password"
+            );
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.saveAndFlush(user);
     }
 
     private User requireActiveUser(Long userId, boolean lockForUpdate) {

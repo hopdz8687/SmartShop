@@ -1,6 +1,7 @@
 package com.smartshop.modules.user.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.user.dto.ChangePasswordRequest;
 import com.smartshop.modules.user.dto.UpdateAvatarRequest;
 import com.smartshop.modules.user.dto.UpdateProfileRequest;
 import com.smartshop.modules.user.dto.UserResponse;
@@ -49,5 +50,14 @@ public class UserController {
     ) {
         UserResponse response = userService.updateAvatar(currentUser.getUserId(), request.getMediaId());
         return ResponseEntity.ok(ApiResponse.ok("Avatar updated successfully", response));
+    }
+
+    @PutMapping("/me/password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+        @Valid @RequestBody ChangePasswordRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        userService.changePassword(currentUser.getUserId(), request);
+        return ResponseEntity.ok(ApiResponse.ok("Password changed successfully", null));
     }
 }

@@ -2041,3 +2041,15 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): **✓ built**, 0 errors.
   - *Lưu ý*: Chưa chạy kiểm thử tương tác trực tiếp trên trình duyệt trong phiên này.
 - **Trạng thái tiếp theo**: **AC-01A hoàn thành – chờ nghiệm thu trước khi chuyển sang AC-01B (Đổi mật khẩu)** (chưa commit/push).
+
+### AC-01B (Slice 1) – Backend Change Password (03/12/2026)
+
+- **Phạm vi**: Backend (`backend/`) triển khai API đổi mật khẩu cho `CUSTOMER`, `SELLER`, `ADMIN`; không thay đổi Database schema, không thêm Refresh Token/blacklist, chưa triển khai Frontend.
+- **DTO, Service, Controller & Security**:
+  - `ChangePasswordRequest.java`: `currentPassword`, `newPassword` (`8–72` ký tự, `@NotBlank`), `confirmPassword` (`@NotBlank`).
+  - `UserService.changePassword(userId, request)`: `@Transactional`, khóa `User` `FOR UPDATE`, kiểm tra `ACTIVE` & chưa bị xóa, xác thực `currentPassword` bằng `passwordEncoder.matches` (`400 INVALID_CURRENT_PASSWORD` nếu sai), kiểm tra khớp `confirmPassword` (`400 PASSWORD_CONFIRMATION_MISMATCH`), từ chối mật khẩu mới trùng mật khẩu cũ (`400 PASSWORD_UNCHANGED`), mã hóa mật khẩu mới bằng `PasswordEncoder` (không trim/thay đổi mật khẩu).
+  - `UserController.java`: thêm `PUT /api/v1/users/me/password`.
+  - `SecurityConfig.java`: phân quyền `/api/v1/users/me/password` cho `CUSTOMER`, `SELLER`, `ADMIN`.
+- **Kiểm thử thực tế**:
+  - `mvn -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" "-Dtest=UserPasswordIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest" test` (với MariaDB thực tế): **11/11 passed** (`0 failures`, `0 errors`, `0 skipped`), **BUILD SUCCESS** (53.341 s).
+- **Trạng thái tiếp theo**: **AC-01B Slice 1 hoàn thành – chờ duyệt để chuyển sang Slice 2 (Frontend Change Password UI)** (chưa commit/push).
