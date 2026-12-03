@@ -218,20 +218,42 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     )
   }
 
+  const hasParticipantModel = Boolean(conversation.counterparty || conversation.myParticipant)
   const isCustomerSide = conversation.customerId === currentUserId
   const isStoreCounterparty = conversation.counterparty
     ? conversation.counterparty.identityType === 'STORE'
     : isCustomerSide
-  const counterpartyStoreId =
-    conversation.counterparty?.storeId ?? conversation.storeId
+  const counterpartyStoreId = conversation.counterparty
+    ? conversation.counterparty.storeId
+    : conversation.storeId
   const counterpartyName =
     conversation.counterparty?.displayName ||
-    (isCustomerSide ? conversation.storeName : conversation.customerName)
+    (!hasParticipantModel
+      ? isCustomerSide
+        ? conversation.storeName
+        : conversation.customerName
+      : null) ||
+    'Cuộc trò chuyện'
   const counterpartyAvatarUrl = conversation.counterparty
     ? conversation.counterparty.avatarUrl
+    : !hasParticipantModel
+      ? isCustomerSide
+        ? conversation.storeLogoUrl
+        : conversation.customerAvatarUrl
+      : null
+  const counterpartyIdentityLabel =
+    conversation.counterparty?.identityLabel ||
+    (isStoreCounterparty ? 'Cửa hàng' : 'Cá nhân')
+  const counterpartyRoleLabel = conversation.counterparty?.roleLabel || null
+  const myIdentityType = conversation.myParticipant
+    ? conversation.myParticipant.identityType
     : isCustomerSide
-      ? conversation.storeLogoUrl
-      : conversation.customerAvatarUrl
+      ? 'USER'
+      : 'STORE'
+  const myIdentityLabel =
+    conversation.myParticipant?.identityLabel ||
+    (myIdentityType === 'STORE' ? 'Cửa hàng' : 'Cá nhân')
+  const myDisplayName = conversation.myParticipant?.displayName || null
   const isClosed = conversation.status !== 'OPEN'
   const canSend = !isClosed && draft.trim().length > 0 && !sendMutation.isPending
 
@@ -239,7 +261,7 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     <div className="flex h-full flex-col bg-background">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-card px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           <Button
             type="button"
             variant="ghost"
@@ -257,22 +279,35 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
             isStore={isStoreCounterparty}
           />
 
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {isStoreCounterparty && counterpartyStoreId ? (
                 <Link
                   to={`/stores/${counterpartyStoreId}`}
-                  className="truncate text-sm font-bold text-foreground hover:text-primary hover:underline"
+                  className="max-w-full truncate text-sm font-bold text-foreground hover:text-primary hover:underline"
                 >
                   {counterpartyName}
                 </Link>
               ) : (
-                <h2 className="truncate text-sm font-bold text-foreground">
+                <h2 className="max-w-full truncate text-sm font-bold text-foreground">
                   {counterpartyName}
                 </h2>
               )}
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
+                {isStoreCounterparty ? (
+                  <Store className="size-2.5" aria-hidden="true" />
+                ) : (
+                  <User className="size-2.5" aria-hidden="true" />
+                )}
+                {counterpartyIdentityLabel}
+              </span>
+              {counterpartyRoleLabel && (
+                <span className="inline-flex shrink-0 items-center rounded border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {counterpartyRoleLabel}
+                </span>
+              )}
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                   isClosed
                     ? 'bg-slate-100 text-slate-600'
                     : 'bg-green-50 text-green-700'
@@ -282,11 +317,9 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
               </span>
             </div>
             <p className="truncate text-xs text-muted-foreground">
-              {isStoreCounterparty
-                ? 'Cửa hàng SmartShop'
-                : conversation.storeName
-                  ? `Trao đổi tại ${conversation.storeName}`
-                  : 'Thành viên SmartShop'}
+              Bạn đang nhắn với tư cách:{' '}
+              <span className="font-semibold text-foreground">{myIdentityLabel}</span>
+              {myIdentityType === 'STORE' && myDisplayName ? ` (${myDisplayName})` : ''}
             </p>
           </div>
         </div>

@@ -2206,3 +2206,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - **Chưa kiểm chứng**: kiểm thử tương tác trực tiếp trên trình duyệt (live browser runtime testing) cho các luồng SELLER chọn `USER`/`STORE`, Store `SUSPENDED`, và tạo 2 hội thoại độc lập với cùng đối tượng.
 - **Cập nhật UI Fix (03/12/2026)**: Sửa layout responsive của [NewConversationDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/NewConversationDialog.jsx) (`shrink-0` cho Header, Sender Identity và Footer; bỏ `min-h-[200px]` và dùng `min-h-0 flex-1 overflow-y-auto` cho danh sách kết quả; tối ưu 2 cột cho lựa chọn danh tính và nút Footer trên mobile kèm safe-area padding). Kiểm tra lại `oxlint` (0 errors) và `vite build` (pass, built in 1.90s).
 - **Trạng thái tiếp theo**: **Hoàn thành MSG-02C2 – chờ nghiệm thu** (chưa commit/push).
+
+### MSG-02C3 – Frontend: Participant Identity & Role Display (03/12/2026)
+- **Trạng thái**: Hoàn thành – chờ nghiệm thu (chưa commit/push).
+- **Audit Backend DTO thực tế**:
+  - Đối chiếu [ConversationResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/ConversationResponse.java) và [ConversationParticipantDto.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/ConversationParticipantDto.java).
+  - `ConversationResponse` cung cấp `myParticipant` và `counterparty` (`ConversationParticipantDto` gồm `identityType`, `userId`, `storeId`, `displayName`, `avatarUrl`, `identityLabel`).
+  - Ghi nhận: `ConversationParticipantDto` hiện chưa có `roleLabel` (chỉ `ChatTargetResponse` có `roleLabel`); Frontend chỉ render `roleLabel` có điều kiện khi API cung cấp, không suy đoán role từ `identityType`.
+- **Thay đổi Frontend**:
+  - [ConversationList.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ConversationList.jsx): ưu tiên `conv.counterparty` và `conv.myParticipant` khi `hasParticipantModel` đúng (chỉ fallback legacy khi thiếu metadata), hiển thị badge danh tính đối phương (`Cá nhân` / `Cửa hàng`), badge `roleLabel` có điều kiện nếu API trả về, và badge `Bạn: Cá nhân` / `Bạn: Cửa hàng`.
+  - [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx): ưu tiên `conversation.counterparty` và `conversation.myParticipant` trong header (fallback legacy chỉ khi thiếu metadata), hiển thị tên/avatar đối phương (gắn link `/stores/${counterpartyStoreId}` khi là `STORE`), badge danh tính đối phương (`Cá nhân` / `Cửa hàng`), badge `roleLabel` có điều kiện, và dòng trạng thái danh tính bản thân `Bạn đang nhắn với tư cách: Cá nhân/Cửa hàng` (kèm tên cửa hàng khi là `STORE`).
+- **Kiểm tra**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): PASS (0 errors, 4 warnings có sẵn ở file khác).
+  - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.92s).
+  - Chưa chạy kiểm thử trình duyệt trực tiếp (live browser E2E).

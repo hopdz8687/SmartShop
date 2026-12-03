@@ -206,21 +206,38 @@ export function ConversationList({
           <div className="space-y-1.5">
             {filtered.map((conv) => {
               const isSelected = String(conv.id) === String(selectedId)
+              const hasParticipantModel = Boolean(conv.counterparty || conv.myParticipant)
               const isCustomerSide = conv.customerId === currentUserId
               const isStoreCounterparty = conv.counterparty
                 ? conv.counterparty.identityType === 'STORE'
                 : isCustomerSide
               const title =
                 conv.counterparty?.displayName ||
-                (isCustomerSide ? conv.storeName : conv.customerName)
+                (!hasParticipantModel
+                  ? isCustomerSide
+                    ? conv.storeName
+                    : conv.customerName
+                  : null) ||
+                'Cuộc trò chuyện'
               const avatarUrl = conv.counterparty
                 ? conv.counterparty.avatarUrl
-                : isCustomerSide
-                  ? conv.storeLogoUrl
-                  : conv.customerAvatarUrl
-              const identityBadge =
+                : !hasParticipantModel
+                  ? isCustomerSide
+                    ? conv.storeLogoUrl
+                    : conv.customerAvatarUrl
+                  : null
+              const counterpartyIdentityLabel =
                 conv.counterparty?.identityLabel ||
                 (isStoreCounterparty ? 'Cửa hàng' : 'Cá nhân')
+              const counterpartyRoleLabel = conv.counterparty?.roleLabel || null
+              const myIdentityType = conv.myParticipant
+                ? conv.myParticipant.identityType
+                : isCustomerSide
+                  ? 'USER'
+                  : 'STORE'
+              const myIdentityLabel =
+                conv.myParticipant?.identityLabel ||
+                (myIdentityType === 'STORE' ? 'Cửa hàng' : 'Cá nhân')
               const timeLabel = formatCompactTime(conv.lastMessageAt || conv.updatedAt)
 
               return (
@@ -242,7 +259,7 @@ export function ConversationList({
                     />
                   </div>
 
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <p className="truncate text-sm font-semibold text-foreground">
                         {title}
@@ -252,24 +269,34 @@ export function ConversationList({
                       </span>
                     </div>
 
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">
+                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                      <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 font-medium text-foreground/80">
                         {isStoreCounterparty ? (
-                          <>
-                            <Store className="size-2.5" aria-hidden="true" />
-                            {identityBadge}
-                          </>
+                          <Store className="size-2.5" aria-hidden="true" />
                         ) : (
-                          <>
-                            <User className="size-2.5" aria-hidden="true" />
-                            {identityBadge}
-                          </>
+                          <User className="size-2.5" aria-hidden="true" />
                         )}
+                        {counterpartyIdentityLabel}
                       </span>
-                      <p className="truncate">
-                        {conv.lastMessageContent || 'Bắt đầu cuộc trò chuyện'}
-                      </p>
+                      {counterpartyRoleLabel && (
+                        <span className="inline-flex shrink-0 items-center rounded border border-border/70 bg-background px-1.5 py-0.5 font-medium text-muted-foreground">
+                          {counterpartyRoleLabel}
+                        </span>
+                      )}
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-medium ${
+                          myIdentityType === 'STORE'
+                            ? 'bg-primary/10 text-primary'
+                            : 'bg-muted/70 text-muted-foreground'
+                        }`}
+                      >
+                        Bạn: {myIdentityLabel}
+                      </span>
                     </div>
+
+                    <p className="truncate text-xs text-muted-foreground">
+                      {conv.lastMessageContent || 'Bắt đầu cuộc trò chuyện'}
+                    </p>
                   </div>
                 </button>
               )
