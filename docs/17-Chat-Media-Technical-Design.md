@@ -1,129 +1,157 @@
-# MSG-03A — Chat Media (Image / Video) Technical Design
+# MSG-03A — Chat Media (Image / Video) Technical Design (Final)
 
-> **Trạng thái tài liệu**: Bản thiết kế kỹ thuật (Audit & Design — chưa triển khai code/migration).  
+> **Trạng thái tài liệu**: Bản thiết kế kỹ thuật hoàn chỉnh (đã khóa toàn bộ Business Decisions bởi chủ dự án — sẵn sàng để triển khai MSG-03B / MSG-03C).  
 > **Phạm vi**: MSG-03 (Gửi và nhận ảnh/video trong hệ thống Chat SmartShop).  
-> **Tiền điều kiện**: MSG-01 (Avatar Sync) và MSG-02 (Participant Identity `USER` / `STORE` & Free Chat) đã hoàn thành.
+> **Tiền điều kiện**: MSG-01 (Avatar Sync) và MSG-02 (Participant Identity `USER` / `STORE` & Free Chat) đã hoàn thành.  
+> **Lưu ý**: Tài liệu phân biệt rõ **Hiện trạng source code** và **Thiết kế đề xuất cho MSG-03B/C**.
 
 ---
 
-## 1. Executive Summary
+## 1. Executive Summary & Phạm vi MSG-03
 
-### 1.1 Mục tiêu
-Mở rộng hệ thống nhắn tin SmartShop (hiện chỉ hỗ trợ tin nhắn `TEXT`) để người dùng (`CUSTOMER`, `SELLER`, `ADMIN`) có thể gửi và xem **ảnh** và **video** trong các cuộc hội thoại `USER ↔ USER`, `USER ↔ STORE` và `STORE ↔ STORE`, đồng thời bảo vệ tuyệt đối quyền riêng tư của tệp media theo tư cách thành viên hội thoại (`conversation_participants`).
+### 1.1 Phạm vi thuộc MSG-03
+- Cho phép người dùng hợp lệ (`CUSTOMER`, `SELLER`, `ADMIN`) gửi và xem **ảnh** (`JPG`, `PNG`, `WebP`) và **video** (`MP4`, `WebM`) trong các cuộc hội thoại `USER ↔ USER`, `USER ↔ STORE`, `STORE ↔ STORE`.
+- Hỗ trợ gửi **tối đa 5 file trong một `Message`** (có thể kèm `content` văn bản hoặc không), cho phép kết hợp ảnh và video (tối đa **1 video** mỗi tin nhắn).
+- Lưu trữ ở chế độ `MediaVisibility.PRIVATE` trên Cloudflare R2 và cấp quyền xem qua **Signed URL ngắn hạn** sau khi xác minh tư cách thành viên hội thoại (`conversation_participants`).
 
-### 1.2 Tóm tắt kiến trúc đề xuất
-- **Tái sử dụng tối đa hạ tầng Media hiện có**: Tận dụng luồng upload 2 pha lên Cloudflare R2 (`MediaService`), bảng `media_files` / `media_links` / `media_delete_outbox`, kiểm tra magic bytes, quota tạm và job dọn dẹp tự động (`MediaCleanupService`, `MediaDeleteOutboxService`).
-- **Mở rộng enum & bảo mật `PRIVATE`**: Thêm `MediaPurpose.CHAT_MEDIA` (ép buộc `MediaVisibility.PRIVATE`) và `MediaEntityType.MESSAGE`. Tuyệt đối không dùng `PUBLIC` URL cho dữ liệu hội thoại riêng tư.
-- **Gửi tin nhắn nguyên tử (Atomic Transaction)**: Client upload file trước để lấy `mediaId` (`PENDING_ATTACH`), sau đó gọi `POST /api/v1/conversations/{id}/messages` kèm `mediaIds` (và `content` tùy chọn). `ChatService.sendMessage` tạo `Message` và gọi `MediaLinkService.attachMedia` trong **cùng một `@Transactional`**, đảm bảo không bao giờ có tin nhắn mồ côi hoặc media gắn lỗi.
-- **Ủy quyền truy cập Media theo hội thoại**: Mở rộng `MediaAccessService` để khi `purpose = CHAT_MEDIA`, hệ thống xác minh `actorUserId` là thành viên hợp lệ của `Conversation` chứa `Message` đó trước khi cấp signed GET URL ngắn hạn (tối đa 600 giây).
-
----
-
-## 2. Current Architecture Audit
-
-Kiến trúc SmartShop tuân thủ **Modular Monolith + Layered Architecture** (`Controller -> Service -> Repository -> Entity`), sử dụng Java 21, Spring Boot, MariaDB 10.4.32 (Flyway migrations `V1`–`V10`), và ReactJS + Vite + TanStack Query + Axios ở Frontend.
-
-- **Module `media`**: Quản lý upload, validation định dạng, lưu trữ Cloudflare R2 (`PUBLIC` và `PRIVATE` bucket), liên kết đa hình qua `media_links`, dọn rác định kỳ và xóa R2 qua Outbox pattern.
-- **Module `chat`**: Đã nâng cấp ở MSG-02 (`V10__upgrade_chat_participant_identity.sql`) để tách danh tính tham gia (`conversation_participants` với `USER` / `STORE`) và danh tính người gửi trên từng tin nhắn (`messages.sender_identity_type`, `messages.sender_store_id`).
+### 1.2 Ngoài phạm vi MSG-03
+- Xóa phía mình / thu hồi tin nhắn (**MSG-04** — thiết kế này chỉ chuẩn bị sẵn quy tắc `detachMedia` để MSG-04 tái sử dụng).
+- Real-time WebSocket / STOMP (**Future Scope** — tiếp tục dùng REST polling).
+- Nén/transcode video phía server, lưu binary trong MariaDB, hoặc thay đổi luồng legacy tạo hội thoại `{ storeId }`.
 
 ---
 
-## 3. Media Infrastructure Audit
+## 2. Approved Business Decisions (Đã được chủ dự án phê duyệt)
 
-Các kết luận dưới đây được đối chiếu trực tiếp từ source code thực tế trong `backend/src/main/java/com/smartshop/modules/media/` và `frontend/src/features/media/`:
+| Hạng mục | Quyết định đã khóa |
+|---|---|
+| Số file tối đa mỗi tin nhắn | **5** |
+| Kết hợp ảnh và video | **Cho phép** |
+| Số video tối đa mỗi tin nhắn | **1** |
+| Định dạng ảnh | **JPG, PNG, WebP** |
+| Dung lượng ảnh | **Tối đa 5 MB/file** (`5,242,880` bytes) |
+| Định dạng video | **MP4, WebM** |
+| Dung lượng video | **Tối đa 50 MB/file** (`52,428,800` bytes) |
+| Chế độ lưu trữ | **`PRIVATE`** |
+| Cơ chế truy cập | **Signed URL** |
+| Xem trước trước khi gửi | **Có** |
+| Cách gửi | **Nhiều file trong cùng một `Message`** |
 
-### 3.1 Trạng thái, Visibility và Vòng đời Upload (`MediaService`, `MediaValidationService`)
-1. **Upload tạo `MediaFile` với trạng thái và visibility nào?**
-   - `MediaService.uploadMedia(Long ownerUserId, MultipartFile file, MediaPurpose purpose)` (dòng 99–145) thực hiện 2 pha:
-     - **Pha 1 (`executePhase1`)**: Khóa `User` bằng `userRepository.lockByIdForUpdate(ownerUserId)`, kiểm tra quota file tạm (`TEMP_QUOTA_STATUSES = [UPLOADING, PENDING_ATTACH]` với giới hạn mặc định `userTempMaxFiles = 20`, `userTempMaxBytes = 157,286,400` = 150 MB trong `MediaUploadProperties`), rồi lưu `MediaFile` với `status = MediaStatus.UPLOADING`, `uploadToken = UUID`, `expiresAt = now + 15 phút`.
-     - **Transfer R2 (`transferToStorage`)**: Đẩy stream lên `CloudflareR2StorageProvider.putObject` vào bucket `publicBucket` hoặc `privateBucket` tùy theo `MediaVisibility`, đồng thời tính SHA-256 và `actualSizeBytes`.
-     - **Pha 2 (`executePhase2OrCleanup`)**: Cập nhật điều kiện `markPendingAttachIfUploading` (`WHERE id = :id AND status = 'UPLOADING' AND upload_token = :uploadToken`) sang `status = MediaStatus.PENDING_ATTACH`, `upload_token = NULL`, `expires_at = now + 24 giờ`.
-   - `MediaValidationService.resolveVisibility(MediaPurpose)` (dòng 66–72): Hiện chỉ `RETURN_EVIDENCE` là `MediaVisibility.PRIVATE`; toàn bộ 7 purpose còn lại (`USER_AVATAR`, `STORE_LOGO`, `STORE_COVER`, `PRODUCT_IMAGE`, `PRODUCT_REVIEW`, `STORE_REVIEW`, `VIDEO_SHOPPING`) là `MediaVisibility.PUBLIC`.
-
-2. **Khi nào chuyển từ `PENDING_ATTACH` sang `ATTACHED`?**
-   - Chỉ chuyển trong `MediaLinkService.attachMedia(actorUserId, entityType, entityId, items)` (dòng 119–217): sau khi khóa target entity và khóa các `MediaFile` hợp lệ, service set `media.setStatus(MediaStatus.ATTACHED)`, `expiresAt = null`, `uploadToken = null`, và tạo bản ghi `MediaLink`.
-
-3. **Kiểm tra Media Ownership và Attach một lần**:
-   - `MediaLinkService.attachMedia` (dòng 165–171) bắt buộc `media.getOwner().getId().equals(actorUserId)`. Nếu khác chủ sở hữu -> ném `403 ACCESS_DENIED`.
-   - **Không thể attach lần nữa**: Dòng 172–178 yêu cầu `media.getStatus() == MediaStatus.PENDING_ATTACH`, và dòng 186–192 kiểm tra `mediaLinkRepository.existsByMediaId(media.getId())` (`409 MEDIA_ALREADY_ATTACHED`). Ngoài ra bảng `media_links` có `UNIQUE KEY uk_media_links_target (media_id, entity_type, entity_id)`.
-
-4. **Lock, Transaction và Detach trong `MediaLinkService`**:
-   - `@Transactional`: Khóa target entity `FOR UPDATE` **trước** (`lockAndAuthorizeTargetEntity`), sau đó khóa `media_files` theo thứ tự `id ASC FOR UPDATE` (`findAllByIdInForUpdateOrderByIdAsc`) để chống deadlock.
-   - `detachMedia` (dòng 219–303): Xóa `MediaLink` khỏi DB (`deleteAllInBatch` + `flush`). Nếu `mediaLinkRepository.existsByMediaId(id)` vẫn còn link khác -> giữ `ATTACHED`. Nếu không còn link và `snapshotProtected == true` -> chuyển `RETAINED` (giữ file trên R2). Nếu `snapshotProtected == false` -> chuyển `PENDING_DELETE` và tạo bản ghi `MediaDeleteOutbox` (`PENDING`).
-
-5. **Outbox xóa file R2 (`MediaDeleteOutboxService`, `MediaCleanupService`)**:
-   - `MediaCleanupJob` chạy mỗi 5 phút (`300_000 ms`): gọi `MediaCleanupService.cleanupExpiredMedia()` để chuyển các bản ghi `UPLOADING` quá hạn (15 phút + 2 phút grace) và `PENDING_ATTACH` quá hạn (24 giờ) sang `PENDING_DELETE` và đẩy vào `media_delete_outbox`.
-   - `MediaDeleteOutboxJob` chạy mỗi 30 giây (`30_000 ms`): `MediaDeleteOutboxService.processOutboxBatch()` claim task với lease 5 phút (`claim_token`, `locked_until`), gọi `storageProvider.deleteObject(visibility, storageKey)` trên R2 (idempotent với `404`/`NoSuchKeyException`), thành công thì đánh dấu `MediaFile` thành `DELETED`. Lỗi mạng/R2 sẽ retry tối đa 10 lần với backoff.
-
-6. **Signed URL hiện tại (`MediaAccessService`, `MediaController`)**:
-   - Endpoint `GET /api/v1/media/{mediaId}/access-url` (`MediaController.getAccessUrl`, dòng 47–62) hiện gọi thẳng `mediaAccessService.generateReturnEvidenceAccessUrl(mediaId, userId, isAdmin, ttlSeconds)`.
-   - `MediaAccessService.verifyAccessInReadOnlyTx` (dòng 192–270) **hardcode** kiểm tra:
-     - `media.getVisibility() == MediaVisibility.PRIVATE` **và** `media.getPurpose() == MediaPurpose.RETURN_EVIDENCE` (nếu khác -> ném `400 MEDIA_ACCESS_URL_NOT_SUPPORTED`).
-     - `media.getStatus() == MediaStatus.ATTACHED`.
-     - Link duy nhất tới `MediaEntityType.RETURN_REQUEST`, và người gọi phải là `ADMIN`, `customer` sở hữu `ReturnRequest`, hoặc `seller` của `Store` trong `ReturnRequest`.
-   - TTL tối đa: `MAX_SIGNED_URL_TTL_SECONDS = 600` (10 phút), cấu hình mặc định `app.media.r2.signed-url-ttl-seconds=600`.
-   - **Kết luận audit**: Không thể tái sử dụng nguyên trạng `MediaAccessService` cho Chat Media; bắt buộc mở rộng logic điều phối và phân quyền riêng cho `CHAT_MEDIA`.
-
-7. **Giới hạn định dạng, magic bytes và kích thước hiện tại**:
-   - `MediaValidationService.detectFormat` (dòng 118–145) đọc 64 byte đầu để kiểm tra magic bytes:
-     - Ảnh: `image/jpeg` (`FF D8 FF`), `image/png` (`89 50 4E 47 0D 0A 1A 0A`), `image/webp` (`RIFF....WEBP`).
-     - Video: `video/mp4` (`....ftyp`), `video/webm` (`1A 45 DF A3` + chuỗi `"webm"`).
-   - `validateDeclaredContentType`: đối chiếu `Content-Type` khai báo với MIME thực tế từ magic bytes (bỏ qua nếu rỗng hoặc `application/octet-stream`).
-   - Kích thước (`application.properties` & `MediaUploadProperties`):
-     - Ảnh tối đa: **5 MB** (`5,242,880` bytes).
-     - Video tối đa: **50 MB** (`52,428,800` bytes).
-     - Spring multipart: `max-file-size=50MB`, `max-request-size=55MB`.
-
-8. **Frontend Media hiện tại (`frontend/src/features/media/`)**:
-   - `mediaApi.js`: có `uploadMedia(file, purpose, { onUploadProgress, signal })` (timeout 300s) và `getMediaAccessUrl(mediaId)`.
-   - `useMediaUpload.js`: quản lý hàng đợi upload, progress %, retry, validate client-side qua `mediaValidation.js`.
-   - `useMediaAccessUrl.js`: dùng TanStack Query cache signed URL với `staleTime = 8 phút`, `gcTime = 9 phút`.
+> **Nguyên tắc bắt buộc**: Backend phải tự kiểm tra toàn bộ giới hạn (số file, số video, dung lượng từng file, tổng dung lượng request/quota, MIME thực tế từ magic bytes, quyền sở hữu Media và quyền tham gia hội thoại). Không bao giờ tin tưởng kiểm tra ở Frontend.
 
 ---
 
-## 4. Chat Architecture Audit
+## 3. Current Architecture & Infrastructure Audit
 
-Đối chiếu trực tiếp từ `backend/src/main/java/com/smartshop/modules/chat/` và `frontend/src/features/chat/`:
+### 3.1 Hạ tầng Media hiện có (`backend/.../modules/media/`)
+- **Upload 2 pha (`MediaService.uploadMedia`, dòng 99–145)**:
+  - Pha 1 (`executePhase1`): Khóa `User` (`userRepository.lockByIdForUpdate`), kiểm tra quota file tạm (`UPLOADING` + `PENDING_ATTACH` tối đa **20 files** và **150 MB** = `157,286,400` bytes theo `MediaUploadProperties`), lưu `MediaFile` ở trạng thái `UPLOADING`, `uploadToken = UUID`, `expiresAt = now + 15 phút`.
+  - Transfer (`transferToStorage`): Stream lên `CloudflareR2StorageProvider.putObject` (tính SHA-256 và `actualSizeBytes`).
+  - Pha 2 (`executePhase2OrCleanup`): Cập nhật điều kiện `markPendingAttachIfUploading` sang `PENDING_ATTACH`, `expiresAt = now + 24 giờ`, `uploadToken = NULL`. Nếu lỗi transfer hoặc hết lease -> `PENDING_DELETE` + `MediaDeleteOutbox`.
+- **Validation (`MediaValidationService`, dòng 29–200)**:
+  - Kiểm tra magic bytes 64 byte đầu (`detectFormat`): JPG (`FF D8 FF`), PNG (`89 50 4E 47 0D 0A 1A 0A`), WebP (`RIFF....WEBP`), MP4 (`....ftyp`), WebM (`1A 45 DF A3` + `"webm"`).
+  - Đối chiếu `Content-Type` khai báo với MIME thực tế (`validateDeclaredContentType`).
+  - Kích thước: Ảnh <= 5 MB, Video <= 50 MB (`spring.servlet.multipart.max-file-size=50MB`, `max-request-size=55MB` trong `application.properties`).
+  - `resolveVisibility(MediaPurpose)`: Hiện chỉ `RETURN_EVIDENCE` là `PRIVATE`; các purpose khác là `PUBLIC`.
+- **Attach/Detach (`MediaLinkService`, dòng 119–423)**:
+  - `@Transactional` (propagation mặc định `REQUIRED`).
+  - Thứ tự khóa: Khóa target entity `FOR UPDATE` trước (`lockAndAuthorizeTargetEntity`), sau đó khóa `media_files` theo `id ASC FOR UPDATE` (`findAllByIdInForUpdateOrderByIdAsc`) để chống deadlock.
+  - Bắt buộc `media.owner.id == actorUserId`, `status == PENDING_ATTACH`, `isPurposeCompatibleWithEntityType`, và `!mediaLinkRepository.existsByMediaId(id)`.
+  - Hiện tại `MediaEntityType` gồm `USER, STORE, PRODUCT, PRODUCT_REVIEW, STORE_REVIEW, RETURN_REQUEST, VIDEO` — **chưa hỗ trợ `MESSAGE`**.
+  - Hiện tại `MediaLinkService.validateEntityMediaLimits` kiểm tra giới hạn riêng từng cặp `(purpose, mediaType)`, **chưa có kiểm tra tổng số file gộp (`IMAGE + VIDEO <= 5`)**.
+- **Cleanup & Outbox (`MediaCleanupService`, `MediaDeleteOutboxService`)**:
+  - `MediaCleanupJob` (mỗi 5 phút): chuyển `UPLOADING` quá hạn (15m + 2m grace) và `PENDING_ATTACH` quá hạn (24h) sang `PENDING_DELETE` và tạo `MediaDeleteOutbox` (`PENDING`).
+  - `MediaDeleteOutboxJob` (mỗi 30 giây): claim task với lease 5 phút, gọi `storageProvider.deleteObject` trên R2 (idempotent với 404/`NoSuchKeyException`), đánh dấu `DELETED` (tối đa 10 lần retry).
+- **Signed URL (`MediaAccessService`, `MediaController`, `CloudflareR2StorageProvider`)**:
+  - `GET /api/v1/media/{mediaId}/access-url` hiện hardcode gọi `generateReturnEvidenceAccessUrl`.
+  - `CloudflareR2StorageProvider.generatePresignedGetUrl` dùng `S3Presigner.presignGetObject` tạo URL ký ngắn hạn (tối đa `MAX_SIGNED_URL_TTL_SECONDS = 600` giây).
 
-1. **Tạo và truy vấn tin nhắn `TEXT`**:
-   - `ChatService.sendMessage(userId, conversationId, SendMessageRequest)` (dòng 245–299): kiểm tra hội thoại tồn tại và `ConversationStatus.OPEN`, gọi `requireMemberParticipant(conversationId, userId)`, kiểm tra `User` active, nếu `senderParticipant.identityType == STORE` thì bắt buộc `Store` không bị soft-delete và `status == StoreStatus.ACTIVE`. Lưu `Message` với `messageType = MessageType.TEXT`, `content = request.getContent().trim()`, cập nhật `conversations.updated_at`.
-   - `ChatService.getConversationMessages(userId, conversationId, pageable)` (dòng 228–243): gọi `requireMemberParticipant`, truy vấn `messageRepository.findWithSenderByConversationId` (có `@EntityGraph(attributePaths = {"sender", "senderStore"})`).
-
-2. **Phân quyền đọc/gửi dựa trên `conversation_participants`**:
-   - `ConversationParticipantRepository.findMemberConversationIds` & `ChatService.requireMemberParticipant`: Thành viên hợp lệ là bản ghi có `cp.user.id = :userId` và (`cp.identityType == USER` hoặc `cp.store != null && cp.store.deletedAt == null`).
-   - Lưu ý: Khi Store bị `SUSPENDED` (chưa soft-delete), Seller vẫn **đọc được** lịch sử hội thoại nhưng bị chặn **gửi tin nhắn mới** bằng danh tính `STORE` (`409 STORE_NOT_ACTIVE`).
-
-3. **Lưu trữ danh tính người gửi (`USER` / `STORE`)**:
-   - `Message.java` (dòng 62–72): lưu `sender` (`User`), `senderIdentityType` (`MessageSenderIdentityType`: `USER`, `STORE`, `SYSTEM`), và `senderStore` (`Store`, nullable).
-
-4. **Schema `messages` hiện tại (`V1__init_schema.sql` & `V10__upgrade_chat_participant_identity.sql`)**:
-   - `messages.content`: `TEXT NOT NULL` (dòng 345 `V1`, không cho phép `NULL`).
-   - `messages.message_type`: `ENUM('TEXT','IMAGE','SYSTEM') NOT NULL DEFAULT 'TEXT'` trong `V1` (chưa có `VIDEO` hay `MEDIA`). `MessageType.java` hiện chỉ có `TEXT`, `IMAGE`, `SYSTEM`.
-
-5. **Phân trang, DTO và Frontend Polling**:
-   - `ConversationController.getMessages` (`GET /api/v1/conversations/{id}/messages`): mặc định `size = 20`, frontend `chatApi.js` gọi `page=0, size=30` với `sort=createdAt,desc&sort=id,desc` rồi đảo ngược thứ tự khi hiển thị.
-   - `MessageResponse`: trả `id`, `conversationId`, `senderId`, `senderName`, `senderAvatarUrl`, `senderIdentityType`, `senderStoreId`, `senderDisplayName`, `senderIdentityAvatarUrl`, `content`, `messageType`, `createdAt`. Chưa có danh sách media đính kèm.
-   - `useChat.js`: polling danh sách hội thoại mỗi 8s (`refetchInterval: 8000`), polling tin nhắn mỗi 4s (`refetchInterval: 4000`).
-   - Legacy compatibility: `POST /api/v1/conversations` với `{ storeId }` chỉ dùng để mở/tạo hội thoại; gửi/đọc tin nhắn đi qua `/conversations/{id}/messages` nên hoàn toàn tương thích ngược.
+### 3.2 Hệ thống Chat hiện có (`backend/.../modules/chat/` & `frontend/.../features/chat/`)
+- **Schema hiện tại (`V1__init_schema.sql` & `V10__upgrade_chat_participant_identity.sql`)**:
+  - `messages.content`: `TEXT NOT NULL`.
+  - `messages.message_type`: `ENUM('TEXT','IMAGE','SYSTEM') NOT NULL DEFAULT 'TEXT'`.
+  - `messages.sender_identity_type`: `VARCHAR(20) NOT NULL` (`USER`, `STORE`, `SYSTEM`); `sender_store_id`: `BIGINT NULL`.
+- **Service & Transaction (`ChatService`, dòng 228–299)**:
+  - `ChatService.sendMessage` có `@Transactional` (mặc định `REQUIRED`).
+  - Kiểm tra hội thoại `OPEN`, gọi `requireMemberParticipant(conversationId, userId)` (dựa trên `conversation_participants`, không dùng `customer_id`/`store_id` legacy), kiểm tra `User` active và nếu `STORE` identity thì bắt buộc `Store` chưa soft-delete và `status == StoreStatus.ACTIVE`.
+- **Frontend (`chatApi.js`, `useChat.js`, `ChatThread.jsx`)**:
+  - Polling `conversations` (8s) và `messages` (4s); `useMediaAccessUrlQuery` cache signed URL 8 phút (`staleTime = 8m`, `gcTime = 9m`).
 
 ---
 
-## 5. Proposed Business Flow
+## 4. Phân tích chuyên sâu 4 vấn đề kỹ thuật bắt buộc
 
-### 5.1 Quyết định kiến trúc cốt lõi: Upload-First + Atomic Attach
-- **Luồng đề xuất**: **Upload Media trước -> Gửi Message sau**.
-  1. Người dùng chọn ảnh/video trong `ChatThread` -> Frontend validate định dạng & kích thước -> gọi `POST /api/v1/media/upload` với `purpose = CHAT_MEDIA` (có progress bar).
-  2. Backend lưu `MediaFile` với `visibility = PRIVATE`, `status = PENDING_ATTACH`, `expiresAt = now + 24h`, trả về `mediaId`.
-  3. Người dùng bấm Gửi -> Frontend gọi `POST /api/v1/conversations/{id}/messages` với `{ content, mediaIds }`.
-  4. `ChatService.sendMessage` mở **một transaction duy nhất**:
-     - Kiểm tra quyền thành viên, trạng thái hội thoại `OPEN`, trạng thái `Store` nếu gửi bằng `STORE`.
-     - Tạo & `saveAndFlush` bản ghi `Message` để lấy `messageId`.
-     - Gọi `mediaLinkService.attachMedia(userId, MediaEntityType.MESSAGE, messageId, items)` để gắn `media_links` và chuyển `MediaFile` sang `ATTACHED`.
-     - Nếu bất kỳ bước nào lỗi -> **rollback toàn bộ** (không có Message rỗng media, không có Media bị attach vào Message lỗi).
-- **Tránh file mồ côi**: Nếu upload xong nhưng người dùng hủy không gửi hoặc `sendMessage` lỗi, file vẫn ở trạng thái `PENDING_ATTACH` và sẽ bị `MediaCleanupJob` + `MediaDeleteOutboxJob` tự động xóa khỏi R2 sau 24 giờ.
-- **Không dùng lại Media giữa nhiều Message**: `MediaLinkService` đã khóa cứng chỉ cho phép attach khi `status == PENDING_ATTACH` và `!existsByMediaId`. Điều này ngăn việc một user lấy `mediaId` từ hội thoại khác để phát tán lại.
+### 4.1 Vấn đề A — `MediaLinkService` hỗ trợ `MESSAGE`
+Hiện tại `MediaEntityType` và `MediaLinkService` **chưa hỗ trợ `MESSAGE`**. Không được phép chỉ thêm enum `MESSAGE` mà bỏ qua khóa và phân quyền. Cần triển khai đầy đủ:
+1. **Enum**:
+   - Thêm `MediaPurpose.CHAT_MEDIA` (map `MediaVisibility.PRIVATE`, cho phép `IMAGE` và `VIDEO`).
+   - Thêm `MediaEntityType.MESSAGE` (chỉ tương thích với `MediaPurpose.CHAT_MEDIA`).
+2. **Entity Locking**:
+   - Bổ sung trên `MessageRepository`:
+     ```java
+     @Lock(LockModeType.PESSIMISTIC_WRITE)
+     @Query("SELECT m FROM Message m WHERE m.id = :id")
+     Optional<Message> lockByIdForUpdate(@Param("id") Long id);
+     ```
+3. **Xác định Conversation & Authorization trong `lockAndAuthorizeTargetEntity(actorUserId, MediaEntityType.MESSAGE, messageId)`**:
+   - Khóa `Message` `FOR UPDATE` -> lấy `conversationId = message.getConversation().getId()`.
+   - Kiểm tra `message.getSender().getId().equals(actorUserId)` (người dùng không được phép attach/detach media vào tin nhắn của người khác).
+   - Kiểm tra `actorUserId` còn là thành viên hợp lệ của `conversationId` qua `ConversationParticipantRepository`: tồn tại bản ghi `cp` có `cp.conversation.id = conversationId` và `cp.user.id = actorUserId` với (`cp.identityType == USER` hoặc `cp.store != null && cp.store.deletedAt == null`).
+4. **Giới hạn số lượng kết hợp (`IMAGE + VIDEO <= 5`, `VIDEO <= 1`)**:
+   - Trong `MediaLinkService.validateEntityMediaLimits`, ngoài kiểm tra `IMAGE <= 5` và `VIDEO <= 1` riêng lẻ, bắt buộc kiểm tra thêm **tổng số file gắn vào cùng `MESSAGE`** (`existingTotal + incomingTotal <= 5`).
+5. **Tương thích MSG-04 (Xóa / Thu hồi Message)**:
+   - Khi thu hồi hoặc xóa Message ở MSG-04, `ChatService` phải gọi `mediaLinkService.detachMedia(actorUserId, MediaEntityType.MESSAGE, messageId, mediaIds)` trước khi đánh dấu xóa/thu hồi `Message`, tận dụng đúng logic kiểm tra `existsByMediaId` và đẩy `MediaDeleteOutbox` của `MediaLinkService`.
 
-### 5.2 Sequence Diagram (Upload -> Send -> View Signed URL)
+### 4.2 Vấn đề B — Transaction giữa `ChatService` và `MediaLinkService`
+- **Transaction Boundary**:
+  - `ChatService.sendMessage()` dùng `@Transactional` (propagation mặc định `REQUIRED`).
+  - `MediaLinkService.attachMedia()` dùng `@Transactional` (propagation mặc định `REQUIRED`).
+  - **Không có `REQUIRES_NEW` hay `TransactionTemplate` lồng nhau** trong hai method này, do đó `attachMedia()` **tham gia trực tiếp vào cùng một database transaction** với `sendMessage()`.
+- **Thứ tự thực thi trong transaction `sendMessage`**:
+  1. Kiểm tra hội thoại `OPEN`, `requireMemberParticipant`, `User` active, `Store` active nếu gửi bằng `STORE`.
+  2. Validate payload: bắt buộc có `content` (non-blank) hoặc `mediaIds` (non-empty); nếu có `mediaIds` thì kiểm tra không trùng lặp, tổng `<= 5`.
+  3. Tạo `Message` -> `messageRepository.saveAndFlush(message)` để lấy `message.id` (vẫn nằm trong transaction chưa commit).
+  4. Nếu có `mediaIds`: gọi `mediaLinkService.attachMedia(userId, MediaEntityType.MESSAGE, saved.getId(), items)`.
+  5. Gọi `conversationRepository.touchUpdatedAt(conversationId, LocalDateTime.now())`.
+- **Đảm bảo Rollback toàn phần**:
+  - Nếu file thứ `k` trong `mediaIds` thất bại (không phải `owner`, không ở `PENDING_ATTACH`, đã gắn entity khác, vượt quá 5 file hoặc quá 1 video), `MediaLinkService` ném `RuntimeException` (`BusinessException` / `ResourceNotFoundException`).
+  - Spring đánh dấu transaction rollback-only và **rollback toàn bộ**: bản ghi `messages` vừa insert, mọi `media_links` đã insert trước đó trong batch, cập nhật `media_files.status = ATTACHED`, và `conversations.updated_at`. Không bao giờ có `Message` mồ côi hoặc commit một phần.
+- **Xử lý Media Orphan khi upload R2 thành công nhưng gửi Message thất bại**:
+  - Vì upload R2 (`POST /api/v1/media/upload`) chạy ở một HTTP request trước đó và commit `MediaFile` ở trạng thái `PENDING_ATTACH` (`expires_at = now + 24h`), việc `sendMessage` rollback **không làm mất hoặc làm hỏng trạng thái** của `MediaFile` — nó vẫn ở `PENDING_ATTACH`.
+  - Người dùng có thể bấm Gửi lại nếu lỗi tạm thời, hoặc bỏ qua thì sau 24 giờ `MediaCleanupJob` chuyển sang `PENDING_DELETE` và `MediaDeleteOutboxJob` tự động xóa file trên R2.
+
+### 4.3 Vấn đề C — Signed URL và khả năng thu hồi trên Cloudflare R2
+- **Bản chất Signed URL của R2**: `CloudflareR2StorageProvider.generatePresignedGetUrl` tạo URL có chữ ký mật mã học bằng `S3Presigner`. **Cloudflare R2 không có cơ chế thu hồi tức thì một presigned URL đã phát hành trước thời điểm hết hạn.**
+- **Hệ quả bảo mật**:
+  - Nếu một user bị mất quyền truy cập hội thoại (ví dụ Store bị soft-delete) hoặc tin nhắn bị thu hồi (MSG-04), việc detach/xóa liên kết **chỉ ngăn hệ thống cấp Signed URL mới**; URL đã cấp trước đó vẫn có thể truy cập được cho đến khi hết TTL (hoặc cho đến khi `MediaDeleteOutboxJob` xóa hẳn object trên R2).
+- **Quy tắc bắt buộc để giảm thiểu rủi ro**:
+  1. **TTL ngắn hạn**: Sử dụng cấu hình hiện tại `signedUrlTtlSeconds = 600` (10 phút, tối đa `600s`); Frontend `useMediaAccessUrlQuery` cache `staleTime = 8 phút` trong bộ nhớ RAM (React Query), không lưu vào `localStorage`/`sessionStorage`.
+  2. **Không lưu Signed URL trong Database**: Cột `media_files` và DTO `MessageResponse` tuyệt đối không chứa signed URL hay raw `storageKey`.
+  3. **Xác thực lại mỗi lần cấp URL**: Mỗi request `GET /api/v1/media/{mediaId}/access-url` đều chạy qua `MediaAccessService` để kiểm tra `MediaStatus == ATTACHED`, `MediaEntityType.MESSAGE`, và `actorUserId` **hiện tại vẫn là thành viên** của `Conversation` đó.
+  4. **Không bypass cho Admin ngoài hội thoại**: Khác với `RETURN_EVIDENCE`, đối với `CHAT_MEDIA`, tài khoản `ADMIN` **không được xem** nếu không phải `ConversationParticipant` của hội thoại đó.
+
+### 4.4 Vấn đề D — Thống nhất `MessageType`
+- **Hiện trạng**: `MessageType` có `TEXT, IMAGE, SYSTEM`; bảng `messages` có `ENUM('TEXT','IMAGE','SYSTEM')` và `content TEXT NOT NULL`.
+- **Mô hình thống nhất đề xuất**: Mở rộng `MessageType` thành `TEXT`, `IMAGE`, `VIDEO`, `MEDIA`, `SYSTEM` (đại diện cho **loại nội dung chính của Message**, mỗi tin nhắn là **1 bản ghi `Message` duy nhất**):
+
+| Trường hợp gửi | `content` | Attachments | `MessageType` lưu DB |
+|---|---|---|---|
+| Chỉ văn bản | Non-blank | 0 | `TEXT` |
+| 1 hoặc nhiều ảnh (kèm hoặc không kèm chữ) | Nullable / Optional | 1..5 `IMAGE` | `IMAGE` |
+| 1 video (kèm hoặc không kèm chữ) | Nullable / Optional | 1 `VIDEO` | `VIDEO` |
+| Hỗn hợp ảnh + video (kèm hoặc không kèm chữ) | Nullable / Optional | 1..4 `IMAGE` + 1 `VIDEO` | `MEDIA` |
+| Tin nhắn hệ thống | Non-blank | 0 | `SYSTEM` |
+
+- **Tương thích dữ liệu cũ**: Toàn bộ tin nhắn `TEXT` và `SYSTEM` cũ giữ nguyên `message_type` và `content`, trả về `media: []` trong `MessageResponse`. Không tạo thêm bảng hoặc enum trùng lặp.
+
+---
+
+## 5. Luồng nghiệp vụ & Sơ đồ xử lý
+
+> **Phân biệt 3 trạng thái độc lập**:
+> 1. **Upload Media thành công** (`MediaFile.status = PENDING_ATTACH`): File đã lên R2 private bucket nhưng **chưa thuộc về cuộc trò chuyện nào**.
+> 2. **Media đã được attach** (`MediaFile.status = ATTACHED` + `MediaLink` tới `MESSAGE`): Chỉ xảy ra bên trong transaction của `sendMessage`.
+> 3. **Message đã gửi thành công** (`201 Created`): Transaction đã commit cả `Message` và toàn bộ `MediaLink`.
 
 ```mermaid
 sequenceDiagram
@@ -137,277 +165,172 @@ sequenceDiagram
     participant AccessSvc as MediaAccessService
 
     Sender->>MediaCtrl: POST /api/v1/media/upload (file, purpose=CHAT_MEDIA)
+    MediaCtrl->>MediaCtrl: Validate magic bytes, MIME, size (Img<=5MB, Vid<=50MB), quota
     MediaCtrl->>R2: putObject (PRIVATE bucket)
     R2-->>MediaCtrl: ETag
     MediaCtrl-->>Sender: 201 Created { mediaId, status: PENDING_ATTACH }
 
-    Sender->>ChatCtrl: POST /api/v1/conversations/{id}/messages { content, mediaIds }
-    Note over ChatCtrl,LinkSvc: Single @Transactional boundary
-    ChatCtrl->>ChatCtrl: Verify Conversation OPEN & Participant & Active Store
+    Note over Sender: Preview hiển thị trước khi gửi.<br/>File chưa tồn tại trong hội thoại!
+
+    Sender->>ChatCtrl: POST /api/v1/conversations/{id}/messages { content?, mediaIds[] }
+    Note over ChatCtrl,LinkSvc: Single @Transactional (Propagation.REQUIRED)
+    ChatCtrl->>ChatCtrl: Verify OPEN, ConversationParticipant, Active Store (if STORE)
     ChatCtrl->>ChatCtrl: saveAndFlush(Message) -> messageId
-    ChatCtrl->>LinkSvc: attachMedia(userId, MESSAGE, messageId, mediaIds)
-    LinkSvc->>LinkSvc: Lock Message & MediaFiles (ORDER BY id ASC)
-    LinkSvc->>LinkSvc: Verify owner=userId, PENDING_ATTACH, CHAT_MEDIA, limits
-    LinkSvc-->>ChatCtrl: MediaFile -> ATTACHED + MediaLink created
-    ChatCtrl-->>Sender: 201 Created MessageResponse (with media[])
+    ChatCtrl->>LinkSvc: attachMedia(userId, MESSAGE, messageId, items)
+    LinkSvc->>LinkSvc: Lock Message FOR UPDATE -> Lock MediaFiles ORDER BY id ASC
+    LinkSvc->>LinkSvc: Verify owner, PENDING_ATTACH, CHAT_MEDIA, <=5 files & <=1 video
+    LinkSvc-->>ChatCtrl: MediaFile -> ATTACHED + MediaLink(display_order)
+    ChatCtrl-->>Sender: 201 Created MessageResponse (message + media[])
 
     Receiver->>ChatCtrl: GET /api/v1/conversations/{id}/messages
-    ChatCtrl-->>Receiver: Page<MessageResponse> (metadata media[], no raw R2 URL)
+    ChatCtrl-->>Receiver: Page<MessageResponse> (metadata media[], no R2 URL)
     Receiver->>AccessSvc: GET /api/v1/media/{mediaId}/access-url
-    AccessSvc->>AccessSvc: Verify ATTACHED + linked to MESSAGE + actor is ConversationParticipant
-    AccessSvc->>R2: Generate presigned GET URL (TTL <= 600s)
+    AccessSvc->>AccessSvc: Verify PRIVATE + CHAT_MEDIA + ATTACHED + ConversationParticipant
+    AccessSvc->>R2: presignGetObject (TTL <= 600s)
     AccessSvc-->>Receiver: 200 OK { url, expiresAt }
-    Receiver->>R2: GET presigned URL (hiển thị ảnh / stream video)
+    Receiver->>R2: GET presigned URL
 ```
 
 ---
 
-## 6. Proposed Database Design
+## 6. Proposed Data Model & Migration (Dự kiến cho MSG-03B)
 
-### 6.1 So sánh Visibility: `PRIVATE + Signed URL` vs `PUBLIC`
-
-| Tiêu chí | Phương án 1: `MediaVisibility.PRIVATE` + Signed URL (Khuyến nghị) | Phương án 2: `MediaVisibility.PUBLIC` |
-|---|---|---|
-| **Bảo mật & rò rỉ URL** | URL có chữ ký hết hạn sau tối đa 600 giây; người ngoài có `mediaId` hoặc đoán key vẫn bị từ chối khi xin URL. | Bất kỳ ai có URL public đều xem được vĩnh viễn, không kiểm soát được quyền hội thoại. |
-| **Thu hồi quyền truy cập** | Khi Store bị xóa mềm hoặc Message bị thu hồi (MSG-04), backend ngừng cấp signed URL mới ngay lập tức. | Không thể thu hồi quyền truy cập nếu URL đã bị lưu/chia sẻ. |
-| **Tích hợp hạ tầng R2** | `CloudflareR2StorageProvider` và `privateBucket` đã có sẵn `generatePresignedGetUrl`. | Dùng `publicBucket`, đơn giản hơn nhưng vi phạm yêu cầu bảo mật hội thoại. |
-| **Ảnh hưởng Frontend** | Frontend cần gọi `/api/v1/media/{mediaId}/access-url` (đã có sẵn `useMediaAccessUrlQuery` cache 8 phút). | Render trực tiếp `<img src={publicUrl}>`. |
-
-**Khuyến nghị kỹ thuật**: Bắt buộc chọn **Phương án 1 (`MediaVisibility.PRIVATE` + Signed URL ngắn hạn)**.
-
-### 6.2 Thay đổi Schema đề xuất (dự kiến cho Migration `V11` ở MSG-03B)
-
-1. **Bảng `messages`**:
-   - Cho phép `content` nullable để hỗ trợ tin nhắn chỉ có ảnh/video không kèm chữ:
-     ```sql
-     ALTER TABLE messages
-       MODIFY COLUMN content TEXT NULL,
-       MODIFY COLUMN message_type ENUM('TEXT','IMAGE','VIDEO','MEDIA','SYSTEM') NOT NULL DEFAULT 'TEXT';
-     ```
-   - **Giải thích `MessageType`**:
-     - `TEXT`: Tin nhắn văn bản thuần (bắt buộc `content` không rỗng).
-     - `IMAGE`: Tin nhắn chỉ chứa 1 hoặc nhiều ảnh (kèm `content` caption tùy chọn).
-     - `VIDEO`: Tin nhắn chỉ chứa 1 hoặc nhiều video (kèm `content` caption tùy chọn).
-     - `MEDIA`: Tin nhắn chứa hỗn hợp ảnh + video (nếu cho phép trộn trong cùng 1 tin nhắn), hoặc dùng `IMAGE`/`VIDEO`/`MEDIA` đồng nhất.
-     - `SYSTEM`: Tin nhắn hệ thống (giữ nguyên).
-2. **Quan hệ `Message <-> MediaFile` qua `media_links`**:
-   - **Không tạo bảng nối mới**. Tái sử dụng hoàn toàn `media_links` (`entity_type = 'MESSAGE'`, `entity_id = messages.id`, `display_order` lưu thứ tự hiển thị 0..N-1).
-   - `media_links` đã có `UNIQUE KEY uk_media_links_target (media_id, entity_type, entity_id)` và `KEY idx_media_links_entity_order (entity_type, entity_id, display_order)`.
-3. **Không nhân bản metadata vào `messages`**:
-   - `mime_type`, `size_bytes`, `original_filename`, `media_type` được đọc trực tiếp từ `media_files` thông qua `media_links` (`findEntityMediaLinksByEntityIds` để tránh N+1 query).
-4. **Enum Java**:
-   - `MediaPurpose`: thêm `CHAT_MEDIA` -> map `MediaVisibility.PRIVATE`, cho phép `IMAGE` và `VIDEO`.
-   - `MediaEntityType`: thêm `MESSAGE` -> chỉ tương thích với `MediaPurpose.CHAT_MEDIA`.
-   - `MessageType`: thêm `VIDEO` (và `MEDIA` nếu cho phép trộn ảnh + video).
+### 6.1 Flyway Migration `V11__add_chat_media_support.sql`
+```sql
+ALTER TABLE messages
+  MODIFY COLUMN content TEXT NULL,
+  MODIFY COLUMN message_type ENUM('TEXT','IMAGE','VIDEO','MEDIA','SYSTEM') NOT NULL DEFAULT 'TEXT';
+```
+- **Quan hệ `Message <-> MediaFile`**: Dùng trực tiếp bảng `media_links` hiện có (`entity_type = 'MESSAGE'`, `entity_id = messages.id`, `display_order = 0..4`). Đã có sẵn `UNIQUE KEY uk_media_links_target (media_id, entity_type, entity_id)` và `KEY idx_media_links_entity_order (entity_type, entity_id, display_order)`.
+- **Không nhân bản dữ liệu**: `mime_type`, `size_bytes`, `original_filename`, `media_type` lấy từ `media_files` qua `media_links`.
 
 ---
 
-## 7. Proposed API Design
+## 7. API Contract dự kiến
 
-### 7.1 Upload Chat Media (tái sử dụng endpoint hiện có)
-- **Method & URL**: `POST /api/v1/media/upload` (`multipart/form-data`)
-- **Request**: `file` (MultipartFile), `purpose=CHAT_MEDIA`
-- **Response (`201 Created`)**:
-  ```json
-  {
-    "success": true,
-    "message": "Media uploaded successfully",
-    "data": {
-      "mediaId": 105,
-      "visibility": "PRIVATE",
-      "purpose": "CHAT_MEDIA",
-      "mediaType": "IMAGE",
-      "mimeType": "image/jpeg",
-      "originalFilename": "photo.jpg",
-      "sizeBytes": 245120,
-      "checksumSha256": "...",
-      "status": "PENDING_ATTACH",
-      "publicUrl": null,
-      "expiresAt": "2026-12-05T00:50:00"
-    }
-  }
-  ```
-- **Validation & Authorization**: Người dùng đã đăng nhập (`CUSTOMER`, `SELLER`, `ADMIN`); kiểm tra magic bytes, MIME, kích thước (ảnh <= 5 MB, video <= 50 MB), quota tạm (20 files / 150 MB).
-- **Error codes**: `401 UNAUTHORIZED`, `400 MEDIA_EMPTY_FILE`, `400 MEDIA_UNSUPPORTED_FORMAT`, `400 MEDIA_MIME_MISMATCH`, `400 MEDIA_FILE_TOO_LARGE`, `400 MEDIA_QUOTA_EXCEEDED`.
+### 7.1 `POST /api/v1/media/upload` (Tái sử dụng endpoint hiện có)
+- **Params**: `file` (MultipartFile), `purpose=CHAT_MEDIA`.
+- **Response `201 Created`**: `MediaUploadResponse` với `visibility = PRIVATE`, `purpose = CHAT_MEDIA`, `status = PENDING_ATTACH`, `publicUrl = null`.
+- **Errors**: `401 UNAUTHORIZED`, `400 MEDIA_EMPTY_FILE`, `400 MEDIA_UNSUPPORTED_FORMAT`, `400 MEDIA_MIME_MISMATCH`, `400 MEDIA_FILE_TOO_LARGE`, `400 MEDIA_QUOTA_EXCEEDED`.
 
-### 7.2 Gửi Message kèm Media (mở rộng `POST /api/v1/conversations/{id}/messages`)
-- **Method & URL**: `POST /api/v1/conversations/{id}/messages`
+### 7.2 `POST /api/v1/conversations/{id}/messages` (Mở rộng `SendMessageRequest`)
 - **Request JSON**:
   ```json
   {
-    "content": "Shop kiểm tra giúp mình đơn này nhé",
+    "content": "Shop xem giúp mình sản phẩm này",
     "mediaIds": [105, 106]
   }
   ```
-  - Tương thích ngược: Nếu client cũ chỉ gửi `{ "content": "Xin chào" }` (không có `mediaIds`), vẫn hoạt động như `TEXT`.
-- **Validation**:
-  - Phải có ít nhất một trong hai: `content` (non-blank, `<= 5000` ký tự) **hoặc** `mediaIds` (non-empty, tối đa theo giới hạn được duyệt).
-  - Không trùng lặp `mediaId` trong `mediaIds`.
-- **Authorization**:
-  - `requireMemberParticipant(conversationId, userId)`.
-  - Hội thoại phải ở trạng thái `OPEN`.
-  - Nếu gửi bằng `STORE` identity: Store phải chưa xóa mềm và `status == ACTIVE`.
-  - Trong `MediaLinkService.attachMedia`: mỗi `mediaId` phải thuộc về `userId` (`owner_user_id`), đang `PENDING_ATTACH`, `purpose == CHAT_MEDIA`, chưa gắn vào entity nào khác.
-- **Transaction boundary**: Toàn bộ tạo `Message` + `attachMedia` + `touchUpdatedAt` nằm trong một `@Transactional` duy nhất của `ChatService.sendMessage`.
-- **Error codes**: `401 UNAUTHORIZED`, `403 ACCESS_DENIED`, `409 CONVERSATION_CLOSED`, `409 STORE_NOT_ACTIVE`, `400 MEDIA_INVALID_STATUS`, `409 MEDIA_ALREADY_ATTACHED`, `400 MEDIA_ATTACHMENT_LIMIT_EXCEEDED`, `400 INVALID_MESSAGE_PAYLOAD`.
-
-### 7.3 Lấy danh sách Message kèm thông tin Media
-- **Method & URL**: `GET /api/v1/conversations/{id}/messages`
-- **Response item (`MessageResponse`)**:
+  - Tương thích ngược: `{ "content": "Xin chào" }` (không có `mediaIds`) vẫn hoạt động bình thường.
+  - Validation: `content` (sau `trim`) hoặc `mediaIds` phải có ít nhất một giá trị; `content` tối đa 5000 ký tự; `mediaIds` tối đa 5 phần tử, không `null`, không trùng lặp.
+- **Response `201 Created` (`MessageResponse`)**:
   ```json
   {
-    "id": 88,
-    "conversationId": 12,
-    "senderId": 5,
-    "senderIdentityType": "USER",
-    "senderDisplayName": "Nguyễn Văn A",
-    "content": "Shop kiểm tra giúp mình đơn này nhé",
-    "messageType": "IMAGE",
-    "media": [
-      {
-        "mediaId": 105,
-        "mediaType": "IMAGE",
-        "mimeType": "image/jpeg",
-        "originalFilename": "photo.jpg",
-        "sizeBytes": 245120,
-        "displayOrder": 0
-      }
-    ],
-    "createdAt": "2026-12-04T00:52:00"
+    "success": true,
+    "message": "Message sent",
+    "data": {
+      "id": 88,
+      "conversationId": 12,
+      "senderId": 5,
+      "senderName": "Nguyễn Văn A",
+      "senderAvatarUrl": "...",
+      "senderIdentityType": "USER",
+      "senderStoreId": null,
+      "senderDisplayName": "Nguyễn Văn A",
+      "senderIdentityAvatarUrl": "...",
+      "content": "Shop xem giúp mình sản phẩm này",
+      "messageType": "IMAGE",
+      "media": [
+        {
+          "mediaId": 105,
+          "mediaType": "IMAGE",
+          "mimeType": "image/jpeg",
+          "originalFilename": "photo.jpg",
+          "sizeBytes": 245120,
+          "displayOrder": 0
+        }
+      ],
+      "createdAt": "2026-12-04T01:00:00"
+    }
   }
   ```
-- **Tối ưu truy vấn (tránh N+1)**: Sau khi lấy `Page<Message>`, `ChatService` thu thập danh sách `messageIds` và gọi 1 query batch `mediaLinkRepository.findEntityMediaLinksByEntityIds(MediaEntityType.MESSAGE, messageIds, MediaVisibility.PRIVATE, MediaPurpose.CHAT_MEDIA, MediaStatus.ATTACHED)` rồi map vào từng `MessageResponse`.
-- **Cập nhật `ConversationResponse.lastMessageContent`**: Khi `lastMessage` là tin nhắn media không có `content`, hiển thị fallback thân thiện như `"[Hình ảnh]"` hoặc `"[Video]"` ở danh sách hội thoại.
 
-### 7.4 Cấp Signed URL xem Chat Media
-- **Method & URL**: `GET /api/v1/media/{mediaId}/access-url?ttlSeconds=600` (tái sử dụng endpoint, mở rộng `MediaAccessService`)
-- **Authorization**:
-  - Xác minh `MediaFile` có `visibility == PRIVATE`, `purpose == CHAT_MEDIA`, `status == ATTACHED`.
-  - Tìm `MediaLink` duy nhất với `entityType == MESSAGE`.
-  - Truy vấn `Message` -> `Conversation` -> kiểm tra `actorUserId` là thành viên hợp lệ trong `conversation_participants` (`USER` hoặc `STORE` chưa bị xóa mềm).
-  - **Quan trọng**: Trả `404 MEDIA_NOT_FOUND` (che giấu sự tồn tại của tài nguyên) nếu người gọi không thuộc hội thoại.
-- **Response (`200 OK`)**: `{ "url": "https://...", "expiresAt": "..." }`.
+### 7.3 `GET /api/v1/conversations/{id}/messages`
+- Batch-fetch `mediaLinkRepository.findEntityMediaLinksByEntityIds(MediaEntityType.MESSAGE, messageIds, MediaVisibility.PRIVATE, MediaPurpose.CHAT_MEDIA, MediaStatus.ATTACHED)` để tránh N+1 query, gán `media[]` (mặc định `[]` nếu tin nhắn `TEXT`).
+- `ConversationResponse.lastMessageContent`: nếu tin nhắn cuối không có `content`, trả fallback `"[Hình ảnh]"` / `"[Video]"` / `"[Tệp đính kèm]"`.
+
+### 7.4 `GET /api/v1/media/{mediaId}/access-url?ttlSeconds=600`
+- Mở rộng `MediaAccessService` điều phối theo `media.getPurpose()`:
+  - `RETURN_EVIDENCE`: giữ nguyên logic hiện tại.
+  - `CHAT_MEDIA`: kiểm tra `visibility == PRIVATE`, `status == ATTACHED`, link duy nhất tới `MediaEntityType.MESSAGE`, xác minh `actorUserId` là thành viên hợp lệ trong `conversation_participants` (`USER` hoặc `STORE` với `deletedAt IS NULL`). Trả `404 MEDIA_NOT_FOUND` nếu không đủ quyền.
 
 ---
 
-## 8. Media Upload & Attachment Lifecycle
+## 8. Authorization, Validation & Security Rules
 
-1. `UPLOADING` (TTL 15 phút) -> transfer R2 thành công -> `PENDING_ATTACH` (TTL 24 giờ).
-2. `PENDING_ATTACH` -> `ChatService.sendMessage` gọi `MediaLinkService.attachMedia` -> `ATTACHED` (`expiresAt = null`).
-3. Nếu người dùng hủy trước khi gửi hoặc `sendMessage` rollback -> file giữ nguyên `PENDING_ATTACH`, hết hạn 24h sẽ được `MediaCleanupJob` chuyển `PENDING_DELETE` -> `MediaDeleteOutboxJob` xóa trên R2 -> `DELETED`.
-4. **Chuẩn bị cho MSG-04 (Xóa / Thu hồi tin nhắn)**:
-   - Khi thu hồi/xóa mềm `Message` ở MSG-04, `ChatService` gọi `MediaLinkService.detachMedia(actorUserId, MediaEntityType.MESSAGE, messageId, mediaIds)`.
-   - Vì `MediaLinkService.detachMedia` kiểm tra `mediaLinkRepository.existsByMediaId(id)` và `snapshotProtected` trước khi đẩy vào `media_delete_outbox`, sẽ không bao giờ xóa nhầm file nếu còn tham chiếu khác.
+### 8.1 Ma trận phân quyền truy cập Chat Media
+- **Người gửi**: Phải là `ConversationParticipant` hợp lệ, `MediaFile.owner == actorUserId`, `status == PENDING_ATTACH`. Nếu gửi bằng `STORE` identity thì `Store` phải `ACTIVE` và `deletedAt == null`.
+- **Người xem (`access-url`)**: Phải là `ConversationParticipant` hợp lệ của hội thoại chứa `Message` (`USER` hoặc `STORE` chưa soft-delete).
+  - Store `SUSPENDED`: vẫn xem được media lịch sử, bị chặn gửi media mới bằng `STORE` identity.
+  - Store soft-delete: mất quyền truy cập hội thoại và không xin được signed URL mới.
+  - Người ngoài hội thoại / thành viên hội thoại khác / `ADMIN` không thuộc hội thoại: **404 MEDIA_NOT_FOUND**.
 
----
+### 8.2 Validation hai tầng (Frontend & Backend)
+- **Frontend (`mediaValidation.js`)**: Kiểm tra sớm đuôi file, MIME, kích thước (Ảnh <= 5 MB, Video <= 50 MB), tối đa 5 file và tối đa 1 video trước khi upload để phản hồi tức thì.
+- **Backend (`MediaValidationService`, `MediaLinkService`, `ChatService`)**: Bắt buộc kiểm tra lại toàn bộ qua magic bytes, `Content-Type`, dung lượng, quota tạm (20 files / 150 MB), tổng số file <= 5, số video <= 1, ownership và conversation membership.
 
-## 9. Private Media Access & Authorization
-
-Mọi kiểm tra quyền xem Chat Media phải đi qua `conversation_participants` của hội thoại chứa tin nhắn đó:
-
-| Trường hợp | Hành vi hệ thống |
-|---|---|
-| User ngoài hội thoại biết `mediaId` | Từ chối với `404 MEDIA_NOT_FOUND` (không lộ `mediaId` có tồn tại hay không). |
-| Thành viên hội thoại khác biết `mediaId` | Kiểm tra `conversation_participants` theo `message.conversation_id` -> không phải thành viên -> `404 MEDIA_NOT_FOUND`. |
-| `ADMIN` không thuộc hội thoại | **Không** cho phép bypass như `RETURN_EVIDENCE`; chỉ xem được nếu `ADMIN` thực sự là participant của hội thoại đó. |
-| Seller gửi bằng `STORE` identity | Cả người gửi (`STORE` participant) và người nhận (`USER`/`STORE` participant) đều xem được media. |
-| Seller gửi bằng `USER` identity | Chỉ thành viên của hội thoại `USER ↔ ...` đó mới xem được; không trộn quyền sang `STORE` identity. |
-| Store bị `SUSPENDED` | Thành viên vẫn **xem được** media lịch sử trong hội thoại đã mở, nhưng bị chặn **gửi** tin nhắn/media mới bằng `STORE` identity (`409 STORE_NOT_ACTIVE`). |
-| Store bị soft-delete (`deletedAt != null`) | Thành viên `STORE` mất quyền truy cập hội thoại -> không xin được signed URL mới. |
-| Media thuộc user khác (chưa attach) | `MediaLinkService.attachMedia` chặn ngay bước gửi tin nhắn (`403 ACCESS_DENIED`). |
-| Media đã `ATTACHED` vào entity khác | `MediaLinkService.attachMedia` chặn (`400 MEDIA_INVALID_STATUS` / `409 MEDIA_ALREADY_ATTACHED`). |
-| Media hết hạn (`PENDING_DELETE` / `DELETED`) | Không thể attach khi gửi tin nhắn (`400 MEDIA_INVALID_STATUS`) và không thể xin signed URL (`404 MEDIA_NOT_FOUND`). |
+### 8.3 Logging & Bảo mật
+- Không log signed URL, token JWT, hoặc `storageKey` đầy đủ ở mức `INFO`; chỉ log `mediaId`, `messageId`, `conversationId`, `actorUserId` khi cần audit/debug lỗi.
 
 ---
 
-## 10. Error Handling, Retry & Cleanup
+## 9. Frontend UX, Error Handling & Retry Proposal
 
-- **Lỗi upload lên R2**: `MediaService` tự đánh dấu `PENDING_DELETE` + tạo `MediaDeleteOutbox` để `MediaDeleteOutboxJob` dọn dẹp R2 (tránh rác trên bucket nếu transfer đứt giữa chừng).
-- **Lỗi `sendMessage` sau khi upload xong**: Client giữ lại `mediaId` trong hàng đợi composer (nếu lỗi tạm thời như mạng/5xx) để cho phép người dùng bấm Gửi lại mà không cần upload lại file; nếu lỗi `CONVERSATION_CLOSED` hoặc `STORE_NOT_ACTIVE`, hiển thị thông báo rõ ràng.
-- **Lỗi tải ảnh/video khi hết hạn signed URL**: `useMediaAccessUrlQuery` cache 8 phút (nhỏ hơn TTL 10 phút); khi lỗi `403` từ R2 (URL hết hạn do tab mở lâu), component hiển thị nút/tự động `refetch()` `/media/{mediaId}/access-url`.
-
----
-
-## 11. Frontend UX Proposal
-
-Đề xuất mở rộng [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx) (không ảnh hưởng luồng gửi `TEXT` hiện tại):
-1. **Nút đính kèm**: Icon kẹp giấy / ảnh cạnh ô nhập liệu trong composer, mở file picker (`accept` ảnh JPG/PNG/WebP và video MP4/WebM).
-2. **Preview & Upload Progress trước khi gửi**:
-   - Hiển thị hàng preview thumbnail ảnh/video ngay phía trên `<textarea>`.
-   - Thanh tiến trình `%` cho từng file đang upload, nút `X` để gỡ bỏ file khỏi hàng chờ, và nút `Thử lại` nếu upload lỗi.
-   - Nút `Gửi` bị disable khi có file đang `uploading` hoặc khi cả `draft.trim()` và danh sách media thành công đều rỗng.
-3. **Hiển thị trong khung chat**:
-   - Tin nhắn có ảnh: grid thumbnail bo góc trong bubble chat, click mở lightbox xem full-size.
-   - Tin nhắn có video: `<video controls preload="metadata">` bo góc, giới hạn kích thước khung.
-   - Lazy-load signed URL: chỉ gọi `useMediaAccessUrlQuery(mediaId)` khi message hiển thị, có skeleton loading và fallback khi lỗi tải.
-4. **Responsive**: Tối ưu kích thước grid preview và bubble media trên màn hình Mobile (`max-w-[80%]`) và Desktop (`max-w-[70%]`).
+- **Composer trong `ChatThread.jsx`**:
+  - Nút đính kèm (ảnh/video) bên cạnh `<textarea>`, giữ nguyên hoàn toàn phím tắt `Enter` gửi / `Shift+Enter` xuống dòng cho `TEXT`.
+  - **Preview trước khi gửi**: Hàng thumbnail ảnh/video phía trên ô nhập, hiển thị thanh tiến trình `%`, nút `X` xóa khỏi hàng chờ, nút `Thử lại` nếu upload lỗi.
+  - Khóa nút `Gửi` khi có file đang `uploading` hoặc khi cả `draft.trim()` và danh sách media thành công đều rỗng.
+  - **Retry khi `sendMessage` lỗi**: Giữ nguyên các `mediaId` đã upload thành công trong state composer để người dùng bấm Gửi lại không cần upload lại file.
+- **Hiển thị trong `ChatThread.jsx`**:
+  - Nếu `msg.media?.length > 0`: render ảnh dạng grid thumbnail (click mở lightbox) và video `<video controls preload="metadata">`, lấy URL qua `useMediaAccessUrlQuery(mediaId)`. Nếu R2 trả `403` do URL hết hạn, cung cấp nút tải lại (`refetch`).
+  - Nếu `msg.content` không rỗng: render nội dung văn bản như hiện tại (có thể đi kèm media hoặc đứng độc lập).
 
 ---
 
-## 12. Security Threat Analysis
+## 10. Test Plan bắt buộc (19 tình huống)
 
-1. **IDOR qua `mediaId` hoặc `messageId`**: Bị chặn bởi kiểm tra `conversation_participants` trên `MediaAccessService` và `owner_user_id` trên `MediaLinkService.attachMedia`.
-2. **Rò rỉ URL công khai**: Loại bỏ hoàn toàn bằng `MediaVisibility.PRIVATE` và bucket private trên R2; URL ký chỉ có hiệu lực tối đa 600 giây.
-3. **Upload file giả mạo MIME (e.g., HTML/JS/exe đổi đuôi `.jpg`)**: Đã được `MediaValidationService.detectFormat` chặn bằng kiểm tra magic bytes 64 byte đầu + đối chiếu `Content-Type`.
-4. **Tấn công cạn kiệt dung lượng (Storage DoS)**: Đã được chặn bởi quota file tạm (`20 files / 150 MB` per user) và `MediaCleanupJob` dọn file mồ côi sau 24 giờ.
-5. **Cross-identity leakage (`USER` vs `STORE`)**: `ChatService.sendMessage` dùng `requireMemberParticipant` và lưu `senderIdentityType` + `senderStoreId` trên `Message`, không trộn lẫn hai danh tính của cùng một Seller.
-
----
-
-## 13. Testing Strategy
-
-- **Backend Integration Tests (`ChatMediaIntegrationTest` / mở rộng `ChatIntegrationTest`)**:
-  - Upload `CHAT_MEDIA` (ảnh/video) -> kiểm tra `visibility == PRIVATE`, `status == PENDING_ATTACH`.
-  - Gửi tin nhắn kèm `mediaIds` thành công (`USER ↔ USER`, `USER ↔ STORE`, `STORE ↔ STORE`), kiểm tra `Message` và `MediaLink` cùng `ATTACHED`.
-  - Gửi tin nhắn với `mediaId` của user khác -> `403 ACCESS_DENIED` và không tạo `Message`.
-  - Gửi tin nhắn với `mediaId` đã `ATTACHED` -> `400 MEDIA_INVALID_STATUS` / `409 MEDIA_ALREADY_ATTACHED`.
-  - Rollback nguyên tử: giả lập lỗi attach giữa chừng -> không tồn tại `Message` rác.
-  - Xin signed URL: thành viên hội thoại -> `200 OK`; người ngoài hội thoại / Admin ngoài hội thoại / Store đã soft-delete -> `404 MEDIA_NOT_FOUND`.
-  - Store `SUSPENDED`: vẫn xin được signed URL xem media cũ, nhưng bị chặn gửi media mới bằng `STORE` identity (`409 STORE_NOT_ACTIVE`).
-- **Frontend**: `oxlint`, `vite build`, và kiểm tra thủ công desktop/mobile cho preview, progress, retry, lightbox/video player.
-
----
-
-## 14. Migration & Rollback Strategy
-
-- **Migration đề xuất (MSG-03B)**: `V11__add_chat_media_support.sql`
-  - Chỉ `ALTER TABLE messages MODIFY COLUMN content TEXT NULL, MODIFY COLUMN message_type ENUM('TEXT','IMAGE','VIDEO','MEDIA','SYSTEM') NOT NULL DEFAULT 'TEXT';`
-  - Không làm thay đổi dữ liệu tin nhắn `TEXT` / `SYSTEM` hiện có.
-- **Rollback**:
-  - Trước khi có dữ liệu `VIDEO`/`MEDIA`/`content IS NULL` trên production, có thể rollback bằng cách revert code Backend/Frontend (cột `content` nullable không làm hỏng code cũ miễn là code cũ luôn ghi non-null).
-  - Nếu đã có dữ liệu `content IS NULL`, khi rollback schema cần backfill `UPDATE messages SET content = '' WHERE content IS NULL` trước khi đặt lại `NOT NULL`.
-
----
-
-## 15. Open Questions / Decisions Required
-
-Phân biệt rõ:
-- **Đã khóa trước đó**: Dùng `MediaVisibility.PRIVATE` + signed URL (yêu cầu bảo mật MSG-03A), giữ `conversation_participants` làm nguồn phân quyền duy nhất, giữ tương thích legacy `{ storeId }`.
-- **Đề xuất kỹ thuật của Agent & Câu hỏi nghiệp vụ chờ chủ dự án phê duyệt**:
-
-| # | Câu hỏi nghiệp vụ | Đề xuất kỹ thuật của Agent | Trade-off cần chủ dự án chốt |
+| # | Tình huống kiểm thử | Kết quả kỳ vọng | Loại test |
 |---|---|---|---|
-| 1 | **Một tin nhắn tối đa bao nhiêu file?** | Tối đa **5 file** (giống `PRODUCT_REVIEW` / `RETURN_EVIDENCE`). | 5 file cân bằng tốt giữa UX gửi nhiều ảnh và hiệu năng render/polling; tăng lên 10 sẽ nặng payload và chậm render bubble. |
-| 2 | **Một tin nhắn có được chứa đồng thời ảnh và video không?** | **Có** (dùng `MessageType.MEDIA` khi trộn, hoặc `IMAGE`/`VIDEO` khi thuần loại). | Cho phép trộn tiện cho người dùng gửi bộ bằng chứng/sản phẩm trong 1 lần bấm; nếu cấm trộn sẽ đơn giản UI hơn nhưng ép người dùng gửi 2 tin. |
-| 3 | **Có giới hạn số video trong một tin nhắn không?** | Tối đa **1 video** mỗi tin nhắn (giống `RETURN_EVIDENCE` / `REVIEW`). | Video tối đa 50 MB; cho phép nhiều video trong 1 tin nhắn dễ gây nghẽn băng thông upload và nặng trình duyệt khi render `<video>`. |
-| 4 | **Dùng `PRIVATE + signed URL` có phải phương án được chốt không?** | **Khuyến nghị bắt buộc dùng `PRIVATE + signed URL`** (TTL <= 600s). | Bảo vệ quyền riêng tư hội thoại; đánh đổi thêm 1 request nhẹ lấy signed URL (đã có cache 8 phút ở `useMediaAccessUrlQuery`). |
-| 5 | **Có cần hiển thị preview trước khi gửi không?** | **Có** (hiển thị thumbnail + progress + nút xóa/retry trước khi bấm Gửi). | Giúp người dùng kiểm tra đúng ảnh/video trước khi gửi; không preview sẽ gửi nhầm nhiều hơn. |
-| 6 | **Khi gửi nhiều file, hệ thống gửi thành 1 Message hay nhiều Message?** | Gửi thành **1 Message** chứa nhiều `mediaIds` (kèm 1 `content` chung nếu có). | Giữ lịch sử chat gọn gàng, đúng mô hình `media_links` (`display_order`) và dễ thu hồi đồng bộ ở MSG-04; gửi nhiều Message sẽ làm loãng danh sách tin nhắn. |
-| 7 | **Giới hạn kích thước hiện tại (Ảnh 5 MB, Video 50 MB) có phù hợp với Chat không?** | **Giữ nguyên 5 MB (ảnh) và 50 MB (video)** để đồng bộ với cấu hình `MediaUploadProperties` và Spring multipart hiện tại. | Không phải đổi cấu hình hạ tầng/nginx/Spring; nếu muốn nén ảnh hoặc giảm video xuống 20–30 MB để chat nhanh hơn thì cần cấu hình giới hạn riêng cho `CHAT_MEDIA`. |
+| 1 | Gửi một ảnh | `MessageType = IMAGE`, `1` `MediaLink`, `ATTACHED` | Tự động (Integration) |
+| 2 | Gửi nhiều ảnh (2–5 ảnh) | `MessageType = IMAGE`, `display_order` 0..N-1 đúng thứ tự | Tự động (Integration) |
+| 3 | Gửi một video | `MessageType = VIDEO`, `1` `MediaLink`, `ATTACHED` | Tự động (Integration) |
+| 4 | Gửi văn bản kèm ảnh | `MessageType = IMAGE`, có cả `content` và `media[]` | Tự động (Integration) |
+| 5 | Gửi văn bản kèm video | `MessageType = VIDEO`, có cả `content` và `media[]` | Tự động (Integration) |
+| 6 | Gửi ảnh và video cùng một `Message` | `MessageType = MEDIA`, tổng <= 5, tối đa 1 video | Tự động (Integration) |
+| 7 | Gửi quá 5 file (6 ảnh hoặc 5 ảnh + 1 video) | `400 MEDIA_ATTACHMENT_LIMIT_EXCEEDED`, rollback | Tự động (Integration) |
+| 8 | Gửi 2 video trong một `Message` | `400 MEDIA_ATTACHMENT_LIMIT_EXCEEDED`, rollback | Tự động (Integration) |
+| 9 | File vượt dung lượng (Ảnh > 5MB / Video > 50MB) | `400 MEDIA_FILE_TOO_LARGE` | Tự động (Integration) |
+| 10 | MIME giả mạo (e.g. HTML/script đổi đuôi `.jpg`) | `400 MEDIA_UNSUPPORTED_FORMAT` / `MEDIA_MIME_MISMATCH` | Tự động (Integration) |
+| 11 | Media không thuộc người gửi (`owner != userId`) | `403 ACCESS_DENIED`, không tạo `Message` | Tự động (Integration) |
+| 12 | Người ngoài Conversation (kể cả Admin ngoài hội thoại) xin signed URL | `404 MEDIA_NOT_FOUND` | Tự động (Integration) |
+| 13 | Participant đã mất quyền (Store soft-delete) xin signed URL | `404 MEDIA_NOT_FOUND` | Tự động (Integration) |
+| 14 | Một attachment lỗi giữa quá trình attach (e.g. file #2 đã `ATTACHED`) | Ném lỗi, **rollback** cả `Message` và file #1 | Tự động (Integration) |
+| 15 | Transaction rollback khi `sendMessage` lỗi | Không có `Message` mồ côi, file #1 vẫn `PENDING_ATTACH` | Tự động (Integration) |
+| 16 | Upload thành công nhưng gửi `Message` thất bại | File vẫn `PENDING_ATTACH` (không mất), không hiện trong chat | Tự động (Integration) |
+| 17 | Media orphan được cleanup sau TTL | `MediaCleanupService` -> `PENDING_DELETE` -> `Outbox` xóa R2 | Tự động (Integration/Unit) |
+| 18 | Hội thoại `USER↔USER`, `USER↔STORE`, `STORE↔STORE` | Gửi và xem media hoạt động đúng cho cả 3 loại | Tự động (Integration) + Thủ công UI |
+| 19 | Tin nhắn văn bản cũ + giao diện Desktop/Mobile | Tin nhắn `TEXT` cũ hiển thị bình thường; preview/lightbox/video responsive | Tự động (Regression) + Thủ công UI |
 
 ---
 
-## 16. Recommended Implementation Breakdown
+## 11. Migration & Rollback Strategy
 
-- **MSG-03B (Backend & Database)**:
-  1. Tạo Flyway migration `V11` (`messages.content` nullable, mở rộng `message_type`).
-  2. Cập nhật enums (`MediaPurpose.CHAT_MEDIA`, `MediaEntityType.MESSAGE`, `MessageType`).
-  3. Cập nhật `MediaValidationService` (`CHAT_MEDIA` -> `PRIVATE`, hỗ trợ `IMAGE` + `VIDEO`) và `MediaLinkService` (`MESSAGE` lock/authorize/limits).
-  4. Mở rộng `MediaAccessService` hỗ trợ `CHAT_MEDIA` kiểm tra `conversation_participants` qua `Message`.
-  5. Cập nhật `SendMessageRequest`, `MessageResponse` (thêm `List<ChatMediaItemDto> media`), `ChatService.sendMessage` & `getConversationMessages` (batch fetch `media_links` tránh N+1).
-  6. Viết `ChatMediaIntegrationTest` bao phủ toàn bộ ma trận bảo mật & rollback.
-- **MSG-03C (Frontend)**:
-  1. Mở rộng `mediaValidation.js` hỗ trợ `CHAT_MEDIA`.
-  2. Cập nhật `chatApi.js` / `useChat.js` gửi `mediaIds`.
-  3. Xây dựng composer đính kèm, preview, progress bar, retry và component render ảnh (lightbox) + video (`useMediaAccessUrlQuery`) trong `ChatThread.jsx`.
-  4. Kiểm tra `oxlint`, `vite build` và E2E trên Desktop/Mobile.
+- **Migration `V11__add_chat_media_support.sql`**: Chỉ sửa `messages.content` thành `NULL` và mở rộng `messages.message_type`. Không ảnh hưởng dữ liệu hiện tại.
+- **Rollback**: Nếu cần hạ cấp schema khi đã có dữ liệu `content IS NULL`, chạy `UPDATE messages SET content = '' WHERE content IS NULL` trước khi khôi phục `NOT NULL`.
+
+---
+
+## 12. Recommended Implementation Breakdown
+
+- **MSG-03B (Backend & Database)**: Migration `V11`, cập nhật enums, `MessageRepository.lockByIdForUpdate`, `MediaValidationService`, `MediaLinkService` (bao gồm check tổng `<= 5`), `MediaAccessService`, `ChatService` / DTOs, và `ChatMediaIntegrationTest`.
+- **MSG-03C (Frontend)**: Cập nhật `mediaValidation.js`, `chatApi.js`, `useChat.js`, và `ChatThread.jsx` (composer đính kèm, preview, progress, retry, lightbox/video player), kiểm tra `oxlint`, `vite build` và E2E Desktop/Mobile.
