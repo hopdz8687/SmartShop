@@ -2493,4 +2493,4 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Nhóm Social (`*Social*`): `Tests run: 21, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
   - Toàn bộ backend test suite: `Tests run: 326, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
-- **Vấn đề còn tồn tại**: Chưa triển khai `RANKED` Feed, Report/Moderation, Frontend. Chưa `commit`/`push`.
+- **Trạng thái**: Đã commit và push lên `main` (commit `2493caabd998e7036df7f679b558f3bae0a10280`). Chưa triển khai `RANKED` Feed, Report/Moderation, Frontend.

@@ -308,6 +308,20 @@ class SocialProductTaggingIntegrationTest {
 
         // 2. CUSTOMER, SELLER (cross-store), ADMIN can tag valid public products; 5 products preserve order
         List<Long> fiveIds = activeProducts.subList(0, 5).stream().map(Product::getId).toList();
+        Long customerTaggedPostId = extractPostId(mockMvc.perform(post("/api/v1/social/posts")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Customer tag\",\"productIds\":[" + fiveIds.get(0) + "]}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.products.length()").value(1))
+            .andExpect(jsonPath("$.data.products[0].id").value(fiveIds.get(0)))
+            .andExpect(jsonPath("$.data.products[0].available").value(true))
+            .andReturn());
+        List<SocialPostProduct> customerSavedTags = socialPostProductRepository
+            .findByPostIdOrderByDisplayOrderAscIdAsc(customerTaggedPostId);
+        assertThat(customerSavedTags).hasSize(1);
+        assertThat(customerSavedTags.get(0).getProduct().getId()).isEqualTo(fiveIds.get(0));
+
         MvcResult fiveTagsRes = mockMvc.perform(post("/api/v1/social/posts")
                 .header("Authorization", sellerAToken)
                 .contentType(MediaType.APPLICATION_JSON)
