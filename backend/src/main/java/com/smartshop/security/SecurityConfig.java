@@ -70,13 +70,18 @@ public class SecurityConfig {
                     "/api/v1/videos/{videoId}",
                     "/api/v1/videos/{videoId}/comments",
                     "/api/v1/social/feed",
-                    "/api/v1/social/posts/{postId}"
+                    "/api/v1/social/posts/{postId}",
+                    "/api/v1/social/posts/{postId}/comments",
+                    "/api/v1/social/comments/{commentId}/replies"
                 ).permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/social/posts").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/social/posts/{postId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/social/posts/{postId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/social/posts/{postId}/reaction").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/social/posts/{postId}/reaction").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/social/posts/{postId}/comments").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/social/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/social/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/vouchers", "/api/v1/vouchers/{code}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
