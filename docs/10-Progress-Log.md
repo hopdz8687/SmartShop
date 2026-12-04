@@ -2551,4 +2551,6 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm run lint`: exit code `0`, `0` errors, `4` warnings có sẵn ở các file khác.
   - `npm run build`: exit code `0`, build thành công.
   - Ghi chú: Chưa có unit test runner riêng trong frontend.
-- **Trạng thái**: Đã push, đang chờ review độc lập.
+- 
+
+ **Trạng thái**: đã hoàn thành SOCIAL-FE-04 

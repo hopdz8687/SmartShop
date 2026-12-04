@@ -2,7 +2,6 @@ import { Eye, ShoppingBag, User } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { formatSocialPrice } from '@/features/social/utils/socialFormatters'
-import { cn } from '@/lib/utils'
 
 function getInitials(name) {
   const parts = String(name || 'SM')
@@ -22,6 +21,8 @@ export function SocialPostPreview({
 }) {
   const trimmedContent = String(content || '').trim()
   const activeMedia = mediaItems.filter((item) => item.status !== 'error')
+  const previewImages = activeMedia.filter((item) => item.mediaType !== 'VIDEO')
+  const previewVideos = activeMedia.filter((item) => item.mediaType === 'VIDEO')
   const displayName = author?.fullName || author?.displayName || author?.email || 'Bạn'
 
   return (
@@ -59,41 +60,92 @@ export function SocialPostPreview({
           </p>
         ) : null}
 
-        {activeMedia.length > 0 && (
-          <div
-            className={cn(
-              'grid gap-2 overflow-hidden rounded-xl',
-              activeMedia.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
-            )}
-          >
-            {activeMedia.slice(0, 4).map((item, idx) => (
+        {previewImages.length === 1 && (
+          <div className="overflow-hidden rounded-xl border border-border bg-muted/50">
+            <img
+              src={previewImages[0].url}
+              alt={previewImages[0].filename}
+              className="mx-auto max-h-[460px] w-full object-contain"
+            />
+          </div>
+        )}
+
+        {previewImages.length === 2 && (
+          <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+            {previewImages.map((item) => (
               <div
                 key={item.localId}
-                className={cn(
-                  'relative overflow-hidden rounded-lg bg-muted',
-                  activeMedia.length === 1 ? 'aspect-video' : 'aspect-square',
-                  activeMedia.length === 3 && idx === 0 && 'col-span-2 aspect-video',
-                )}
+                className="relative aspect-square overflow-hidden bg-muted/50"
               >
-                {item.mediaType === 'VIDEO' ? (
-                  <video
-                    src={item.url}
-                    controls
-                    preload="metadata"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={item.url}
-                    alt={item.filename}
-                    className="h-full w-full object-cover"
-                  />
-                )}
-                {idx === 3 && activeMedia.length > 4 && (
+                <img
+                  src={item.url}
+                  alt={item.filename}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {previewImages.length === 3 && (
+          <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+            <div className="relative row-span-2 flex min-h-[220px] items-center justify-center overflow-hidden bg-muted/50">
+              <img
+                src={previewImages[0].url}
+                alt={previewImages[0].filename}
+                className="h-full w-full object-contain"
+              />
+            </div>
+            {previewImages.slice(1, 3).map((item) => (
+              <div
+                key={item.localId}
+                className="relative aspect-square overflow-hidden bg-muted/50"
+              >
+                <img
+                  src={item.url}
+                  alt={item.filename}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {previewImages.length >= 4 && (
+          <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+            {previewImages.slice(0, 4).map((item, idx) => (
+              <div
+                key={item.localId}
+                className="relative aspect-square overflow-hidden bg-muted/50"
+              >
+                <img
+                  src={item.url}
+                  alt={item.filename}
+                  className="h-full w-full object-contain"
+                />
+                {idx === 3 && previewImages.length > 4 && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/55 text-base font-bold text-white">
-                    +{activeMedia.length - 4}
+                    +{previewImages.length - 4}
                   </div>
                 )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {previewVideos.length > 0 && (
+          <div className="space-y-2">
+            {previewVideos.map((video) => (
+              <div
+                key={video.localId}
+                className="aspect-video overflow-hidden rounded-xl border border-border bg-black"
+              >
+                <video
+                  src={video.url}
+                  controls
+                  preload="metadata"
+                  className="h-full w-full object-contain"
+                />
               </div>
             ))}
           </div>

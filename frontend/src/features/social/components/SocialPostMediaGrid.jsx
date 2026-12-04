@@ -2,13 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, ImageOff, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-function SafePostImage({ item, className, onClick, overlayText }) {
+function SafePostImage({
+  item,
+  className = '',
+  imageClassName = 'size-full object-contain transition-transform duration-300 group-hover:scale-[1.02]',
+  onClick,
+  overlayText,
+}) {
   const [failed, setFailed] = useState(false)
 
   if (!item?.url || failed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center gap-1.5 bg-muted text-muted-foreground ${className}`}
+        className={`flex min-h-[160px] flex-col items-center justify-center gap-1.5 bg-muted/60 text-muted-foreground ${className}`}
       >
         <ImageOff className="size-6" aria-hidden="true" />
         <span className="text-xs">Không tải được ảnh</span>
@@ -20,14 +26,14 @@ function SafePostImage({ item, className, onClick, overlayText }) {
     <button
       type="button"
       onClick={() => onClick?.(item)}
-      className={`group relative block w-full cursor-pointer overflow-hidden bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
+      className={`group relative block w-full cursor-pointer overflow-hidden bg-muted/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`}
     >
       <img
         src={item.url}
         alt="Ảnh bài viết"
         loading="lazy"
         onError={() => setFailed(true)}
-        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+        className={imageClassName}
       />
       {overlayText && (
         <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-xl font-bold text-white backdrop-blur-[1px]">
@@ -41,11 +47,12 @@ function SafePostImage({ item, className, onClick, overlayText }) {
 function ImageGroupBlock({ images, onImageClick }) {
   if (images.length === 1) {
     return (
-      <div className="overflow-hidden rounded-xl border border-border">
+      <div className="overflow-hidden rounded-xl border border-border bg-muted/50">
         <SafePostImage
           item={images[0]}
           onClick={onImageClick}
-          className="max-h-[480px] aspect-[4/3] sm:aspect-[16/10]"
+          className="bg-muted/50"
+          imageClassName="mx-auto max-h-[520px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
         />
       </div>
     )

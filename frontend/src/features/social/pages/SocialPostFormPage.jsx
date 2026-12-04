@@ -406,13 +406,13 @@ export function SocialPostFormPage() {
   const { postId } = useParams()
   const isEditMode = Boolean(postId)
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, isLoading: isAuthLoading } = useAuth()
   const shouldReduceMotion = useReducedMotion()
   const navigationGuardRef = useRef({ hasUnsavedChanges: false, isSubmitting: false })
 
   const editablePostQuery = useEditableSocialPostQuery(
     isEditMode ? postId : null,
-    user?.id,
+    user?.id ?? user?.userId,
   )
 
   const handleNavigationGuardChange = useCallback((nextGuard) => {
@@ -463,7 +463,7 @@ export function SocialPostFormPage() {
         </Badge>
       </div>
 
-      {isEditMode && editablePostQuery.isLoading ? (
+      {isEditMode && (isAuthLoading || editablePostQuery.isLoading) ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <Card className="lg:col-span-7">
             <CardContent className="space-y-4 p-6">

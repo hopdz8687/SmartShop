@@ -332,10 +332,16 @@ export function SocialPostMediaField({
       )}
 
       {items.length > 0 && (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul
+          className={cn(
+            'grid gap-3',
+            items.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2',
+          )}
+        >
           {items.map((item, index) => {
             const isUploading = item.status === 'uploading'
             const isError = item.status === 'error'
+            const isSingleImage = items.length === 1 && item.mediaType !== 'VIDEO'
             return (
               <li
                 key={item.localId}
@@ -344,19 +350,31 @@ export function SocialPostMediaField({
                   isError ? 'border-destructive/60' : 'border-border',
                 )}
               >
-                <div className="relative aspect-video w-full overflow-hidden bg-muted">
+                <div
+                  className={cn(
+                    'relative w-full overflow-hidden',
+                    item.mediaType === 'VIDEO'
+                      ? 'aspect-video bg-black'
+                      : isSingleImage
+                        ? 'flex min-h-[200px] max-h-[420px] items-center justify-center bg-muted/60'
+                        : 'flex h-52 items-center justify-center bg-muted/60',
+                  )}
+                >
                   {item.mediaType === 'VIDEO' ? (
                     <video
                       src={item.url}
                       controls
                       preload="metadata"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain"
                     />
                   ) : (
                     <img
                       src={item.url}
                       alt={item.filename}
-                      className="h-full w-full object-cover"
+                      className={cn(
+                        'w-full object-contain',
+                        isSingleImage ? 'max-h-[420px]' : 'h-full',
+                      )}
                     />
                   )}
 

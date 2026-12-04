@@ -240,30 +240,43 @@ export function useShareSocialPostMutation() {
   })
 }
 
+function normalizeEntityId(value) {
+  if (value === null || value === undefined || value === '') return null
+  return String(value).trim()
+}
+
+function getSocialPostAuthorId(post) {
+  return normalizeEntityId(post?.author?.id ?? post?.author?.userId ?? post?.authorUserId)
+}
+
 export function useEditableSocialPostQuery(postId, currentUserId) {
   const queryClient = useQueryClient()
+  const normalizedCurrentUserId = normalizeEntityId(currentUserId)
 
   return useQuery({
-    queryKey: ['social', 'editable-post', String(postId), currentUserId ? String(currentUserId) : 'anon'],
-    enabled: Boolean(postId && currentUserId),
+    queryKey: [
+      'social',
+      'editable-post',
+      normalizeEntityId(postId) || 'none',
+      normalizedCurrentUserId || 'anon',
+    ],
+    enabled: Boolean(normalizeEntityId(postId) && normalizedCurrentUserId),
     retry: false,
     queryFn: async () => {
-      const targetId = String(postId)
+      const targetId = normalizeEntityId(postId)
       const cached = findPostInCaches(queryClient, targetId)
       if (cached) {
-        if (String(cached.author?.userId) !== String(currentUserId)) {
-          throw {
-            status: 403,
-            message: 'Bạn không có quyền chỉnh sửa bài viết của người khác.',
-          }
-        }
         if (cached.status === 'DELETED') {
           throw {
             status: 410,
             message: 'Bài viết đã bị xóa và không thể chỉnh sửa.',
           }
         }
-        return cached
+        const cachedAuthorId = getSocialPostAuthorId(cached)
+        if (cachedAuthorId && cachedAuthorId === normalizedCurrentUserId) {
+          return cached
+        }
+        // Do not deny from stale or incomplete feed/detail cache; verify via My Posts API below.
       }
 
       let page = 0
@@ -271,7 +284,9 @@ export function useEditableSocialPostQuery(postId, currentUserId) {
       while (page < maxPages) {
         const res = await socialApi.getMyPosts({ page, size: 20 })
         const pageData = res?.data
-        const found = (pageData?.content || []).find((item) => String(item.id) === targetId)
+        const found = (pageData?.content || []).find(
+          (item) => normalizeEntityId(item.id) === targetId,
+        )
         if (found) {
           if (found.status === 'DELETED') {
             throw {
@@ -288,14 +303,24 @@ export function useEditableSocialPostQuery(postId, currentUserId) {
       try {
         const detailRes = await socialApi.getPostDetail(targetId)
         const publicPost = detailRes?.data
-        if (publicPost && String(publicPost.author?.userId) !== String(currentUserId)) {
-          throw {
-            status: 403,
-            message: 'Bạn không có quyền chỉnh sửa bài viết của người khác.',
+        if (publicPost) {
+          if (publicPost.status === 'DELETED') {
+            throw {
+              status: 410,
+              message: 'Bài viết đã bị xóa và không thể chỉnh sửa.',
+            }
           }
+          const publicAuthorId = getSocialPostAuthorId(publicPost)
+          if (publicAuthorId !== normalizedCurrentUserId) {
+            throw {
+              status: 403,
+              message: 'Bạn không có quyền chỉnh sửa bài viết của người khác.',
+            }
+          }
+          return publicPost
         }
       } catch (err) {
-        if (err?.status === 403) throw err
+        if (err?.status === 403 || err?.status === 410) throw err
       }
 
       throw {
