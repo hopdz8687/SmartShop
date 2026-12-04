@@ -2,6 +2,16 @@ package com.smartshop.modules.social.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.catalog.entity.CategoryStatus;
+import com.smartshop.modules.catalog.entity.Product;
+import com.smartshop.modules.catalog.entity.ProductImage;
+import com.smartshop.modules.catalog.entity.ProductStatus;
+import com.smartshop.modules.catalog.entity.ProductVariant;
+import com.smartshop.modules.catalog.entity.VariantStatus;
+import com.smartshop.modules.catalog.repository.ProductImageRepository;
+import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.catalog.service.ProductService;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.entity.MediaLink;
@@ -13,13 +23,17 @@ import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.social.dto.CreateSocialPostRequest;
 import com.smartshop.modules.social.dto.SocialPostMediaItem;
+import com.smartshop.modules.social.dto.SocialPostProductItem;
 import com.smartshop.modules.social.dto.SocialPostResponse;
 import com.smartshop.modules.social.dto.UpdateSocialPostRequest;
 import com.smartshop.modules.social.entity.SocialPost;
+import com.smartshop.modules.social.entity.SocialPostProduct;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.entity.SocialReactionType;
+import com.smartshop.modules.social.repository.SocialPostProductRepository;
 import com.smartshop.modules.social.repository.SocialPostReactionRepository;
 import com.smartshop.modules.social.repository.SocialPostRepository;
+import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -30,6 +44,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -47,30 +62,46 @@ public class SocialPostService {
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final int MAX_CONTENT_LENGTH = 5000;
     private static final int MAX_MEDIA_FILES = 5;
+    private static final int MAX_PRODUCT_TAGS = 5;
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 20;
 
     private final SocialPostRepository socialPostRepository;
+    private final SocialPostProductRepository socialPostProductRepository;
     private final SocialPostReactionRepository socialPostReactionRepository;
     private final UserRepository userRepository;
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
     private final StorageProvider storageProvider;
+    private final ProductService productService;
+    private final ProductRepository productRepository;
+    private final ProductVariantRepository productVariantRepository;
+    private final ProductImageRepository productImageRepository;
 
     public SocialPostService(
         SocialPostRepository socialPostRepository,
+        SocialPostProductRepository socialPostProductRepository,
         SocialPostReactionRepository socialPostReactionRepository,
         UserRepository userRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
-        StorageProvider storageProvider
+        StorageProvider storageProvider,
+        ProductService productService,
+        ProductRepository productRepository,
+        ProductVariantRepository productVariantRepository,
+        ProductImageRepository productImageRepository
     ) {
         this.socialPostRepository = socialPostRepository;
+        this.socialPostProductRepository = socialPostProductRepository;
         this.socialPostReactionRepository = socialPostReactionRepository;
         this.userRepository = userRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
         this.storageProvider = storageProvider;
+        this.productService = productService;
+        this.productRepository = productRepository;
+        this.productVariantRepository = productVariantRepository;
+        this.productImageRepository = productImageRepository;
     }
 
     @Transactional
@@ -84,6 +115,7 @@ public class SocialPostService {
 
         String normalizedContent = normalizeAndValidateContent(request != null ? request.getContent() : null);
         List<Long> mediaIds = validateRequestedMediaIds(request != null ? request.getMediaIds() : null);
+        List<Long> productIds = validateRequestedProductIds(request != null ? request.getProductIds() : null);
 
         if (normalizedContent == null && mediaIds.isEmpty()) {
             throw new BusinessException(
@@ -92,6 +124,8 @@ public class SocialPostService {
                 "Post must contain non-blank content or at least one media item"
             );
         }
+
+        List<Product> eligibleProducts = resolveEligibleProducts(productIds);
 
         SocialPost post = SocialPost.builder()
             .authorUser(author)
@@ -110,6 +144,18 @@ public class SocialPostService {
                 attachItems.add(new MediaAttachItem(mediaIds.get(i), i));
             }
             mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, saved.getId(), attachItems);
+        }
+
+        if (!eligibleProducts.isEmpty()) {
+            List<SocialPostProduct> productLinks = new ArrayList<>(eligibleProducts.size());
+            for (int i = 0; i < eligibleProducts.size(); i++) {
+                productLinks.add(SocialPostProduct.builder()
+                    .post(saved)
+                    .product(eligibleProducts.get(i))
+                    .displayOrder(i)
+                    .build());
+            }
+            socialPostProductRepository.saveAllAndFlush(productLinks);
         }
 
         return hydratePosts(List.of(saved), actorUserId).get(0);
@@ -135,6 +181,13 @@ public class SocialPostService {
         String normalizedContent = normalizeAndValidateContent(request != null ? request.getContent() : null);
         List<Long> requestedMediaIds = request != null && request.getMediaIds() != null
             ? validateRequestedMediaIds(request.getMediaIds())
+            : null;
+        List<Long> requestedProductIds = request != null && request.getProductIds() != null
+            ? validateRequestedProductIds(request.getProductIds())
+            : null;
+
+        List<Product> eligibleProducts = requestedProductIds != null
+            ? resolveEligibleProducts(requestedProductIds)
             : null;
 
         List<MediaLink> currentLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
@@ -165,6 +218,9 @@ public class SocialPostService {
         post.setEditedAt(LocalDateTime.now(APP_ZONE));
 
         SocialPost updated = socialPostRepository.saveAndFlush(post);
+        if (eligibleProducts != null) {
+            reconcilePostProducts(updated, eligibleProducts);
+        }
         return hydratePosts(List.of(updated), actorUserId).get(0);
     }
 
@@ -351,14 +407,208 @@ public class SocialPostService {
             }
         }
 
+        Map<Long, List<SocialPostProductItem>> productsByPostId = hydrateTaggedProducts(postIds);
+
         return posts.stream()
             .map(post -> SocialPostResponse.from(
                 post,
                 mediaByPostId.getOrDefault(post.getId(), List.of()),
+                productsByPostId.getOrDefault(post.getId(), List.of()),
                 breakdownByPostId.getOrDefault(post.getId(), Map.of()),
                 myReactionByPostId.get(post.getId())
             ))
             .toList();
+    }
+
+    private void reconcilePostProducts(SocialPost post, List<Product> targetProducts) {
+        List<SocialPostProduct> currentLinks = socialPostProductRepository
+            .findByPostIdOrderByDisplayOrderAscIdAsc(post.getId());
+
+        Map<Long, Integer> targetOrderByProductId = new HashMap<>(targetProducts.size());
+        for (int i = 0; i < targetProducts.size(); i++) {
+            targetOrderByProductId.put(targetProducts.get(i).getId(), i);
+        }
+
+        List<SocialPostProduct> toDelete = new ArrayList<>();
+        List<SocialPostProduct> toKeepUpdate = new ArrayList<>();
+        Set<Long> currentProductIdSet = new HashSet<>();
+
+        for (SocialPostProduct link : currentLinks) {
+            Long productId = link.getProduct().getId();
+            currentProductIdSet.add(productId);
+            Integer newOrder = targetOrderByProductId.get(productId);
+            if (newOrder == null) {
+                toDelete.add(link);
+            } else if (link.getDisplayOrder() != newOrder) {
+                link.setDisplayOrder(newOrder);
+                toKeepUpdate.add(link);
+            }
+        }
+
+        List<SocialPostProduct> toInsert = new ArrayList<>();
+        for (int i = 0; i < targetProducts.size(); i++) {
+            Product product = targetProducts.get(i);
+            if (!currentProductIdSet.contains(product.getId())) {
+                toInsert.add(SocialPostProduct.builder()
+                    .post(post)
+                    .product(product)
+                    .displayOrder(i)
+                    .build());
+            }
+        }
+
+        if (!toDelete.isEmpty()) {
+            socialPostProductRepository.deleteAllInBatch(toDelete);
+            socialPostProductRepository.flush();
+        }
+        if (!toKeepUpdate.isEmpty()) {
+            socialPostProductRepository.saveAllAndFlush(toKeepUpdate);
+        }
+        if (!toInsert.isEmpty()) {
+            socialPostProductRepository.saveAllAndFlush(toInsert);
+        }
+    }
+
+    private Map<Long, List<SocialPostProductItem>> hydrateTaggedProducts(List<Long> postIds) {
+        List<SocialPostProduct> links = socialPostProductRepository
+            .findByPostIdInOrderByPostIdAscDisplayOrderAscIdAsc(postIds);
+        if (links.isEmpty()) {
+            return Map.of();
+        }
+
+        List<Long> distinctProductIds = links.stream()
+            .map(link -> link.getProduct().getId())
+            .distinct()
+            .toList();
+
+        Map<Long, Product> productsById = new HashMap<>(distinctProductIds.size());
+        for (Product product : productRepository.findWithDetailsByIdIn(distinctProductIds)) {
+            productsById.put(product.getId(), product);
+        }
+
+        List<Long> eligibleProductIds = distinctProductIds.stream()
+            .filter(id -> isProductPubliclyEligible(productsById.get(id)))
+            .toList();
+
+        Map<Long, BigDecimal> minPrices = new HashMap<>();
+        Map<Long, String> primaryImages = Map.of();
+        if (!eligibleProductIds.isEmpty()) {
+            for (ProductVariant variant : productVariantRepository.findByProductIdInAndStatus(
+                eligibleProductIds,
+                VariantStatus.ACTIVE
+            )) {
+                minPrices.merge(variant.getProduct().getId(), variant.getPrice(), BigDecimal::min);
+            }
+            primaryImages = resolvePrimaryProductImages(eligibleProductIds);
+        }
+
+        Map<Long, List<SocialPostProductItem>> result = new HashMap<>();
+        for (SocialPostProduct link : links) {
+            Long postId = link.getPost().getId();
+            Long productId = link.getProduct().getId();
+            Product product = productsById.get(productId);
+
+            SocialPostProductItem item;
+            if (isProductPubliclyEligible(product)) {
+                item = SocialPostProductItem.builder()
+                    .id(product.getId())
+                    .name(product.getName())
+                    .slug(product.getSlug())
+                    .minPrice(minPrices.get(productId))
+                    .primaryImageUrl(primaryImages.get(productId))
+                    .available(true)
+                    .build();
+            } else {
+                item = SocialPostProductItem.builder()
+                    .id(productId)
+                    .name(product != null ? product.getName() : null)
+                    .slug(null)
+                    .minPrice(null)
+                    .primaryImageUrl(null)
+                    .available(false)
+                    .build();
+            }
+
+            result.computeIfAbsent(postId, ignored -> new ArrayList<>()).add(item);
+        }
+        return result;
+    }
+
+    private Map<Long, String> resolvePrimaryProductImages(List<Long> productIds) {
+        Map<Long, String> images = new HashMap<>();
+        for (ProductImage img : productImageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
+            images.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
+        }
+        List<Long> missingIds = productIds.stream()
+            .filter(id -> !images.containsKey(id))
+            .toList();
+        if (!missingIds.isEmpty()) {
+            List<MediaLink> links = mediaLinkRepository.findEntityMediaLinksByEntityIds(
+                MediaEntityType.PRODUCT,
+                missingIds,
+                MediaVisibility.PUBLIC,
+                MediaPurpose.PRODUCT_IMAGE,
+                MediaStatus.ATTACHED
+            );
+            for (MediaLink link : links) {
+                images.computeIfAbsent(
+                    link.getEntityId(),
+                    ignored -> storageProvider.buildPublicUrl(link.getMedia().getStorageKey())
+                );
+            }
+        }
+        return images;
+    }
+
+    private boolean isProductPubliclyEligible(Product product) {
+        if (product == null) {
+            return false;
+        }
+        return product.getDeletedAt() == null
+            && product.getStatus() == ProductStatus.ACTIVE
+            && product.getStore() != null
+            && product.getStore().getDeletedAt() == null
+            && product.getStore().getStatus() == StoreStatus.ACTIVE
+            && product.getCategory() != null
+            && product.getCategory().getStatus() == CategoryStatus.ACTIVE;
+    }
+
+    private List<Long> validateRequestedProductIds(List<Long> rawProductIds) {
+        if (rawProductIds == null || rawProductIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> seen = new HashSet<>();
+        for (Long productId : rawProductIds) {
+            if (productId == null || productId <= 0) {
+                throw new ResourceNotFoundException("PRODUCT_NOT_FOUND", "Product not found");
+            }
+            if (!seen.add(productId)) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "DUPLICATE_PRODUCT_TAG",
+                    "Duplicate productId in request: " + productId
+                );
+            }
+        }
+        if (rawProductIds.size() > MAX_PRODUCT_TAGS) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "PRODUCT_TAG_LIMIT_EXCEEDED",
+                "Exceeded maximum product tag limit: max " + MAX_PRODUCT_TAGS
+            );
+        }
+        return rawProductIds;
+    }
+
+    private List<Product> resolveEligibleProducts(List<Long> productIds) {
+        if (productIds.isEmpty()) {
+            return List.of();
+        }
+        List<Product> products = new ArrayList<>(productIds.size());
+        for (Long productId : productIds) {
+            products.add(productService.getEligiblePublicProduct(productId));
+        }
+        return products;
     }
 
     private String normalizeAndValidateContent(String rawContent) {

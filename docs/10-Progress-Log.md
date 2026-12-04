@@ -2477,3 +2477,20 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 323, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Vấn đề còn tồn tại**: Chưa triển khai Product Tagging/`RANKED` Feed, Report/Moderation, Frontend. Chưa `commit`/`push`.
+
+### SOCIAL-06 – Product Tagging (04/12/2026)
+- **Phạm vi đã triển khai**:
+  - Entity & Repository: [SocialPostProduct.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/entity/SocialPostProduct.java) (ánh xạ bảng `social_post_products` trong V14, không tạo unique constraint hay migration mới), [SocialPostProductRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostProductRepository.java).
+  - DTOs: [SocialPostProductItem.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/SocialPostProductItem.java) (`id`, `name`, `slug`, `minPrice`, `primaryImageUrl`, `available`), mở rộng [CreateSocialPostRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/CreateSocialPostRequest.java), [UpdateSocialPostRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/UpdateSocialPostRequest.java) (`productIds`), [SocialPostResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/SocialPostResponse.java) (`products`, mặc định `[]`).
+  - Service ([SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java)):
+    - Quy tắc `productIds`: tối đa 5 sản phẩm (`400 PRODUCT_TAG_LIMIT_EXCEEDED`), không trùng ID (`400 DUPLICATE_PRODUCT_TAG`), xác minh từng sản phẩm qua `ProductService.getEligiblePublicProduct(productId)` (`404 PRODUCT_NOT_FOUND`), không giới hạn theo Store của người đăng.
+    - `createPost`: kiểm tra và lưu `social_post_products` theo `display_order` trong cùng `@Transactional`; lỗi thì rollback toàn bộ bài viết.
+    - `updatePost`: `productIds == null` giữ nguyên; `productIds == []` gỡ hết; danh sách mới đồng bộ diff (`delete -> flush -> keepUpdate -> insert`) trong cùng `@Transactional` và khóa `social_posts FOR UPDATE`, giữ nguyên logic diff media.
+    - Batch hydration (`hydrateTaggedProducts`) chống N+1: batch-load `SocialPostProduct` theo `postIds`, batch-load `Product` + `Store` + `Category` qua `findWithDetailsByIdIn`, đánh giá `isProductPubliclyEligible`, batch-load `ProductVariant` `ACTIVE` để tính `minPrice` động (không lưu snapshot giá) và ảnh chính qua `ProductImageRepository.findByProductIdInAndIsPrimaryTrue` fallback `MediaLinkRepository` (`PRODUCT_IMAGE` `PUBLIC` `ATTACHED`). Sản phẩm không còn public trả `available = false`, `slug = null`, `minPrice = null`, `primaryImageUrl = null` và giữ nguyên liên kết DB.
+  - Integration Test: [SocialProductTaggingIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialProductTaggingIntegrationTest.java) (Create/Update/Rollback kết hợp media/Hydration Feed & Detail & My Posts/Availability toggle/Dynamic pricing/MediaLink image fallback).
+- **Kiểm thử & build**:
+  - `SocialProductTaggingIntegrationTest`: `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Nhóm Social (`*Social*`): `Tests run: 21, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 326, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Vấn đề còn tồn tại**: Chưa triển khai `RANKED` Feed, Report/Moderation, Frontend. Chưa `commit`/`push`.

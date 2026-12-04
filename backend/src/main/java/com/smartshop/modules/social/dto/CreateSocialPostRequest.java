@@ -17,4 +17,5 @@ public class CreateSocialPostRequest {
 
     private String content;
     private List<Long> mediaIds;
+    private List<Long> productIds;
 }

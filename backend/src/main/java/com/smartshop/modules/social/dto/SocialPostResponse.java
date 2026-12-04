@@ -22,6 +22,8 @@ public class SocialPostResponse {
     private final SocialAuthorSummary author;
     @Builder.Default
     private final List<SocialPostMediaItem> media = List.of();
+    @Builder.Default
+    private final List<SocialPostProductItem> products = List.of();
     private final int reactionCount;
     @Builder.Default
     private final Map<SocialReactionType, Long> reactionBreakdown = Map.of();
@@ -32,16 +34,26 @@ public class SocialPostResponse {
     private final LocalDateTime createdAt;
 
     public static SocialPostResponse from(SocialPost post) {
-        return from(post, List.of(), Map.of(), null);
+        return from(post, List.of(), List.of(), Map.of(), null);
     }
 
     public static SocialPostResponse from(SocialPost post, List<SocialPostMediaItem> media) {
-        return from(post, media, Map.of(), null);
+        return from(post, media, List.of(), Map.of(), null);
     }
 
     public static SocialPostResponse from(
         SocialPost post,
         List<SocialPostMediaItem> media,
+        Map<SocialReactionType, Long> reactionBreakdown,
+        SocialReactionType myReaction
+    ) {
+        return from(post, media, List.of(), reactionBreakdown, myReaction);
+    }
+
+    public static SocialPostResponse from(
+        SocialPost post,
+        List<SocialPostMediaItem> media,
+        List<SocialPostProductItem> products,
         Map<SocialReactionType, Long> reactionBreakdown,
         SocialReactionType myReaction
     ) {
@@ -51,6 +63,7 @@ public class SocialPostResponse {
             .status(post.getStatus())
             .author(SocialAuthorSummary.from(post.getAuthorUser()))
             .media(media != null ? media : List.of())
+            .products(products != null ? products : List.of())
             .reactionCount(post.getReactionCount())
             .reactionBreakdown(reactionBreakdown != null ? reactionBreakdown : Map.of())
             .myReaction(myReaction)
