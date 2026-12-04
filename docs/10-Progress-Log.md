@@ -2407,3 +2407,12 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 308, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Vấn đề còn tồn tại**: Chưa có rate limiting; `RANKED` sort tạm trả `400 UNSUPPORTED_FEED_SORT` cho tới `SOCIAL-04`. Chưa `commit`/`push`.
+
+### SOCIAL-01 – Review Fix (04/12/2026)
+- **Hành vi pagination đã sửa**: Cập nhật `SocialPostService.resolveBoundedSize(Integer size)` ([SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java)) để giữ mặc định `size = 10` khi không truyền, chấp nhận `1 <= size <= 20`, và trả `400 INVALID_PAGE_SIZE` khi `size <= 0` hoặc `size > 20` (không tự động clamp về 20).
+- **Test đã bổ sung**: `feedAndMyPostsValidatePageSizeBoundsDefaultAndTieBreakByIdDesc` trong [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java) kiểm tra `size=0`, `size=-1`, `size=21` (`400 INVALID_PAGE_SIZE`), mặc định `size=10`, `size=20` hợp lệ, và sắp xếp `id DESC` khi các bài viết có cùng `created_at`.
+- **Kết quả kiểm thử**:
+  - `SocialPostIntegrationTest`: `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 309, Failures: 0, Errors: 0, Skipped: 1` — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **File đã thay đổi**: [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java), [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md). Chưa `commit`/`push`.

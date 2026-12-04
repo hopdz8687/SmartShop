@@ -343,4 +343,63 @@ class SocialPostIntegrationTest {
         }
         assertThat(myIds).containsExactly(pHidden.getId(), pOld.getId());
     }
+
+    @Test
+    void feedAndMyPostsValidatePageSizeBoundsDefaultAndTieBreakByIdDesc() throws Exception {
+        User u = createUser("CUSTOMER", "Page Bounds User");
+        String token = tokenFor(u, "CUSTOMER");
+
+        LocalDateTime sameCreatedAt = LocalDateTime.now().withNano(0).minusMinutes(3);
+        List<Long> sameTimePostIds = new ArrayList<>();
+        for (int i = 1; i <= 11; i++) {
+            SocialPost post = socialPostRepository.saveAndFlush(SocialPost.builder()
+                .authorUser(u)
+                .content("Same timestamp post " + i)
+                .status(SocialPostStatus.PUBLISHED)
+                .createdAt(sameCreatedAt)
+                .updatedAt(sameCreatedAt)
+                .build());
+            createdPostIds.add(post.getId());
+            sameTimePostIds.add(post.getId());
+        }
+
+        // size=0, size=-1, size=21 rejected with 400 INVALID_PAGE_SIZE
+        mockMvc.perform(get("/api/v1/social/feed?size=0"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE_SIZE"));
+        mockMvc.perform(get("/api/v1/social/feed?size=-1"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE_SIZE"));
+        mockMvc.perform(get("/api/v1/social/feed?size=21"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE_SIZE"));
+        mockMvc.perform(get("/api/v1/social/posts/me?size=21")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE_SIZE"));
+
+        // Omit size -> default 10, and same created_at ordered by id DESC
+        MvcResult defaultRes = mockMvc.perform(get("/api/v1/social/feed?page=0"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(10))
+            .andExpect(jsonPath("$.data.content.length()").value(10))
+            .andReturn();
+
+        JsonNode content = objectMapper.readTree(defaultRes.getResponse().getContentAsString())
+            .path("data").path("content");
+        List<Long> returnedIds = new ArrayList<>();
+        for (JsonNode item : content) {
+            returnedIds.add(item.path("id").asLong());
+        }
+        Long newestSameTimeId = sameTimePostIds.get(sameTimePostIds.size() - 1);
+        Long secondNewestSameTimeId = sameTimePostIds.get(sameTimePostIds.size() - 2);
+        assertThat(returnedIds).contains(newestSameTimeId, secondNewestSameTimeId);
+        assertThat(returnedIds.indexOf(newestSameTimeId))
+            .isLessThan(returnedIds.indexOf(secondNewestSameTimeId));
+
+        // size=20 accepted
+        mockMvc.perform(get("/api/v1/social/feed?page=0&size=20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(20));
+    }
 }

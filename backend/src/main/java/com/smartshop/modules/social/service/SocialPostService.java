@@ -187,9 +187,13 @@ public class SocialPostService {
 
     private int resolveBoundedSize(Integer size) {
         int effective = size == null ? DEFAULT_PAGE_SIZE : size;
-        if (effective <= 0) {
-            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE_SIZE", "Page size must be > 0");
+        if (effective <= 0 || effective > MAX_PAGE_SIZE) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_PAGE_SIZE",
+                "Page size must be between 1 and " + MAX_PAGE_SIZE
+            );
         }
-        return Math.min(effective, MAX_PAGE_SIZE);
+        return effective;
     }
 }
