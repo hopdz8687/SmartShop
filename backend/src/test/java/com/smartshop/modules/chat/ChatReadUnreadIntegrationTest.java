@@ -514,4 +514,96 @@ class ChatReadUnreadIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.markedCount").value(0));
     }
+
+    @Test
+    void markReadRejectsCrossConversationLastReadMessageIdWithoutSideEffects() throws Exception {
+        User uA = createUser("CUSTOMER", "Cross A");
+        User uB = createUser("CUSTOMER", "Cross B");
+        User uC = createUser("CUSTOMER", "Cross C");
+        String tA = tokenFor(uA, "CUSTOMER");
+        String tB = tokenFor(uB, "CUSTOMER");
+        String tC = tokenFor(uC, "CUSTOMER");
+
+        Long conv1 = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uB.getId())
+                .build()
+        ).conversation().getId();
+
+        Long conv2 = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uC.getId())
+                .build()
+        ).conversation().getId();
+
+        Long msgInConv1 = sendText(tB, conv1, "Unread in conv1");
+        Long msgInConv2 = sendText(tC, conv2, "Unread in conv2");
+
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + msgInConv2 + "}"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MESSAGE_NOT_FOUND"));
+
+        assertThat(messageRepository.findById(msgInConv1).orElseThrow().getReadAt()).isNull();
+        assertThat(messageRepository.findById(msgInConv2).orElseThrow().getReadAt()).isNull();
+
+        mockMvc.perform(get("/api/v1/conversations/unread-count")
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalUnreadCount").value(2));
+
+        mockMvc.perform(get("/api/v1/conversations")
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[?(@.id==" + conv1 + ")].unreadCount").value(1))
+            .andExpect(jsonPath("$.data.content[?(@.id==" + conv2 + ")].unreadCount").value(1));
+    }
+
+    @Test
+    void markReadRejectsNonPositiveLastReadMessageIdWithoutSideEffects() throws Exception {
+        User uA = createUser("CUSTOMER", "NonPos A");
+        User uB = createUser("CUSTOMER", "NonPos B");
+        String tA = tokenFor(uA, "CUSTOMER");
+        String tB = tokenFor(uB, "CUSTOMER");
+
+        Long conv1 = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uB.getId())
+                .build()
+        ).conversation().getId();
+
+        Long msg1 = sendText(tB, conv1, "Unread message");
+
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":0}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LAST_READ_MESSAGE"));
+
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":-1}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LAST_READ_MESSAGE"));
+
+        assertThat(messageRepository.findById(msg1).orElseThrow().getReadAt()).isNull();
+
+        mockMvc.perform(get("/api/v1/conversations/unread-count")
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalUnreadCount").value(1));
+    }
 }
