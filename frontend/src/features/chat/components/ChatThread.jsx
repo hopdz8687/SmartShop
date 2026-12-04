@@ -574,7 +574,7 @@ export function ChatThread({
                 const showDateDivider = currentDateKey && currentDateKey !== prevDateKey
 
                 return (
-                  <div key={msg.id} className="space-y-2">
+                  <div key={msg.id} className="min-w-0 space-y-2">
                     {showDateDivider && (
                       <div className="flex justify-center py-1">
                         <span className="rounded-full border border-border/70 bg-card px-3 py-0.5 text-[11px] font-medium text-muted-foreground shadow-2xs">
@@ -587,7 +587,7 @@ export function ChatThread({
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.16 }}
-                      className={`group flex ${
+                      className={`group flex min-w-0 ${
                         isOwn ? 'flex-col items-end' : 'items-end gap-2'
                       }`}
                     >
@@ -612,22 +612,22 @@ export function ChatThread({
                           iconClass="size-3.5"
                         />
                       )}
-                      <div className={`flex max-w-[85%] flex-col sm:max-w-[72%] ${isOwn ? 'items-end' : 'items-start'}`}>
+                      <div className={`flex min-w-0 max-w-[85%] flex-col sm:max-w-[72%] ${isOwn ? 'items-end' : 'items-start'}`}>
                         {!isOwn && (
-                          <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
+                          <span className="mb-1 max-w-full truncate px-1 text-[11px] font-medium text-muted-foreground">
                             {msg.senderDisplayName ||
                               (isStoreCounterparty ? counterpartyName : msg.senderName)}
                           </span>
                         )}
 
                         <div
-                          className={`flex items-center gap-1.5 ${
+                          className={`flex min-w-0 max-w-full items-center gap-1.5 ${
                             isOwn ? 'flex-row-reverse' : 'flex-row'
                           }`}
                         >
                           {isRecalled ? (
                             <div
-                              className={`rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
+                              className={`min-w-0 max-w-[calc(100%-2.25rem)] rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
                                 isOwn
                                   ? 'rounded-br-sm border-border/70 bg-muted/60 text-muted-foreground'
                                   : 'rounded-bl-sm border-border/70 bg-muted/40 text-muted-foreground'
@@ -640,19 +640,21 @@ export function ChatThread({
                             </div>
                           ) : (
                             <div
-                              className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
+                              className={`min-w-0 max-w-[calc(100%-2.25rem)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
                                 isOwn
                                   ? 'rounded-br-sm bg-primary text-primary-foreground'
                                   : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
                               }`}
                             >
                               {Array.isArray(msg.media) && msg.media.length > 0 && (
-                                <div className={msg.content ? 'mb-2' : ''}>
+                                <div className={`min-w-0 max-w-full ${msg.content ? 'mb-2' : ''}`}>
                                   <ChatMessageMedia media={msg.media} isOwn={isOwn} />
                                 </div>
                               )}
                               {msg.content && (
-                                <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                                  {msg.content}
+                                </p>
                               )}
                             </div>
                           )}
