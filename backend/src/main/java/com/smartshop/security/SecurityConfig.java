@@ -59,6 +59,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/search", "/api/v1/products/{id}").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/social/posts/me").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(
                     HttpMethod.GET,
                     "/api/v1/products/{productId}/reviews",
@@ -67,8 +68,13 @@ public class SecurityConfig {
                     "/api/v1/stores/{storeId}/reviews/summary",
                     "/api/v1/videos/feed",
                     "/api/v1/videos/{videoId}",
-                    "/api/v1/videos/{videoId}/comments"
+                    "/api/v1/videos/{videoId}/comments",
+                    "/api/v1/social/feed",
+                    "/api/v1/social/posts/{postId}"
                 ).permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/social/posts").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.PUT, "/api/v1/social/posts/{postId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/social/posts/{postId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/vouchers", "/api/v1/vouchers/{code}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")

@@ -2396,3 +2396,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **File thay đổi**: [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md) (v1.2), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
 - **Kết quả kiểm tra**: Chỉ sửa 2 file Markdown được phép; không sửa source code, database, Flyway migration hay thêm dependency; chưa `commit`/`push`.
 - **Vấn đề còn mở**: Chưa chốt ngưỡng/tầng Rate Limiting (đặc biệt `POST /shares`) và xử lý `PENDING_ATTACH` trên public R2.
+
+### SOCIAL-01 – Schema & Post Core Implementation (04/12/2026)
+- **Phạm vi đã làm**:
+  - Migration [V14__add_social_feed.sql](file:///c:/Projects/SmartShop/backend/src/main/resources/db/migration/V14__add_social_feed.sql): tạo đủ 7 bảng (`social_posts`, `social_post_products`, `social_post_reactions`, `social_post_shares`, `social_reports`, `social_moderation_logs`, `social_comments`) tương thích MariaDB 10.4.32.
+  - Backend SocialPost Core: [SocialPost.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/entity/SocialPost.java), [SocialPostStatus.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/entity/SocialPostStatus.java), [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java), DTOs (`CreateSocialPostRequest`, `UpdateSocialPostRequest`, `SocialAuthorSummary`, `SocialPostResponse`), [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java), [SocialPostController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/SocialPostController.java), và phân quyền trong [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java).
+  - Chưa triển khai Media Integration (`SOCIAL-02`), Reaction/Comment (`SOCIAL-03`), Product Tagging/`RANKED` Feed (`SOCIAL-04`), Share/Moderation (`SOCIAL-05`), Frontend (`SOCIAL-06`).
+- **Kiểm thử**:
+  - [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java): `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0` (xác nhận migration V14 tạo đủ 7 bảng, Post CRUD text-only, ownership kể cả chặn ADMIN sửa/xóa qua author API, Feed `LATEST`, `/posts/me`, `/posts/{id}`).
+  - Toàn bộ backend test suite: `Tests run: 308, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Vấn đề còn tồn tại**: Chưa có rate limiting; `RANKED` sort tạm trả `400 UNSUPPORTED_FEED_SORT` cho tới `SOCIAL-04`. Chưa `commit`/`push`.
