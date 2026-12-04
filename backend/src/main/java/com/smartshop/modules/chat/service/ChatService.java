@@ -279,6 +279,13 @@ public class ChatService {
 
         Long maxMessageId = request != null ? request.getLastReadMessageId() : null;
         if (maxMessageId != null) {
+            if (maxMessageId <= 0) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LAST_READ_MESSAGE",
+                    "lastReadMessageId must be positive"
+                );
+            }
             Message targetMessage = messageRepository.findById(maxMessageId)
                 .orElseThrow(() -> new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found"));
             if (!targetMessage.getConversation().getId().equals(conversationId)) {
@@ -286,11 +293,31 @@ public class ChatService {
             }
             if (actorParticipant.getClearedBeforeMessageId() != null
                 && maxMessageId <= actorParticipant.getClearedBeforeMessageId()) {
-                return MarkReadResponse.builder()
-                    .conversationId(conversationId)
-                    .markedCount(0)
-                    .readAt(null)
-                    .build();
+                throw new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found");
+            }
+            if (messageUserDeletionRepository.existsByMessageIdAndUserId(maxMessageId, userId)) {
+                throw new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found");
+            }
+            if (targetMessage.getMessageType() == MessageType.SYSTEM) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LAST_READ_MESSAGE",
+                    "Cannot use a system message as lastReadMessageId"
+                );
+            }
+            if (targetMessage.getSender().getId().equals(userId)) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LAST_READ_MESSAGE",
+                    "Cannot use your own message as lastReadMessageId"
+                );
+            }
+            if (targetMessage.getRecalledAt() != null) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_LAST_READ_MESSAGE",
+                    "Cannot use a recalled message as lastReadMessageId"
+                );
             }
         }
 

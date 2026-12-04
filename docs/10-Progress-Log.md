@@ -2327,3 +2327,9 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - [ChatReadUnreadIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatReadUnreadIntegrationTest.java) + `ChatDeleteRecallIntegrationTest` + `ChatMediaIntegrationTest` + `ChatIntegrationTest` + `MediaAccessUrlIntegrationTest`: `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`.
   - Toàn bộ backend test suite: `Tests run: 302, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`. Chưa triển khai Frontend MSG-05C.
+- **Cập nhật Review Fix MSG-05B (04/12/2026) – Validate `lastReadMessageId`**:
+  - Siết chặt validate `lastReadMessageId` trong `ChatService.markConversationAsRead()`: từ chối `lastReadMessageId <= 0` (`400`), message không tồn tại / khác hội thoại / tại hoặc trước `clearedBeforeMessageId` / đã xóa phía người dùng (`404`), message `SYSTEM` / message của chính người gọi / message đã recall (`400`), đồng thời không làm thay đổi `read_at` hay đánh dấu transaction rollback-only.
+  - Bổ sung integration test `markReadValidatesLastReadMessageIdAgainstOwnSystemRecalledDeletedClearedMissingAndCrossConv` trong [ChatReadUnreadIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatReadUnreadIntegrationTest.java); giữ nguyên schema/migration (`V13`).
+  - Kiểm thử sau Review Fix:
+    - Bộ Chat/Media (`ChatReadUnreadIntegrationTest`, `ChatDeleteRecallIntegrationTest`, `ChatMediaIntegrationTest`, `ChatIntegrationTest`, `MediaAccessUrlIntegrationTest`): `Tests run: 25, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+    - Toàn bộ backend test suite: `Tests run: 303, Failures: 0, Errors: 0, Skipped: 1` — `BUILD SUCCESS`.

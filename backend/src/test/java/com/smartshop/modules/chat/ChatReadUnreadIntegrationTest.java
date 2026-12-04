@@ -386,4 +386,132 @@ class ChatReadUnreadIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalUnreadCount").value(0));
     }
+
+    @Test
+    void markReadValidatesLastReadMessageIdAgainstOwnSystemRecalledDeletedClearedMissingAndCrossConv() throws Exception {
+        User uA = createUser("CUSTOMER", "Val A");
+        User uB = createUser("CUSTOMER", "Val B");
+        String tA = tokenFor(uA, "CUSTOMER");
+        String tB = tokenFor(uB, "CUSTOMER");
+
+        Long conv1 = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uB.getId())
+                .build()
+        ).conversation().getId();
+
+        // Create an initial message and have A delete conversation so clearedBeforeMessageId is set
+        Long oldMsg = sendText(tB, conv1, "Before clear");
+        mockMvc.perform(delete("/api/v1/conversations/" + conv1)
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk());
+
+        // B sends new messages to reactivate conv1 for A
+        Long peerRecalled = sendText(tB, conv1, "Peer recalled");
+        Long peerDeleted = sendText(tB, conv1, "Peer deleted for me");
+        Long peerValid1 = sendText(tB, conv1, "Peer valid 1");
+        Long peerValid2 = sendText(tB, conv1, "Peer valid 2");
+        Long ownMsg = sendText(tA, conv1, "Own msg");
+        Long peerAfter = sendText(tB, conv1, "Peer after");
+
+        Message sysMsg = messageRepository.saveAndFlush(Message.builder()
+            .conversation(conversationRepository.findById(conv1).orElseThrow())
+            .sender(uB)
+            .senderIdentityType(MessageSenderIdentityType.SYSTEM)
+            .content("System notice")
+            .messageType(MessageType.SYSTEM)
+            .build());
+
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/messages/" + peerRecalled + "/recall")
+                .header("Authorization", "Bearer " + tB))
+            .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/conversations/" + conv1 + "/messages/" + peerDeleted)
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk());
+
+        // Reject own message
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + ownMsg + "}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LAST_READ_MESSAGE"));
+
+        // Reject SYSTEM message
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + sysMsg.getId() + "}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LAST_READ_MESSAGE"));
+
+        // Reject recalled message
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + peerRecalled + "}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LAST_READ_MESSAGE"));
+
+        // Reject deleted-for-me message
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + peerDeleted + "}"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MESSAGE_NOT_FOUND"));
+
+        // Reject message at/before clearedBeforeMessageId
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + oldMsg + "}"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MESSAGE_NOT_FOUND"));
+
+        // Reject non-existent ID
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":999999999}"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("MESSAGE_NOT_FOUND"));
+
+        // Verify NONE of the invalid requests modified readAt on peerValid1, peerValid2, peerAfter
+        assertThat(messageRepository.findById(peerValid1).orElseThrow().getReadAt()).isNull();
+        assertThat(messageRepository.findById(peerValid2).orElseThrow().getReadAt()).isNull();
+        assertThat(messageRepository.findById(peerAfter).orElseThrow().getReadAt()).isNull();
+
+        // Valid lastReadMessageId = peerValid2: marks peerValid1 & peerValid2 (2 messages),
+        // excludes peerRecalled & peerDeleted & oldMsg, and leaves peerAfter unread!
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + peerValid2 + "}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.markedCount").value(2));
+
+        assertThat(messageRepository.findById(peerValid1).orElseThrow().getReadAt()).isNotNull();
+        assertThat(messageRepository.findById(peerValid2).orElseThrow().getReadAt()).isNotNull();
+        assertThat(messageRepository.findById(peerRecalled).orElseThrow().getReadAt()).isNull();
+        assertThat(messageRepository.findById(peerDeleted).orElseThrow().getReadAt()).isNull();
+        assertThat(messageRepository.findById(peerAfter).orElseThrow().getReadAt()).isNull();
+
+        // Unread count should now be 1 (only peerAfter)
+        mockMvc.perform(get("/api/v1/conversations/unread-count")
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalUnreadCount").value(1));
+
+        // Repeated call with peerValid2 is idempotent (markedCount = 0)
+        mockMvc.perform(post("/api/v1/conversations/" + conv1 + "/read")
+                .header("Authorization", "Bearer " + tA)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"lastReadMessageId\":" + peerValid2 + "}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.markedCount").value(0));
+    }
 }
