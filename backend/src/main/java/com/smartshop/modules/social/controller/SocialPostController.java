@@ -67,9 +67,11 @@ public class SocialPostController {
     public ResponseEntity<ApiResponse<Page<SocialPostResponse>>> getPublicFeed(
         @RequestParam(value = "page", required = false) Integer page,
         @RequestParam(value = "size", required = false) Integer size,
-        @RequestParam(value = "sort", required = false) String sort
+        @RequestParam(value = "sort", required = false) String sort,
+        @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        Page<SocialPostResponse> feed = socialPostService.getPublicFeed(page, size, sort);
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<SocialPostResponse> feed = socialPostService.getPublicFeed(page, size, sort, viewerUserId);
         return ResponseEntity.ok(ApiResponse.ok("Social feed retrieved", feed));
     }
 
@@ -86,9 +88,11 @@ public class SocialPostController {
 
     @GetMapping("/posts/{postId}")
     public ResponseEntity<ApiResponse<SocialPostResponse>> getPublicPostDetail(
-        @PathVariable("postId") Long postId
+        @PathVariable("postId") Long postId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        SocialPostResponse detail = socialPostService.getPublicPostDetail(postId);
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialPostResponse detail = socialPostService.getPublicPostDetail(postId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.ok("Post detail retrieved", detail));
     }
 }

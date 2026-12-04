@@ -2,12 +2,14 @@ package com.smartshop.modules.social.dto;
 
 import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostStatus;
+import com.smartshop.modules.social.entity.SocialReactionType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Getter
 @AllArgsConstructor
@@ -21,16 +23,28 @@ public class SocialPostResponse {
     @Builder.Default
     private final List<SocialPostMediaItem> media = List.of();
     private final int reactionCount;
+    @Builder.Default
+    private final Map<SocialReactionType, Long> reactionBreakdown = Map.of();
+    private final SocialReactionType myReaction;
     private final int commentCount;
     private final int shareCount;
     private final LocalDateTime editedAt;
     private final LocalDateTime createdAt;
 
     public static SocialPostResponse from(SocialPost post) {
-        return from(post, List.of());
+        return from(post, List.of(), Map.of(), null);
     }
 
     public static SocialPostResponse from(SocialPost post, List<SocialPostMediaItem> media) {
+        return from(post, media, Map.of(), null);
+    }
+
+    public static SocialPostResponse from(
+        SocialPost post,
+        List<SocialPostMediaItem> media,
+        Map<SocialReactionType, Long> reactionBreakdown,
+        SocialReactionType myReaction
+    ) {
         return SocialPostResponse.builder()
             .id(post.getId())
             .content(post.getContent())
@@ -38,6 +52,8 @@ public class SocialPostResponse {
             .author(SocialAuthorSummary.from(post.getAuthorUser()))
             .media(media != null ? media : List.of())
             .reactionCount(post.getReactionCount())
+            .reactionBreakdown(reactionBreakdown != null ? reactionBreakdown : Map.of())
+            .myReaction(myReaction)
             .commentCount(post.getCommentCount())
             .shareCount(post.getShareCount())
             .editedAt(post.getEditedAt())

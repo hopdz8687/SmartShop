@@ -17,6 +17,8 @@ import com.smartshop.modules.social.dto.SocialPostResponse;
 import com.smartshop.modules.social.dto.UpdateSocialPostRequest;
 import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostStatus;
+import com.smartshop.modules.social.entity.SocialReactionType;
+import com.smartshop.modules.social.repository.SocialPostReactionRepository;
 import com.smartshop.modules.social.repository.SocialPostRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
@@ -31,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -48,6 +51,7 @@ public class SocialPostService {
     private static final int MAX_PAGE_SIZE = 20;
 
     private final SocialPostRepository socialPostRepository;
+    private final SocialPostReactionRepository socialPostReactionRepository;
     private final UserRepository userRepository;
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
@@ -55,12 +59,14 @@ public class SocialPostService {
 
     public SocialPostService(
         SocialPostRepository socialPostRepository,
+        SocialPostReactionRepository socialPostReactionRepository,
         UserRepository userRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
         StorageProvider storageProvider
     ) {
         this.socialPostRepository = socialPostRepository;
+        this.socialPostReactionRepository = socialPostReactionRepository;
         this.userRepository = userRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
@@ -106,7 +112,7 @@ public class SocialPostService {
             mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, saved.getId(), attachItems);
         }
 
-        return hydratePosts(List.of(saved)).get(0);
+        return hydratePosts(List.of(saved), actorUserId).get(0);
     }
 
     @Transactional
@@ -159,7 +165,7 @@ public class SocialPostService {
         post.setEditedAt(LocalDateTime.now(APP_ZONE));
 
         SocialPost updated = socialPostRepository.saveAndFlush(post);
-        return hydratePosts(List.of(updated)).get(0);
+        return hydratePosts(List.of(updated), actorUserId).get(0);
     }
 
     @Transactional
@@ -198,6 +204,11 @@ public class SocialPostService {
 
     @Transactional(readOnly = true)
     public Page<SocialPostResponse> getPublicFeed(Integer page, Integer size, String sort) {
+        return getPublicFeed(page, size, sort, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SocialPostResponse> getPublicFeed(Integer page, Integer size, String sort, Long viewerUserId) {
         String effectiveSort = (sort == null || sort.isBlank())
             ? "LATEST"
             : sort.trim().toUpperCase(Locale.ROOT);
@@ -215,15 +226,20 @@ public class SocialPostService {
             SocialPostStatus.PUBLISHED,
             PageRequest.of(effectivePage, effectiveSize)
         );
-        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent());
+        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent(), viewerUserId);
         return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
     }
 
     @Transactional(readOnly = true)
     public SocialPostResponse getPublicPostDetail(Long postId) {
+        return getPublicPostDetail(postId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public SocialPostResponse getPublicPostDetail(Long postId, Long viewerUserId) {
         SocialPost post = socialPostRepository.findByIdAndStatus(postId, SocialPostStatus.PUBLISHED)
             .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
-        return hydratePosts(List.of(post)).get(0);
+        return hydratePosts(List.of(post), viewerUserId).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -238,7 +254,7 @@ public class SocialPostService {
             List.of(SocialPostStatus.PUBLISHED, SocialPostStatus.HIDDEN),
             PageRequest.of(effectivePage, effectiveSize)
         );
-        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent());
+        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent(), actorUserId);
         return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
     }
 
@@ -288,7 +304,7 @@ public class SocialPostService {
         }
     }
 
-    private List<SocialPostResponse> hydratePosts(List<SocialPost> posts) {
+    private List<SocialPostResponse> hydratePosts(List<SocialPost> posts, Long viewerUserId) {
         if (posts.isEmpty()) {
             return List.of();
         }
@@ -314,10 +330,33 @@ public class SocialPostService {
                     .build());
         }
 
+        Map<Long, Map<SocialReactionType, Long>> breakdownByPostId = new HashMap<>();
+        for (Object[] row : socialPostReactionRepository.countBreakdownByPostIds(postIds)) {
+            Long postId = ((Number) row[0]).longValue();
+            SocialReactionType type = (SocialReactionType) row[1];
+            long count = ((Number) row[2]).longValue();
+            if (count > 0) {
+                breakdownByPostId
+                    .computeIfAbsent(postId, ignored -> new EnumMap<>(SocialReactionType.class))
+                    .put(type, count);
+            }
+        }
+
+        Map<Long, SocialReactionType> myReactionByPostId = new HashMap<>();
+        if (viewerUserId != null) {
+            for (Object[] row : socialPostReactionRepository.findUserReactionsByUserIdAndPostIdIn(viewerUserId, postIds)) {
+                Long postId = ((Number) row[0]).longValue();
+                SocialReactionType type = (SocialReactionType) row[1];
+                myReactionByPostId.put(postId, type);
+            }
+        }
+
         return posts.stream()
             .map(post -> SocialPostResponse.from(
                 post,
-                mediaByPostId.getOrDefault(post.getId(), List.of())
+                mediaByPostId.getOrDefault(post.getId(), List.of()),
+                breakdownByPostId.getOrDefault(post.getId(), Map.of()),
+                myReactionByPostId.get(post.getId())
             ))
             .toList();
     }
