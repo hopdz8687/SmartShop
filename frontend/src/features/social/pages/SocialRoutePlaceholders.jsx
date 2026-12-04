@@ -13,15 +13,6 @@ function SocialPlaceholderView({ title, description }) {
   )
 }
 
-export function SocialPostFormPage() {
-  return (
-    <SocialPlaceholderView
-      title="Đăng / Chỉnh sửa bài viết"
-      description="Giao diện tạo và chỉnh sửa bài viết đang được triển khai ở giai đoạn tiếp theo."
-    />
-  )
-}
-
 export function AdminSocialModerationPage() {
   return (
     <SocialPlaceholderView

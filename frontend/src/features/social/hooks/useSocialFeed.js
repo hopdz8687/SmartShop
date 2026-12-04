@@ -239,3 +239,103 @@ export function useShareSocialPostMutation() {
     },
   })
 }
+
+export function useEditableSocialPostQuery(postId, currentUserId) {
+  const queryClient = useQueryClient()
+
+  return useQuery({
+    queryKey: ['social', 'editable-post', String(postId), currentUserId ? String(currentUserId) : 'anon'],
+    enabled: Boolean(postId && currentUserId),
+    retry: false,
+    queryFn: async () => {
+      const targetId = String(postId)
+      const cached = findPostInCaches(queryClient, targetId)
+      if (cached) {
+        if (String(cached.author?.userId) !== String(currentUserId)) {
+          throw {
+            status: 403,
+            message: 'Bạn không có quyền chỉnh sửa bài viết của người khác.',
+          }
+        }
+        if (cached.status === 'DELETED') {
+          throw {
+            status: 410,
+            message: 'Bài viết đã bị xóa và không thể chỉnh sửa.',
+          }
+        }
+        return cached
+      }
+
+      let page = 0
+      const maxPages = 50
+      while (page < maxPages) {
+        const res = await socialApi.getMyPosts({ page, size: 20 })
+        const pageData = res?.data
+        const found = (pageData?.content || []).find((item) => String(item.id) === targetId)
+        if (found) {
+          if (found.status === 'DELETED') {
+            throw {
+              status: 410,
+              message: 'Bài viết đã bị xóa và không thể chỉnh sửa.',
+            }
+          }
+          return found
+        }
+        if (!pageData || pageData.last) break
+        page += 1
+      }
+
+      try {
+        const detailRes = await socialApi.getPostDetail(targetId)
+        const publicPost = detailRes?.data
+        if (publicPost && String(publicPost.author?.userId) !== String(currentUserId)) {
+          throw {
+            status: 403,
+            message: 'Bạn không có quyền chỉnh sửa bài viết của người khác.',
+          }
+        }
+      } catch (err) {
+        if (err?.status === 403) throw err
+      }
+
+      throw {
+        status: 404,
+        message: 'Không tìm thấy bài viết hoặc bạn không có quyền chỉnh sửa.',
+      }
+    },
+  })
+}
+
+export function useCreateSocialPostMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload) => socialApi.createPost(payload),
+    onSuccess: (response) => {
+      const created = response?.data
+      if (created?.id) {
+        queryClient.setQueryData(socialKeys.detail(created.id), created)
+      }
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.myPostsList() })
+    },
+  })
+}
+
+export function useUpdateSocialPostMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, payload }) => socialApi.updatePost(postId, payload),
+    onSuccess: (response, { postId }) => {
+      const updated = response?.data
+      if (updated?.id) {
+        queryClient.setQueryData(socialKeys.detail(updated.id), updated)
+        patchPostInCaches(queryClient, updated.id, () => updated)
+      }
+      queryClient.invalidateQueries({ queryKey: socialKeys.detail(postId) })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.myPostsList() })
+    },
+  })
+}

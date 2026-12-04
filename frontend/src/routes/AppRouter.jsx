@@ -31,10 +31,8 @@ import { VideoCreatePage } from '@/features/video/pages/VideoCreatePage'
 import { SocialFeedPage } from '@/features/social/pages/SocialFeedPage'
 import { SocialPostDetailPage } from '@/features/social/pages/SocialPostDetailPage'
 import { MySocialPostsPage } from '@/features/social/pages/MySocialPostsPage'
-import {
-  AdminSocialModerationPage,
-  SocialPostFormPage,
-} from '@/features/social/pages/SocialRoutePlaceholders'
+import { SocialPostFormPage } from '@/features/social/pages/SocialPostFormPage'
+import { AdminSocialModerationPage } from '@/features/social/pages/SocialRoutePlaceholders'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
 import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
