@@ -340,7 +340,7 @@ export function SocialCommentNode({
               </>
             )}
 
-            {!isOwner && onReportComment && (
+            {isAuthenticated && !isOwner && onReportComment && (
               <Button
                 type="button"
                 variant="ghost"
