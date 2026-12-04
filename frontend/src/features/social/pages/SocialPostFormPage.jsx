@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
@@ -74,7 +74,22 @@ function mapExistingProductToPickerItem(product) {
   }
 }
 
-function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
+function areOrderedIdsEqual(leftIds, rightIds) {
+  if (leftIds.length !== rightIds.length) return false
+  for (let i = 0; i < leftIds.length; i += 1) {
+    if (String(leftIds[i]) !== String(rightIds[i])) return false
+  }
+  return true
+}
+
+function SocialPostFormEditor({
+  isEditMode,
+  postId,
+  initialPost,
+  user,
+  onCancel,
+  onNavigationGuardChange,
+}) {
   const navigate = useNavigate()
   const createMutation = useCreateSocialPostMutation()
   const updateMutation = useUpdateSocialPostMutation()
@@ -85,15 +100,13 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
   const [selectedProducts, setSelectedProducts] = useState(() =>
     (initialPost?.products || []).map(mapExistingProductToPickerItem),
   )
-  const [mediaDirty, setMediaDirty] = useState(false)
-  const [productsDirty, setProductsDirty] = useState(false)
   const [submitError, setSubmitError] = useState(null)
 
   const {
     register,
     handleSubmit,
     control,
-    formState: { errors, isDirty },
+    formState: { errors },
   } = useForm({
     resolver: zodResolver(postFormSchema),
     defaultValues: {
@@ -101,7 +114,20 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
     },
   })
 
-  const watchedContent = useWatch({ control, name: 'content', defaultValue: initialPost?.content || '' })
+  const watchedContent = useWatch({
+    control,
+    name: 'content',
+    defaultValue: initialPost?.content || '',
+  })
+
+  const initialSnapshot = useMemo(
+    () => ({
+      content: (initialPost?.content || '').trim(),
+      mediaIds: (initialPost?.media || []).map((item) => item.mediaId),
+      productIds: (initialPost?.products || []).map((product) => product.id),
+    }),
+    [initialPost],
+  )
 
   const isUploadingMedia = useMemo(
     () => mediaItems.some((item) => item.status === 'uploading'),
@@ -123,23 +149,44 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
     [mediaItems],
   )
 
+  const currentTrimmedContent = (watchedContent || '').trim()
+  const currentProductIds = useMemo(
+    () => selectedProducts.map((product) => product.id),
+    [selectedProducts],
+  )
+
+  const contentChanged = currentTrimmedContent !== initialSnapshot.content
+  const mediaChanged = !areOrderedIdsEqual(readyMediaIds, initialSnapshot.mediaIds)
+  const productsChanged = !areOrderedIdsEqual(currentProductIds, initialSnapshot.productIds)
+  const hasPendingOrFailedMedia = isUploadingMedia || hasMediaError
+
+  const hasEditChanges = isEditMode
+    ? contentChanged || mediaChanged || productsChanged
+    : true
+
+  const hasUnsavedChanges = isEditMode
+    ? hasEditChanges || hasPendingOrFailedMedia
+    : currentTrimmedContent.length > 0 ||
+      readyMediaIds.length > 0 ||
+      currentProductIds.length > 0 ||
+      hasPendingOrFailedMedia
+
   const isSubmitting = createMutation.isPending || updateMutation.isPending
-  const hasUnsavedChanges = isDirty || mediaDirty || productsDirty
   const contentLength = (watchedContent || '').length
 
-  const handleSafeBack = () => {
-    if (
-      hasUnsavedChanges &&
-      !isSubmitting &&
-      !window.confirm('Bạn có thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?')
-    ) {
-      return
+  useEffect(() => {
+    onNavigationGuardChange({ hasUnsavedChanges, isSubmitting })
+    return () => {
+      onNavigationGuardChange({ hasUnsavedChanges: false, isSubmitting: false })
     }
-    navigate(isEditMode ? '/feed/me' : '/feed')
-  }
+  }, [hasUnsavedChanges, isSubmitting, onNavigationGuardChange])
 
   const onSubmit = async (values) => {
     setSubmitError(null)
+
+    if (isEditMode && !hasEditChanges) {
+      return
+    }
 
     if (isUploadingMedia) {
       setSubmitError('Vui lòng đợi tất cả ảnh/video tải lên hoàn tất trước khi đăng.')
@@ -163,7 +210,7 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
 
     if (
       isEditMode &&
-      productsDirty &&
+      productsChanged &&
       selectedProducts.some((product) => product.available === false)
     ) {
       setSubmitError(
@@ -181,10 +228,10 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
         const payload = {
           content: trimmedContent || null,
         }
-        if (mediaDirty) {
+        if (mediaChanged) {
           payload.mediaIds = readyMediaIds
         }
-        if (productsDirty) {
+        if (productsChanged) {
           payload.productIds = productIds
         }
 
@@ -285,7 +332,6 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
             <SocialPostMediaField
               items={mediaItems}
               onItemsChange={setMediaItems}
-              onUserMutate={() => setMediaDirty(true)}
               disabled={isSubmitting}
             />
           </CardContent>
@@ -296,7 +342,6 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
             <SocialProductMultiPicker
               selectedProducts={selectedProducts}
               onChange={setSelectedProducts}
-              onUserMutate={() => setProductsDirty(true)}
               disabled={isSubmitting}
             />
           </CardContent>
@@ -307,7 +352,9 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
             <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
             <span>
               {isEditMode
-                ? 'Chỉ các phần bạn thay đổi mới được cập nhật lên máy chủ.'
+                ? !hasEditChanges
+                  ? 'Chưa có thay đổi nào để lưu.'
+                  : 'Chỉ các phần bạn thay đổi mới được cập nhật lên máy chủ.'
                 : 'Bài viết sẽ được đăng công khai trên Social Feed.'}
             </span>
           </div>
@@ -316,14 +363,14 @@ function SocialPostFormEditor({ isEditMode, postId, initialPost, user }) {
               type="button"
               variant="outline"
               disabled={isSubmitting}
-              onClick={handleSafeBack}
+              onClick={onCancel}
               className="cursor-pointer"
             >
               Hủy
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || isUploadingMedia}
+              disabled={isSubmitting || isUploadingMedia || (isEditMode && !hasEditChanges)}
               className="cursor-pointer"
             >
               {isSubmitting ? (
@@ -360,11 +407,28 @@ export function SocialPostFormPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const shouldReduceMotion = useReducedMotion()
+  const navigationGuardRef = useRef({ hasUnsavedChanges: false, isSubmitting: false })
 
   const editablePostQuery = useEditableSocialPostQuery(
     isEditMode ? postId : null,
     user?.id,
   )
+
+  const handleNavigationGuardChange = useCallback((nextGuard) => {
+    navigationGuardRef.current = nextGuard
+  }, [])
+
+  const handleSafeBack = useCallback(() => {
+    const { hasUnsavedChanges, isSubmitting } = navigationGuardRef.current
+    if (isSubmitting) return
+    if (
+      hasUnsavedChanges &&
+      !window.confirm('Bạn có thay đổi chưa lưu. Bạn có chắc muốn rời khỏi trang này?')
+    ) {
+      return
+    }
+    navigate(isEditMode ? '/feed/me' : '/feed')
+  }, [isEditMode, navigate])
 
   const pageContent = (
     <div className="mx-auto max-w-6xl space-y-6 pb-10">
@@ -374,7 +438,7 @@ export function SocialPostFormPage() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => navigate(isEditMode ? '/feed/me' : '/feed')}
+            onClick={handleSafeBack}
             className="cursor-pointer"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
@@ -443,6 +507,8 @@ export function SocialPostFormPage() {
           postId={postId}
           initialPost={isEditMode ? editablePostQuery.data : null}
           user={user}
+          onCancel={handleSafeBack}
+          onNavigationGuardChange={handleNavigationGuardChange}
         />
       )}
     </div>
