@@ -91,7 +91,7 @@ Tuân thủ Modular Monolith hiện hành, đặt tại `backend/src/main/java/c
   - `SocialPostService`: Tạo, sửa, xóa mềm, lấy chi tiết & feed, batch hydration (tránh N+1).
   - `SocialFeedRankingService`: Tính điểm/truy vấn Feed kết hợp độ mới & tương tác.
   - `SocialReactionService`: Đặt/đổi/gỡ reaction, đếm tổng hợp theo loại.
-  - `SocialCommentService`: Tạo/sửa/xóa bình luận & reply 1 cấp, kiểm tra trạng thái bài viết cha.
+  - `SocialCommentService`: Tạo/sửa/xóa bình luận & nested comment tree nhiều cấp, kiểm tra trạng thái bài viết cha.
   - `SocialShareService`: Ghi nhận lượt share hợp lệ.
   - `SocialModerationService`: Report + Admin hide/restore + audit log.
 - `repository/`:

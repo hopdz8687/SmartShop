@@ -2372,3 +2372,9 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Chốt ngưỡng/cơ chế rate limiting (đặc biệt cho `POST /shares` vì mỗi lần share đều tăng `share_count` và ảnh hưởng điểm `RANKED`).
   - Lưu ý đánh đổi offset pagination trên `RANKED` Feed và `PENDING_ATTACH` UUID trên R2 public bucket.
 - **Kiểm tra tài liệu**: Đã đối chiếu nhất quán giữa 3 tài liệu `20`, `21`, `22` và xác nhận `git status` chỉ có thay đổi ở các file Markdown tài liệu; chưa `commit`/`push`.
+
+### SOCIAL-01A – Hoàn thiện Technical Design (04/12/2026)
+- **Công việc**: Rà soát nhất quán docs 20/21/22 (sửa sót `reply 1 cấp` ở `docs/21`) và tạo tài liệu thiết kế kỹ thuật chi tiết sẵn sàng triển khai tại [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md).
+- **File thay đổi**: [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md), [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
+- **Kết quả kiểm tra**: Chỉ cập nhật tài liệu Markdown; không sửa source code, database, Flyway migration, hay thêm dependency; chưa `commit`/`push`.
+- **Vấn đề còn mở**: Chưa chốt ngưỡng & tầng đặt rate limiting (đặc biệt `POST /shares`); trọng số `RANKED` Feed và offset pagination tradeoff cần theo dõi khi có dữ liệu thực tế.
