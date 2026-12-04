@@ -2378,3 +2378,12 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **File thay đổi**: [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md), [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
 - **Kết quả kiểm tra**: Chỉ cập nhật tài liệu Markdown; không sửa source code, database, Flyway migration, hay thêm dependency; chưa `commit`/`push`.
 - **Vấn đề còn mở**: Chưa chốt ngưỡng & tầng đặt rate limiting (đặc biệt `POST /shares`); trọng số `RANKED` Feed và offset pagination tradeoff cần theo dõi khi có dữ liệu thực tế.
+
+### SOCIAL-01B – Review Fix Technical Design (04/12/2026)
+- **Nội dung thay đổi**:
+  - Bổ sung cột `hidden_by_log_id` (`FK -> social_moderation_logs(id)`) vào `social_comments` và quy trình `HIDE`/`RESTORE` theo batch log để phân biệt ẩn trực tiếp, ẩn dây chuyền và comment đã `DELETED`/`HIDDEN` trước đó; chặn `RESTORE` khi tổ tiên chưa `VISIBLE`.
+  - Chuyển tải cây comment sang cơ chế tải theo nhánh có giới hạn (`GET /posts/{postId}/comments?page=0&size=10&replyLimit=2` dùng `ROW_NUMBER()` trên MariaDB 10.4.32 + `GET /comments/{commentId}/replies?page=0&size=10` phân trang 1 tầng con trực tiếp, không N+1).
+  - Tách bạch phạm vi `SOCIAL-01` (text-only post + Feed `LATEST`, không phụ thuộc Media Service) và `SOCIAL-02` (mở rộng `MediaPurpose`/`MediaEntityType`, `mediaIds` diff, cleanup media).
+- **File thay đổi**: [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md) (v1.1), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
+- **Kết quả kiểm tra**: Chỉ sửa 2 file Markdown được phép; không sửa source code, database, Flyway migration hay thêm dependency; chưa `commit`/`push`.
+- **Vấn đề còn mở**: Chưa chốt ngưỡng/tầng Rate Limiting (đặc biệt `POST /shares`) và xử lý `PENDING_ATTACH` trên public R2.

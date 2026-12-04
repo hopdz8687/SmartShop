@@ -1,13 +1,13 @@
 # SOCIAL-01A – THIẾT KẾ KỸ THUẬT CHI TIẾT MODULE SOCIAL FEED
 
-**Phiên bản:** 1.0 – Technical Design  
+**Phiên bản:** 1.1 – Technical Design (Review Fix SOCIAL-01B)  
 **Ngày lập:** 04/12/2026  
 **Căn cứ nghiệp vụ & phân tích:**
 - [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md) (v1.1 – LOCKED)
 - [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md) (v1.1)
 - [22-Social-Feed-Design-Review.md](file:///c:/Projects/SmartShop/docs/22-Social-Feed-Design-Review.md) (v1.1)
 
-**Trạng thái:** Tài liệu thiết kế kỹ thuật chi tiết sẵn sàng cho triển khai `SOCIAL-01` → `SOCIAL-06` (chưa chỉnh sửa source code hay tạo Flyway migration).
+**Trạng thái:** Tài liệu thiết kế kỹ thuật chi tiết đã hoàn thiện sau Review Fix SOCIAL-01B (chưa chỉnh sửa source code hay tạo Flyway migration).
 
 ---
 
@@ -107,17 +107,23 @@ Tuân thủ Modular Monolith + Layered Architecture:
 | `author_user_id` | `BIGINT` | `NOT NULL`, FK → `users(id)` | |
 | `content` | `VARCHAR(2000)` | `NOT NULL` | |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'VISIBLE'` | `VISIBLE`, `HIDDEN`, `DELETED` |
+| `hidden_by_log_id` | `BIGINT` | `NULL`, FK → `social_moderation_logs(id)` | ID bản ghi `social_moderation_logs` của lần `HIDE` đã làm ẩn node này (phân biệt ẩn trực tiếp vs ẩn dây chuyền theo batch) |
 | `edited_at` | `DATETIME(3)` | `NULL` | |
 | `deleted_at` | `DATETIME(3)` | `NULL` | |
 | `created_at` | `DATETIME(3)` | `NOT NULL DEFAULT CURRENT_TIMESTAMP(3)` | |
 | `updated_at` | `DATETIME(3)` | `NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)` | |
 
 - **Indexes**:
-  - `idx_social_comments_roots (post_id, parent_comment_id, status, created_at, id)`
-  - `idx_social_comments_tree (root_comment_id, status, depth, created_at, id)`
+  - `idx_social_comments_roots (post_id, parent_comment_id, status, created_at, id)` (phân trang comment gốc)
+  - `idx_social_comments_children (parent_comment_id, status, created_at, id)` (phân trang reply trực tiếp theo nhánh `commentId`, không N+1)
+  - `idx_social_comments_tree (root_comment_id, status, depth, created_at, id)` (duyệt/ẩn/xóa hậu duệ theo `root_comment_id`)
+  - `idx_social_comments_hidden_batch (hidden_by_log_id, status)` (khôi phục chính xác đúng batch `HIDE`)
   - `idx_social_comments_author (author_user_id)`
 - **Constraints**: `chk_social_comments_depth CHECK (depth >= 0)`
-- **Quy tắc xóa/ẩn**: Khi tác giả xóa (`DELETED`) hoặc ADMIN ẩn (`HIDDEN`) 1 comment, toàn bộ hậu duệ đang `VISIBLE` bên dưới cũng chuyển trạng thái tương ứng; `social_posts.comment_count` trừ đi tổng số node vừa chuyển khỏi `VISIBLE`.
+- **Lưu ý thứ tự tạo bảng trong Flyway `V14`**: Tạo `social_moderation_logs` trước `social_comments` (hoặc thêm `fk_social_comments_hidden_log` sau khi tạo cả hai bảng) để tương thích MariaDB 10.4.32.
+- **Quy tắc xóa/ẩn**:
+  - Tác giả xóa (`DELETED`): chuyển `status = 'DELETED'`, `hidden_by_log_id = NULL`, `deleted_at = now` cho comment mục tiêu và toàn bộ hậu duệ đang `VISIBLE`; trừ tổng số node chuyển từ `VISIBLE` khỏi `social_posts.comment_count`.
+  - ADMIN ẩn (`HIDE`) / khôi phục (`RESTORE`): sử dụng `hidden_by_log_id` theo quy trình chi tiết tại mục 4.4.2.
 
 #### 5) `social_post_shares`
 | Cột | Kiểu dữ liệu | Ràng buộc / Mặc định | Ghi chú |
@@ -228,22 +234,22 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 3. **`GET /api/v1/social/posts/me?page=0&size=10`** (`Authenticated`)
    - Trả các bài viết của `currentUserId` có `status != DELETED` (hiển thị cả bài `PUBLISHED` và `HIDDEN` để tác giả biết trạng thái kiểm duyệt).
 
-4. **`POST /api/v1/social/posts`** (`Authenticated`) → `201 Created`
-   - Request: `{ "content": "...", "mediaIds": [55, 56], "productIds": [88] }` (`mediaIds` & `productIds` optional, mặc định `[]`).
-   - Validation:
-     - Phải có `content` (sau `trim()`) khác rỗng **hoặc** `mediaIds` khác rỗng (`400 POST_EMPTY_CONTENT`).
-     - `content.length() <= 5000` (`400 POST_CONTENT_TOO_LONG`).
-     - `mediaIds` không trùng lặp (`400 MEDIA_DUPLICATE_ID`), tổng `<= 5`, ảnh `<= 5`, video `<= 1` (`400 MEDIA_ATTACHMENT_LIMIT_EXCEEDED`).
-     - `productIds` không trùng lặp (`400 DUPLICATE_PRODUCT_TAG`), tối đa `5` (`400 PRODUCT_TAG_LIMIT_EXCEEDED`).
-   - Errors: `403 ACCESS_DENIED` (media của người khác), `400 MEDIA_INVALID_STATUS` / `MEDIA_PURPOSE_ENTITY_MISMATCH`, `409 MEDIA_ALREADY_ATTACHED`, `404 PRODUCT_NOT_FOUND` (sản phẩm không thuộc Public Catalog).
+4. **`POST /api/v1/social/posts`** (`Authenticated`) → `201 Created` *(Phân tách phạm vi: SOCIAL-01 text-only; SOCIAL-02 mở rộng `mediaIds`; SOCIAL-04 mở rộng `productIds`)*
+   - Request (đầy đủ sau SOCIAL-04): `{ "content": "...", "mediaIds": [55, 56], "productIds": [88] }`.
+     - Tại **SOCIAL-01**: chỉ nhận `{ "content": "..." }` (`content` bắt buộc khác rỗng, `<= 5000`); `media` trả `[]`, `products` trả `[]`.
+     - Tại **SOCIAL-02**: mở rộng nhận `mediaIds` (cho phép media-only hoặc text + media; tối đa 5 `mediaIds`, ≤ 5 ảnh, ≤ 1 video).
+     - Tại **SOCIAL-04**: mở rộng nhận `productIds` (tối đa 5 sản phẩm công khai).
+   - Errors: `400 POST_EMPTY_CONTENT`, `400 POST_CONTENT_TOO_LONG`, `400 MEDIA_DUPLICATE_ID`, `400 MEDIA_ATTACHMENT_LIMIT_EXCEEDED`, `403 ACCESS_DENIED`, `400 MEDIA_INVALID_STATUS` / `MEDIA_PURPOSE_ENTITY_MISMATCH`, `409 MEDIA_ALREADY_ATTACHED`, `400 DUPLICATE_PRODUCT_TAG`, `400 PRODUCT_TAG_LIMIT_EXCEEDED`, `404 PRODUCT_NOT_FOUND`.
 
 5. **`PUT /api/v1/social/posts/{postId}`** (`Authenticated`, Author only) → `200 OK`
-   - Request: `{ "content": "...", "mediaIds": [56, 57], "productIds": [88, 90] }`.
-   - Validation tương tự `POST`, kiểm tra `post.authorUserId.equals(actorUserId)` (`403 ACCESS_DENIED`), `status != DELETED` (`404 POST_NOT_FOUND`).
-   - Thực hiện diff `mediaIds` và replace `productIds` trong cùng transaction.
+   - Tại **SOCIAL-01**: chỉ sửa `content` (`content` bắt buộc khác rỗng).
+   - Tại **SOCIAL-02**: nhận `{ "content": "...", "mediaIds": [56, 57] }` và thực hiện thuật toán diff `mediaIds` (`toDetach` → `toKeep` reorder → `toAttach`).
+   - Tại **SOCIAL-04**: mở rộng diff/replace `productIds`.
+   - Kiểm tra `post.authorUserId.equals(actorUserId)` (`403 ACCESS_DENIED`), `status != DELETED` (`404 POST_NOT_FOUND`).
 
 6. **`DELETE /api/v1/social/posts/{postId}`** (`Authenticated`, Author only) → `200 OK`
-   - Soft delete `status = DELETED`, `deletedAt = now`; detach & đưa toàn bộ media của bài vào `media_delete_outbox` (kể cả khi có report `PENDING`).
+   - Tại **SOCIAL-01**: Soft delete `status = DELETED`, `deletedAt = now`.
+   - Tại **SOCIAL-02**: Bổ sung detach & đưa toàn bộ media của bài vào `media_delete_outbox` (kể cả khi có report `PENDING`).
    - Errors: `404 POST_NOT_FOUND`, `403 ACCESS_DENIED`.
 
 #### B. Reaction
@@ -255,10 +261,11 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 8. **`DELETE /api/v1/social/posts/{postId}/reaction`** (`Authenticated`) → `200 OK`
    - Gỡ reaction của `currentUserId` (idempotent nếu chưa reaction), trả `SocialReactionSummaryResponse` với `myReaction: null`.
 
-#### C. Nested Comments
-9. **`GET /api/v1/social/posts/{postId}/comments?page=0&size=10`** (`permitAll`) → `200 OK`
-   - Phân trang theo comment gốc (`parent_comment_id IS NULL AND status = 'VISIBLE'`, `size` `[1..20]`), mỗi phần tử `SocialCommentTreeResponse` kèm mảng `replies: [...]` đã dựng cây đầy đủ từ `root_comment_id`.
-   - Response node:
+#### C. Nested Comments (Tải theo nhánh có giới hạn)
+9. **`GET /api/v1/social/posts/{postId}/comments?page=0&size=10&replyLimit=2`** (`permitAll`) → `200 OK`
+   - Phân trang **comment gốc** (`parent_comment_id IS NULL AND status = 'VISIBLE'`, sắp `created_at ASC, id ASC`, `size` bounded `[1..20]`, mặc định `10`).
+   - `replyLimit`: số lượng reply trực tiếp (level 1) tải preview sẵn cho mỗi comment gốc (`0..5`, mặc định `2`), **không** tải toàn bộ cây hậu duệ khi mở bài viết.
+   - Mỗi `SocialCommentNodeResponse` trả thêm `directReplyCount` (số con trực tiếp `VISIBLE`) và `hasMoreReplies` (`directReplyCount > replies.size()`):
      ```json
      {
        "id": 301,
@@ -268,14 +275,36 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
        "depth": 0,
        "content": "Áo đẹp quá",
        "author": { "id": 15, "fullName": "Trần B", "avatarUrl": "..." },
+       "directReplyCount": 7,
+       "hasMoreReplies": true,
        "editedAt": null,
        "createdAt": "2026-12-04T20:10:00",
-       "replies": [ ... ]
+       "replies": [
+         {
+           "id": 302,
+           "postId": 101,
+           "rootCommentId": 301,
+           "parentCommentId": 301,
+           "depth": 1,
+           "content": "Shop giao nhanh lắm",
+           "author": { "id": 18, "fullName": "Lê C", "avatarUrl": "..." },
+           "directReplyCount": 3,
+           "hasMoreReplies": true,
+           "editedAt": null,
+           "createdAt": "2026-12-04T20:12:00",
+           "replies": []
+         }
+       ]
      }
      ```
+   - `Page` wrapper cung cấp `totalElements` (tổng comment gốc `VISIBLE`), `totalPages`, `last` (`hasNext = !last`). Tổng số toàn bộ comment (gốc + mọi cấp) lấy từ `post.commentCount`.
 
-10. **`GET /api/v1/social/comments/{commentId}/replies`** (`permitAll`) → `200 OK`
-    - Lấy cây hậu duệ đang `VISIBLE` của `commentId` (phục vụ tải trực tiếp nhánh con theo link hoặc refresh nhánh).
+10. **`GET /api/v1/social/comments/{commentId}/replies?page=0&size=10`** (`permitAll`) → `200 OK`
+    - Tải phân trang **1 tầng con trực tiếp** (`WHERE parent_comment_id = :commentId AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`, `size` bounded `[1..20]`, mặc định `10`).
+    - Dùng được cho **mọi cấp độ** (`commentId` có thể ở `depth = 0, 1, 2, ...`).
+    - Trả `Page<SocialCommentNodeResponse>` (kèm `directReplyCount`, `hasMoreReplies = directReplyCount > 0`, `replies: []`, `last`/`totalElements`).
+    - Frontend mở rộng từng nhánh khi người dùng bấm `"Xem N phản hồi"` (`page=0`) hoặc `"Xem thêm phản hồi"` (`page=1, 2...`), bỏ qua phần preview đã hiển thị bằng deduplicate theo `id`.
+    - Errors: `404 COMMENT_NOT_FOUND` nếu `commentId` không tồn tại, không `VISIBLE`, hoặc bài viết cha không `PUBLISHED`.
 
 11. **`POST /api/v1/social/posts/{postId}/comments`** (`Authenticated`) → `201 Created`
     - Request: `{ "content": "Cảm ơn bạn", "parentCommentId": 301 }` (`parentCommentId` optional).
@@ -328,17 +357,43 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 - `MediaLinkService.validateEntityMediaLimits`: với `MediaEntityType.SOCIAL_POST`, kiểm tra tổng số link (`existing + incoming <= 5`), `IMAGE <= 5`, `VIDEO <= 1`.
 - `MediaLinkService.lockAndAuthorizeTargetEntity`: thêm nhánh `SOCIAL_POST` lock `social_posts` và kiểm tra `post.getAuthorUser().getId().equals(actorUserId)`.
 
-### 4.4. Nested Comment Tree trên MariaDB 10.4.32
+### 4.4. Nested Comment Tree, Tải theo nhánh & Cơ chế HIDE/RESTORE chính xác
+
+#### 4.4.1. Tạo và tải theo nhánh có giới hạn (MariaDB 10.4.32, không N+1, không `WITH RECURSIVE`)
 - **Tạo comment**:
   - Nếu `parentCommentId == null`: `rootCommentId = null`, `depth = 0`.
   - Nếu `parentCommentId != null`: lock `parent` → kiểm tra `parent.post.id == postId && parent.status == VISIBLE`; gán `rootCommentId = (parent.rootCommentId != null ? parent.rootCommentId : parent.id)`, `depth = parent.depth + 1`.
-- **Batch-load cây (không N+1)**:
-  - Phân trang `parent_comment_id IS NULL AND status = 'VISIBLE'` lấy `rootComments`.
-  - Gom `rootIds`, chạy 1 query `findByRootCommentIdInAndStatusOrderByDepthAscCreatedAtAscIdAsc(rootIds, VISIBLE)`.
-  - Dựng `Map<Long, SocialCommentTreeResponse>` theo `id`, gắn mỗi node vào `parent.replies` trong `O(N)`.
-- **Xóa/ẩn toàn bộ hậu duệ**:
-  - Nếu target là comment gốc (`parentCommentId == null`): lấy tất cả `id` có `(id = :targetId OR root_comment_id = :targetId) AND status = 'VISIBLE'`.
-  - Nếu target là comment nhánh (`parentCommentId != null`): tải toàn bộ node `VISIBLE` có `root_comment_id = :rootId`, duyệt BFS từ `targetId` để thu thập đúng tập `subtreeIds` thuộc nhánh con, cập nhật hàng loạt sang `DELETED`/`HIDDEN` và trừ `subtreeIds.size()` khỏi `social_posts.comment_count`. Cách này không cần query đệ quy lặp, tương thích tuyệt đối MariaDB 10.4.32 và giữ chính xác `comment_count`.
+- **Tải comment gốc có preview giới hạn (`GET /posts/{postId}/comments`)**:
+  1. Query 1: Phân trang comment gốc (`WHERE post_id = :postId AND parent_comment_id IS NULL AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`).
+  2. Query 2: Đếm số con trực tiếp cho các `rootIds` (`SELECT parent_comment_id, COUNT(*) FROM social_comments WHERE parent_comment_id IN (:rootIds) AND status = 'VISIBLE' GROUP BY parent_comment_id`).
+  3. Query 3 (nếu `replyLimit > 0`): Tải tối đa `replyLimit` con trực tiếp đầu tiên cho mỗi `rootId` bằng **1 query duy nhất** dùng `ROW_NUMBER() OVER (PARTITION BY parent_comment_id ORDER BY created_at ASC, id ASC)` (MariaDB 10.2.0+ hỗ trợ `ROW_NUMBER()`, tương thích 100% MariaDB 10.4.32).
+  4. Query 4 (nếu có preview replies): Đếm `directReplyCount` cho các preview reply IDs bằng `GROUP BY parent_comment_id` + batch-load `users` cho toàn bộ tác giả.
+  - Tổng cộng **tối đa 5 queries cố định** dù bài viết có hàng nghìn reply lồng nhau.
+- **Tải tiếp nhánh con (`GET /comments/{commentId}/replies`)**:
+  1. Kiểm tra `commentId` đang `VISIBLE` và bài viết cha đang `PUBLISHED`.
+  2. Query phân trang `WHERE parent_comment_id = :commentId AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`.
+  3. 1 query `GROUP BY parent_comment_id` để lấy `directReplyCount` cho các node con vừa trả + 1 query batch-load `users`.
+
+#### 4.4.2. Cơ chế HIDE / RESTORE theo `hidden_by_log_id` (Phân biệt ẩn trực tiếp, ẩn dây chuyền & đã xóa)
+- **Lý do chọn `hidden_by_log_id` (FK → `social_moderation_logs.id`) trên `social_comments`**:
+  - Gọn nhẹ hơn bảng trung gian `social_comment_hide_batches` nhưng vẫn giữ nguyên tính toàn vẹn: mỗi hành động `HIDE` hoặc `RESOLVE_REPORT_HIDE` tạo đúng 1 bản ghi `social_moderation_logs` (`logId`), và gắn `hidden_by_log_id = :logId` chỉ lên các node **đang `VISIBLE`** bị ẩn bởi hành động đó.
+- **Quy trình `HIDE` trên comment `T`**:
+  1. Lock `social_posts` `FOR UPDATE`, sau đó lock `T` `FOR UPDATE`. Nếu `T.status != VISIBLE`, từ chối (`409` nếu đã `HIDDEN`/`DELETED`).
+  2. Thu thập tập `subtreeVisibleIds` bắt đầu từ `T`:
+     - Nếu `T.parentCommentId == null`: lấy các ID có `(id = :T.id OR root_comment_id = :T.id) AND status = 'VISIBLE'`.
+     - Nếu `T.parentCommentId != null`: tải các node `VISIBLE` có `root_comment_id = :T.rootCommentId`, duyệt BFS trong bộ nhớ từ `T.id` để lấy đúng nhánh con `VISIBLE`. (Các node vốn đã `DELETED` hoặc đã `HIDDEN` bởi lần moderation trước đó **không** nằm trong tập này nên `status` và `hidden_by_log_id` cũ của chúng được bảo toàn nguyên vẹn).
+  3. Ghi 1 row vào `social_moderation_logs` (`action = HIDE | RESOLVE_REPORT_HIDE`, `status_before = 'VISIBLE'`, `status_after = 'HIDDEN'`) → lấy `logId`.
+  4. Cập nhật hàng loạt các ID trong `subtreeVisibleIds`: `status = 'HIDDEN'`, `hidden_by_log_id = :logId`.
+  5. Trừ `subtreeVisibleIds.size()` khỏi `social_posts.comment_count`.
+- **Quy trình `RESTORE` trên comment `T`**:
+  1. Lock `social_posts` `FOR UPDATE`, sau đó lock `T` `FOR UPDATE`. Nếu `T.status != HIDDEN` → `409 COMMENT_NOT_HIDDEN` (từ chối nếu đang `DELETED` hoặc đã `VISIBLE`).
+  2. **Kiểm tra chuỗi tổ tiên**: Nếu `T.parentCommentId != null`, kiểm tra mọi tổ tiên từ `T.parentCommentId` lên tới `T.rootCommentId` đều phải đang `VISIBLE`. Nếu có tổ tiên đang `HIDDEN` hoặc `DELETED` → từ chối `409 ANCESTOR_COMMENT_NOT_VISIBLE` (tránh tạo nhánh con `VISIBLE` mồ côi dưới cha bị ẩn/xóa).
+  3. Đọc `batchLogId = T.hiddenByLogId`.
+  4. Cập nhật hàng loạt về `status = 'VISIBLE'`, `hidden_by_log_id = NULL` **chỉ** cho các node thỏa `(id = :T.id OR root_comment_id = :effectiveRootId) AND status = 'HIDDEN' AND hidden_by_log_id = :batchLogId`.
+     - Comment từng bị tác giả `DELETED` (kể cả bị xóa sau khi bị ẩn, lúc đó `status = 'DELETED'`, `hidden_by_log_id = NULL`) **không bao giờ** bị khôi phục nhầm.
+     - Comment nhánh con vốn bị ADMIN `HIDE` độc lập trước đó (`hidden_by_log_id = oldLogId != batchLogId`) **không** bị khôi phục nhầm.
+  5. Cộng `restoredCount` vào `social_posts.comment_count` và ghi log `action = RESTORE` vào `social_moderation_logs`.
+- **Xóa bởi tác giả (`DELETE`)**: Lock `social_posts` `FOR UPDATE`, thu thập `subtreeVisibleIds` tương tự bước 2 của `HIDE`, chuyển sang `status = 'DELETED'`, `hidden_by_log_id = NULL`, `deleted_at = now`, trừ `subtreeVisibleIds.size()` khỏi `comment_count`. (Nếu comment đang `HIDDEN` mà tác giả tự xóa: chỉ chuyển node đó và các con `HIDDEN` thành `DELETED`, `hidden_by_log_id = NULL`, không trừ thêm `comment_count` vì đã trừ lúc `HIDE`).
 
 ### 4.5. Feed Ranking & Tie-breaker
 - Công thức trong SQL (cửa sổ 30 ngày gần nhất cho `RANKED`):
@@ -349,11 +404,30 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 
 ### 4.6. Rủi ro spam Share & Rate Limiting
 - Vì mỗi lần `POST /posts/{postId}/shares` đều tăng `share_count` (kể cả cùng 1 user), có rủi ro spam tăng điểm Feed `RANKED`.
-- **Đề xuất kỹ thuật**: Thêm `SocialRateLimitFilter` (hoặc cấu hình ở Nginx/Gateway) giới hạn theo `userId` (ví dụ `POST /shares` tối đa 10 req/phút/user, `POST /posts` tối đa 5 req/10 phút/user, `POST /comments` tối đa 20 req/phút/user). Cần chủ dự án chốt ngưỡng và tầng đặt rate limiter trước khi implement `SOCIAL-05`.
+- **Vấn đề kỹ thuật còn mở (chưa chốt ngưỡng)**: Cần chủ dự án quyết định có áp dụng rate limiting (ở Backend filter/Bucket4j hay Nginx/API Gateway) và chốt ngưỡng cụ thể trước khi triển khai `SOCIAL-05`. Tài liệu này không tự chốt ngưỡng rate limiting.
 
 ---
 
-## 5. THIẾT KẾ KIỂM THỬ (INTEGRATION & SECURITY TESTS)
+## 5. LỘ TRÌNH PHÂN TÁCH PHẠM VI VÀ THIẾT KẾ KIỂM THỬ
+
+### 5.1. Tách phạm vi triển khai `SOCIAL-01` và `SOCIAL-02`
+- **Giai đoạn `SOCIAL-01 – Schema & Post Core`** *(Độc lập, không phụ thuộc Media Service)*:
+  - Flyway `V14__add_social_feed.sql` (schema nền tảng Social Feed).
+  - Entity, Repository, Service, Controller cho `SocialPost` (`SocialPostController`, `SocialPostService`, `SocialPostRepository`).
+  - Tạo (`POST`), sửa (`PUT`), xóa mềm (`DELETE`) bài viết **text-only** (`content` bắt buộc khác rỗng).
+  - Feed `LATEST` cơ bản (`GET /api/v1/social/feed?sort=LATEST`), `GET /api/v1/social/posts/{postId}`, `GET /api/v1/social/posts/me`.
+  - Phân quyền `USER` (bao gồm Seller), `ADMIN`, và `Guest` (`permitAll()`).
+  - **Không** sửa `MediaPurpose`, `MediaEntityType`, `MediaService`, `MediaLinkService` trong `SOCIAL-01`.
+- **Giai đoạn `SOCIAL-02 – Media Integration`** *(Phụ thuộc `SOCIAL-01`)*:
+  - Mở rộng `MediaPurpose.SOCIAL_POST` và `MediaEntityType.SOCIAL_POST` trong `MediaValidationService` & `MediaLinkService`.
+  - Upload ảnh/video qua `POST /api/v1/media/upload?purpose=SOCIAL_POST` (ảnh ≤ 5 MB, video ≤ 50 MB, không giới hạn duration).
+  - Nâng cấp `POST /social/posts` nhận `mediaIds` (cho phép media-only hoặc text + media) và `attachMedia(...)`.
+  - Nâng cấp `PUT /social/posts/{postId}` xử lý `mediaIds` theo thuật toán diff (`toDetach` → `toKeep` reorder → `toAttach`).
+  - Enforce tổng ≤ 5 tệp, tối đa 5 ảnh và 1 video.
+  - Nâng cấp `DELETE /social/posts/{postId}` gọi `detachMedia(...)` (kể cả khi có report `PENDING`) để dọn qua `media_delete_outbox`.
+  - Hydrate `media[]` trong `SocialPostResponse`.
+
+### 5.2. Danh sách Test Cases quan trọng (Integration & Security Tests)
 
 1. **Auth & RBAC**:
    - Guest xem được `/feed`, `/posts/{id}`, `/comments`, `/replies`; bị `401` khi tạo/sửa/xóa bài, reaction, comment, share, report.
@@ -370,9 +444,10 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 4. **Reaction & Concurrency**:
    - `PUT` tạo mới (`+1`), `PUT` cùng loại (idempotent `+0`), `PUT` đổi loại (`+0`), `DELETE` (`-1`), `DELETE` lặp lại (`+0`).
    - Test đồng thời 2 thread cùng `PUT /reaction` từ cùng 1 user → chỉ 1 row trong `social_post_reactions`, `reaction_count == 1`.
-5. **Nested Comment Tree**:
-   - Tạo cây sâu 4 cấp (`depth = 0 -> 1 -> 2 -> 3`); `GET /comments` trả đúng cấu trúc cây và `comment_count == 4` với số query cố định (không N+1).
+5. **Nested Comment Tree, Tải theo nhánh & HIDE/RESTORE**:
+   - Tạo cây sâu 4 cấp (`depth = 0 -> 1 -> 2 -> 3`); `GET /posts/{id}/comments?replyLimit=2` chỉ tải trang gốc + tối đa 2 preview con trực tiếp với số query cố định (không N+1); `GET /comments/{id}/replies?page=0&size=10` phân trang chính xác nhánh con tại mọi độ sâu.
    - Xóa node cấp 1 (`depth = 1`) có 2 hậu duệ (`depth = 2, 3`) → cả 3 node chuyển `DELETED`, node `depth = 0` vẫn `VISIBLE`, `comment_count` giảm từ `4` xuống `1`.
+   - **HIDE/RESTORE phức hợp**: Cây `C1 -> C2 -> (C3 đã DELETED bởi tác giả, C4 đã HIDDEN độc lập bởi Admin, C5 VISIBLE)`. Admin `HIDE C1` → `C1, C2, C5` chuyển `HIDDEN` với cùng `hidden_by_log_id`, `comment_count` giảm 3 (`C3`, `C4` giữ nguyên trạng thái & `hidden_by_log_id` cũ). Sau đó Admin `RESTORE C1` → chỉ `C1, C2, C5` trở lại `VISIBLE`, `comment_count` tăng 3; `C3` vẫn `DELETED`, `C4` vẫn `HIDDEN`. Thử `RESTORE C2` khi `C1` đang `HIDDEN` → bị chặn `409 ANCESTOR_COMMENT_NOT_VISIBLE`.
    - Không thể reply vào comment `DELETED` hoặc `HIDDEN` (`404`).
 6. **Share, Report & Moderation**:
    - Cùng 1 user gọi `POST /shares` 2 lần → `share_count` tăng lên `2`.
@@ -388,7 +463,7 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 
 | Hạng mục | Đề xuất kỹ thuật | Trạng thái & Rủi ro còn mở |
 |---|---|---|
-| **Rate Limiting (đặc biệt `POST /shares`)** | Filter/Bucket4j in-memory theo `userId` (hoặc tầng Nginx) với ngưỡng gợi ý `POST /shares` ≤ 10 req/phút/user | **Chưa chốt** — nếu không giới hạn, user/bot có thể spam `POST /shares` đẩy điểm `RANKED` |
+| **Rate Limiting (đặc biệt `POST /shares`)** | Filter/Bucket4j theo `userId` hoặc tại Nginx/API Gateway (ngưỡng do chủ dự án chốt) | **Chưa chốt** — nếu không giới hạn, user/bot có thể spam `POST /shares` đẩy điểm `RANKED` |
 | **Trọng số `RANKED` Feed** | `w_r=1.0`, `w_c=2.0`, `w_s=1.5`, `alpha=1.5`, cửa sổ `30` ngày qua `SocialFeedProperties` | **Chưa kiểm chứng thực tế** — cần tinh chỉnh sau khi có dữ liệu hành vi thật |
 | **Offset Pagination trên `RANKED`** | Frontend deduplicate theo `post.id` khi nối trang | **Rủi ro nhẹ** — có thể lệch 1-2 item giữa các trang khi điểm thay đổi liên tục |
 | **`PENDING_ATTACH` trên R2 Public Bucket** | Dùng `UUID v4` key + `MediaCleanupJob` dọn sau 24h | **Chấp nhận cho MVP** — URL công khai tồn tại tối đa 24h nếu user bỏ dở |
