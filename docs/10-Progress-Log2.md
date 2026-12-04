@@ -45,3 +45,30 @@
 - **Vấn đề còn tồn tại:**
   - Chưa tích hợp UI bình luận (thuộc phạm vi `SOCIAL-FE-05.3` và `SOCIAL-FE-05.4`).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-05.3 – Implement Nested Comment Components
+
+- **Ngày thực hiện:** 2026-12-05
+- **Components đã tạo (`frontend/src/features/social/components/`):**
+  - `SocialCommentComposer.jsx`: Controlled textarea tối đa 2.000 ký tự kèm đếm ký tự, hỗ trợ chế độ `root` và `reply`, chặn nội dung rỗng/khoảng trắng, loading khi gửi, xóa input khi thành công và giữ nguyên draft + hiển thị lỗi `mapSocialErrorMessage` khi thất bại; Guest tương tác (focus/submit) sẽ gọi `onRequireAuth` mà không tự bật popup khi chỉ xem.
+  - `SocialDeleteCommentDialog.jsx`: Modal xác nhận xóa comment tái sử dụng pattern `DeleteVideoDialog`, cảnh báo xóa toàn bộ phản hồi bên dưới, hỗ trợ `Escape`, loading state, đóng khi thành công và giữ dialog + hiển thị lỗi khi thất bại.
+  - `SocialCommentNode.jsx`: Render đệ quy không giới hạn độ sâu, hiển thị avatar/chữ cái đại diện, `formatRelativeTime`, nhãn `Đã chỉnh sửa` khi `editedAt != null`, plain text `whitespace-pre-wrap break-words` (không `dangerouslySetInnerHTML`), kiểm tra quyền sở hữu `String(comment.author?.id) === String(currentUserId)`, inline edit (`useUpdateSocialCommentMutation`, giữ `replies` đang mở), inline reply (`SocialCommentComposer`), nút `Báo cáo` (mở rộng qua `onReportComment` cho `SOCIAL-FE-06`), lazy-load replies theo cấp (`useCommentRepliesInfiniteQuery` + `flattenCommentPages` chống trùng với preview replies), nút `Xem X phản hồi` / `Xem thêm phản hồi` / `Thu gọn` (giữ cache khi thu gọn/mở lại), và giới hạn thụt lề trên mobile.
+  - `SocialCommentsSection.jsx`: Kết nối `useRootCommentsInfiniteQuery`, `useCreateSocialCommentMutation`, `useDeleteSocialCommentMutation`, hiển thị skeleton, empty state, error + thử lại, phân trang `Xem thêm bình luận` và `SocialDeleteCommentDialog`.
+- **File đã tạo mới / cập nhật:**
+  - Tạo mới: `frontend/src/features/social/components/SocialCommentComposer.jsx`
+  - Tạo mới: `frontend/src/features/social/components/SocialDeleteCommentDialog.jsx`
+  - Tạo mới: `frontend/src/features/social/components/SocialCommentNode.jsx`
+  - Tạo mới: `frontend/src/features/social/components/SocialCommentsSection.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy unit/component test tự động (frontend chưa có test runner).
+  - Chưa kiểm thử runtime trên trình duyệt (chưa tích hợp vào `SocialPostDetailPage.jsx`, thuộc phạm vi `SOCIAL-FE-05.4`).
+- **Vấn đề còn tồn tại:**
+  - Chưa tích hợp `SocialCommentsSection` vào `SocialPostDetailPage.jsx` và chưa triển khai điều hướng/cuộn/focus từ `/feed` (thuộc `SOCIAL-FE-05.4`).
+- **Trạng thái:** Implementation completed – awaiting project owner review.
