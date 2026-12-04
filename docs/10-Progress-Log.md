@@ -2463,3 +2463,17 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Nhóm Social (`*Social*`): `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
   - Toàn bộ backend test suite: `Tests run: 320, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+
+### SOCIAL-05 – Share (04/12/2026)
+- **Phạm vi đã triển khai**:
+  - Entity & Repository: [SocialPostShare.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/entity/SocialPostShare.java) (ánh xạ bảng `social_post_shares`, không tạo unique constraint `(post_id, user_id)`), [SocialPostShareRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostShareRepository.java).
+  - DTOs, Service & Controller: [CreateSocialShareRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/CreateSocialShareRequest.java), [SocialShareResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/SocialShareResponse.java), [SocialShareService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialShareService.java), mở rộng [SocialInteractionController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/SocialInteractionController.java) và [SecurityConfig.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/security/SecurityConfig.java).
+  - API & Nghiệp vụ: `POST /api/v1/social/posts/{postId}/shares` (role `CUSTOMER`, `SELLER`, `ADMIN`), chỉ hỗ trợ `INTERNAL_LINK` (mặc định khi bỏ qua hoặc `null`; kênh khác trả `400 INVALID_SHARE_CHANNEL`), chỉ cho share post `PUBLISHED` và `deleted_at IS NULL` (còn lại trả `404 POST_NOT_FOUND`), cho phép cùng user share nhiều lần, trả `postId`, `shareCount`, `sharePath = "/feed/posts/{postId}"`.
+  - Transaction & Concurrency: `@Transactional`, khóa `social_posts FOR UPDATE` trước khi insert `social_post_shares` và tăng `share_count` thêm 1 trong cùng transaction, tuần tự hóa các request đồng thời.
+  - Integration Test: [SocialShareIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialShareIntegrationTest.java) (happy path, mặc định `INTERNAL_LINK`, lặp lại cùng user/nhiều user, guest `401`, post không tồn tại/`HIDDEN`/`DELETED`/`deleted_at != null`, user inactive/soft-deleted, channel không hợp lệ, rollback khi lỗi, concurrency 6 luồng đồng thời).
+- **Kiểm thử & build**:
+  - `SocialShareIntegrationTest`: `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Nhóm Social (`*Social*`): `Tests run: 18, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 323, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Vấn đề còn tồn tại**: Chưa triển khai Product Tagging/`RANKED` Feed, Report/Moderation, Frontend. Chưa `commit`/`push`.

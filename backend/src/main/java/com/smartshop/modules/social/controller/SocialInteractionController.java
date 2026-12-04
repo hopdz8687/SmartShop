@@ -2,12 +2,15 @@ package com.smartshop.modules.social.controller;
 
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.social.dto.CreateSocialCommentRequest;
+import com.smartshop.modules.social.dto.CreateSocialShareRequest;
 import com.smartshop.modules.social.dto.PutSocialReactionRequest;
 import com.smartshop.modules.social.dto.SocialCommentNodeResponse;
 import com.smartshop.modules.social.dto.SocialReactionSummaryResponse;
+import com.smartshop.modules.social.dto.SocialShareResponse;
 import com.smartshop.modules.social.dto.UpdateSocialCommentRequest;
 import com.smartshop.modules.social.service.SocialCommentService;
 import com.smartshop.modules.social.service.SocialReactionService;
+import com.smartshop.modules.social.service.SocialShareService;
 import com.smartshop.security.CustomUserDetails;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
@@ -29,13 +32,16 @@ public class SocialInteractionController {
 
     private final SocialReactionService socialReactionService;
     private final SocialCommentService socialCommentService;
+    private final SocialShareService socialShareService;
 
     public SocialInteractionController(
         SocialReactionService socialReactionService,
-        SocialCommentService socialCommentService
+        SocialCommentService socialCommentService,
+        SocialShareService socialShareService
     ) {
         this.socialReactionService = socialReactionService;
         this.socialCommentService = socialCommentService;
+        this.socialShareService = socialShareService;
     }
 
     @PutMapping("/posts/{postId}/reaction")
@@ -112,5 +118,16 @@ public class SocialInteractionController {
         Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
         socialCommentService.deleteComment(actorUserId, commentId);
         return ResponseEntity.ok(ApiResponse.ok("Comment deleted successfully", null));
+    }
+
+    @PostMapping("/posts/{postId}/shares")
+    public ResponseEntity<ApiResponse<SocialShareResponse>> sharePost(
+        @PathVariable("postId") Long postId,
+        @RequestBody(required = false) CreateSocialShareRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialShareResponse response = socialShareService.sharePost(actorUserId, postId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Post shared", response));
     }
 }
