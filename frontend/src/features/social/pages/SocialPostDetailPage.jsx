@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, MessageCircle, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useReducedMotion } from 'framer-motion'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { AlertCircle, ArrowLeft, RefreshCw } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { SocialCommentsSection } from '@/features/social/components/SocialCommentsSection'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
 import {
@@ -17,12 +19,63 @@ import { useAuth } from '@/hooks/useAuth'
 
 export function SocialPostDetailPage() {
   const { postId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const shouldReduceMotion = useReducedMotion()
   const { isAuthenticated, user } = useAuth()
   const [guestPromptAction, setGuestPromptAction] = useState(null)
+  const composerInputRef = useRef(null)
+  const handledNavigationKeyRef = useRef(null)
 
   const detailQuery = useSocialPostDetailQuery(postId)
   const reactionMutation = useToggleSocialReactionMutation()
   const shareMutation = useShareSocialPostMutation()
+
+  const scrollToCommentsSection = useCallback(() => {
+    const section = document.getElementById('social-comments-section')
+    if (section) {
+      section.scrollIntoView({
+        behavior: shouldReduceMotion ? 'auto' : 'smooth',
+        block: 'start',
+      })
+    }
+    if (isAuthenticated) {
+      composerInputRef.current?.focus({ preventScroll: true })
+    }
+  }, [isAuthenticated, shouldReduceMotion])
+
+  useEffect(() => {
+    if (!detailQuery.data) return undefined
+    if (!location.state?.scrollToComments) return undefined
+    if (handledNavigationKeyRef.current === location.key) return undefined
+
+    const frameId = window.requestAnimationFrame(() => {
+      if (handledNavigationKeyRef.current === location.key) return
+      handledNavigationKeyRef.current = location.key
+
+      scrollToCommentsSection()
+
+      const { scrollToComments: _ignored, ...restState } = location.state || {}
+      const nextState = Object.keys(restState).length > 0 ? restState : null
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: nextState },
+      )
+    })
+
+    return () => {
+      window.cancelAnimationFrame(frameId)
+    }
+  }, [
+    detailQuery.data,
+    location.hash,
+    location.key,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+    scrollToCommentsSection,
+  ])
 
   const isNotFound =
     detailQuery.isError &&
@@ -79,7 +132,7 @@ export function SocialPostDetailPage() {
           <div className="space-y-4">
             <SocialPostCard
               post={detailQuery.data}
-              currentUserId={user?.id}
+              currentUserId={user?.id ?? user?.userId ?? null}
               isAuthenticated={isAuthenticated}
               expandContentByDefault
               isReacting={reactionMutation.isPending}
@@ -87,26 +140,17 @@ export function SocialPostDetailPage() {
               onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
               onReact={(vars) => reactionMutation.mutateAsync(vars)}
               onShare={(vars) => shareMutation.mutateAsync(vars)}
-              onCommentClick={() => {
-                document.getElementById('social-comments-placeholder')?.scrollIntoView({
-                  behavior: 'smooth',
-                })
-              }}
+              onCommentClick={scrollToCommentsSection}
             />
 
-            <section
-              id="social-comments-placeholder"
-              aria-label="Khu vực bình luận"
-              className="rounded-2xl border border-border bg-card p-5 shadow-xs"
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <MessageCircle className="size-4 text-primary" aria-hidden="true" />
-                <span>Bình luận ({detailQuery.data.commentCount ?? 0})</span>
-              </div>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Khu vực bình luận và phản hồi nhiều cấp đang được hoàn thiện ở giai đoạn tiếp theo.
-              </p>
-            </section>
+            <SocialCommentsSection
+              postId={detailQuery.data.id}
+              commentCount={detailQuery.data.commentCount ?? 0}
+              isAuthenticated={isAuthenticated}
+              currentUserId={user?.id ?? user?.userId ?? null}
+              onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
+              composerInputRef={composerInputRef}
+            />
           </div>
         ) : null}
       </div>

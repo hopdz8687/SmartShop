@@ -228,7 +228,10 @@ export function SocialReactionBar({
             size="sm"
             className="h-10 w-full gap-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground sm:text-sm"
           >
-            <Link to={commentLinkTo || `/feed/posts/${post.id}`}>
+            <Link
+              to={commentLinkTo || `/feed/posts/${post.id}`}
+              state={{ scrollToComments: true }}
+            >
               <MessageCircle className="size-4" aria-hidden="true" />
               <span>Bình luận</span>
             </Link>

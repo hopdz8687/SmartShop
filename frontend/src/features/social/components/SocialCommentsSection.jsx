@@ -80,7 +80,7 @@ export function SocialCommentsSection({
     <section
       id="social-comments-section"
       aria-label="Khu vực bình luận"
-      className="space-y-5 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
+      className="scroll-mt-20 space-y-5 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
         <div className="flex items-center gap-2 text-sm font-semibold text-foreground sm:text-base">

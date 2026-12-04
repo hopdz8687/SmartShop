@@ -72,3 +72,25 @@
 - **Vấn đề còn tồn tại:**
   - Chưa tích hợp `SocialCommentsSection` vào `SocialPostDetailPage.jsx` và chưa triển khai điều hướng/cuộn/focus từ `/feed` (thuộc `SOCIAL-FE-05.4`).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-05.4 – Integrate Nested Comments into Social Post Detail & Verify Navigation
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tích hợp `SocialCommentsSection` vào `frontend/src/features/social/pages/SocialPostDetailPage.jsx`, thay thế hoàn toàn `#social-comments-placeholder` và tái sử dụng `GuestLoginPromptDialog` hiện có.
+  - Cập nhật `frontend/src/features/social/components/SocialReactionBar.jsx` để `<Link>` nút Bình luận truyền `state={{ scrollToComments: true }}` mà vẫn giữ nguyên URL `/feed/posts/:postId`.
+  - Triển khai `scrollToCommentsSection` dùng chung cho cả điều hướng từ Feed (`location.state?.scrollToComments`) và nút Bình luận ngay trên `SocialPostDetailPage`: đợi `detailQuery.data` tải xong, cuộn tới `#social-comments-section` (tôn trọng `prefers-reduced-motion`, có `scroll-mt-20` trên `SocialCommentsSection` để tránh bị sticky header che), chỉ focus `composerInputRef` với `preventScroll: true` khi `isAuthenticated === true`, và xóa `scrollToComments` khỏi `location.state` (`replace: true`) qua `requestAnimationFrame` kèm cleanup để tránh lặp khi refresh/re-render/Strict Mode.
+- **File đã chỉnh sửa:**
+  - `frontend/src/features/social/pages/SocialPostDetailPage.jsx`
+  - `frontend/src/features/social/components/SocialReactionBar.jsx`
+  - `frontend/src/features/social/components/SocialCommentsSection.jsx` (bổ sung `scroll-mt-20`)
+  - `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất tích hợp.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất tích hợp.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất tích hợp.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 24 kịch bản điều hướng, bình luận nhiều cấp và bảo mật XSS.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
