@@ -2333,3 +2333,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Kiểm thử sau Review Fix:
     - Bộ Chat/Media (`ChatReadUnreadIntegrationTest`, `ChatDeleteRecallIntegrationTest`, `ChatMediaIntegrationTest`, `ChatIntegrationTest`, `MediaAccessUrlIntegrationTest`): `Tests run: 25, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
     - Toàn bộ backend test suite: `Tests run: 303, Failures: 0, Errors: 0, Skipped: 1` — `BUILD SUCCESS`.
+- **Bổ sung Integration Tests MSG-05B (04/12/2026)**:
+  - Bổ sung 2 test `markReadRejectsCrossConversationLastReadMessageIdWithoutSideEffects` (`404 MESSAGE_NOT_FOUND`) và `markReadRejectsNonPositiveLastReadMessageIdWithoutSideEffects` (`lastReadMessageId = 0`, `-1` → `400 INVALID_LAST_READ_MESSAGE`) trong [ChatReadUnreadIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatReadUnreadIntegrationTest.java).
+  - `ChatReadUnreadIntegrationTest`: `6/6` PASS; Bộ Chat/Media: `27/27` PASS; Toàn bộ backend suite: `Tests run: 305, Failures: 0, Errors: 0, Skipped: 1` — `BUILD SUCCESS`.
+
+### MSG-05C – Frontend Read / Unread & Read Receipt (04/12/2026)
+- **Trạng thái**: Hoàn thành triển khai Frontend (không sửa backend, không thêm dependency, không thay đổi schema/migration).
+- **Phạm vi đã triển khai**:
+  - [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js): bổ sung `getTotalUnreadCount()` (`GET /conversations/unread-count`) và `markConversationAsRead(conversationId, lastReadMessageId)` (`POST /conversations/{conversationId}/read`).
+  - [useChat.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/hooks/useChat.js): bổ sung `TOTAL_UNREAD_COUNT_QUERY_KEY`, `useTotalUnreadCountQuery` (polling `8000ms`), `useMarkConversationAsReadMutation` đồng bộ optimistic/cache cho `CONVERSATIONS_QUERY_KEY`, `TOTAL_UNREAD_COUNT_QUERY_KEY` và `conversationMessagesQueryKey`, đồng thời invalidate `TOTAL_UNREAD_COUNT_QUERY_KEY` ở các mutation liên quan.
+  - [messageActions.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/utils/messageActions.js): bổ sung các helper thuần `getLatestUnreadIncomingMessageId`, `getLatestOwnMessageId`, `formatUnreadBadgeCount`.
+  - [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx): tự động mark-read khi mở đúng hội thoại, tab trình duyệt visible (`document.visibilityState === 'visible'`) và có tin nhắn đến hợp lệ chưa đọc; chống gọi lặp theo từng `conversationId` bằng `markedMessageIdByConvRef` & `inFlightMessageIdByConvRef`; hiển thị trạng thái `Đã xem` / `Đã gửi` chỉ trên tin nhắn cuối cùng do người dùng hiện tại gửi (bỏ qua `SYSTEM` và tin đã thu hồi).
+  - [ConversationList.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ConversationList.jsx): hiển thị badge số tin chưa đọc (`99+` nếu `> 99`) và làm đậm tiêu đề/preview khi `unreadCount > 0`.
+  - [AppShell.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/AppShell.jsx) & [MobileNavDrawer.jsx](file:///c:/Projects/SmartShop/frontend/src/components/layout/MobileNavDrawer.jsx): dùng chung `useTotalUnreadCountQuery` hiển thị badge tổng số tin chưa đọc trên điều hướng Desktop (`/messages`), nút menu Mobile và mục `Tin nhắn` trong `MobileNavDrawer`.
+- **Kiểm thử**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): `0 errors` (4 warnings có sẵn ngoài phạm vi).
+  - `npm.cmd --prefix frontend run build` (`vite build`): `BUILD SUCCESS` (`built in 2.76s`). Chưa chạy E2E/browser thủ công giữa 2 tài khoản.

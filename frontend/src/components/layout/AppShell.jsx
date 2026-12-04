@@ -19,6 +19,8 @@ import {
   buildNavigationGroups,
 } from '@/components/layout/navigationConfig'
 import { useCartQuery } from '@/features/cart/hooks/useCart'
+import { useTotalUnreadCountQuery } from '@/features/chat/hooks/useChat'
+import { formatUnreadBadgeCount } from '@/features/chat/utils/messageActions'
 import { useAuth } from '@/hooks/useAuth'
 
 function desktopNavLinkClass({ isActive }) {
@@ -46,6 +48,13 @@ export function AppShell({ children }) {
   const isCustomer = roles.includes('CUSTOMER')
   const isSeller = roles.includes('SELLER')
   const isAdmin = roles.includes('ADMIN')
+  const canAccessChat = isAuthenticated && (isCustomer || isSeller || isAdmin)
+
+  const totalUnreadQuery = useTotalUnreadCountQuery({ enabled: canAccessChat })
+  const totalUnreadCount = canAccessChat
+    ? (totalUnreadQuery.data?.data?.totalUnreadCount ?? 0)
+    : 0
+  const unreadMessagesBadge = formatUnreadBadgeCount(totalUnreadCount)
 
   const navGroups = useMemo(
     () => buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, isAdmin }),
@@ -127,12 +136,21 @@ export function AppShell({ children }) {
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="Mở menu điều hướng"
+              aria-label={
+                unreadMessagesBadge
+                  ? `Mở menu điều hướng (${totalUnreadCount} tin nhắn chưa đọc)`
+                  : 'Mở menu điều hướng'
+              }
               aria-expanded={drawerOpen}
               onClick={() => setDrawerOpen(true)}
-              className="size-10 cursor-pointer rounded-lg lg:hidden"
+              className="relative size-10 cursor-pointer rounded-lg lg:hidden"
             >
               <Menu className="size-5" aria-hidden="true" />
+              {unreadMessagesBadge && (
+                <span className="absolute top-1 right-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full bg-primary px-1 py-0.2 text-[9px] font-bold leading-tight text-primary-foreground tabular-nums">
+                  {unreadMessagesBadge}
+                </span>
+              )}
             </Button>
 
             <Link to="/products" className="flex items-center gap-2.5">
@@ -152,6 +170,7 @@ export function AppShell({ children }) {
           >
             {desktopPrimaryItems.map((item) => {
               const Icon = item.icon
+              const showUnreadBadge = item.to === '/messages' && Boolean(unreadMessagesBadge)
               return (
                 <NavLink
                   key={item.to}
@@ -160,7 +179,15 @@ export function AppShell({ children }) {
                   className={desktopNavLinkClass}
                 >
                   <Icon className="size-4" aria-hidden="true" />
-                  {item.label}
+                  <span>{item.label}</span>
+                  {showUnreadBadge && (
+                    <span
+                      aria-label={`${totalUnreadCount} tin nhắn chưa đọc`}
+                      className="inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground tabular-nums"
+                    >
+                      {unreadMessagesBadge}
+                    </span>
+                  )}
                 </NavLink>
               )
             })}
@@ -332,6 +359,7 @@ export function AppShell({ children }) {
         user={user}
         onLogout={handleLogout}
         loggingOut={loggingOut}
+        totalUnreadCount={totalUnreadCount}
       />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>

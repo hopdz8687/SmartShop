@@ -27,6 +27,7 @@ import {
   useConversationMessagesQuery,
   useDeleteConversationMutation,
   useDeleteMessageForMeMutation,
+  useMarkConversationAsReadMutation,
   useRecallMessageMutation,
   useSendMessageMutation,
 } from '@/features/chat/hooks/useChat'
@@ -34,6 +35,8 @@ import {
   applyDeleteMessageForMeToList,
   applyRecalledMessageToList,
   canRecallMessage,
+  getLatestOwnMessageId,
+  getLatestUnreadIncomingMessageId,
 } from '@/features/chat/utils/messageActions'
 import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
 import {
@@ -131,9 +134,15 @@ export function ChatThread({
   const bottomAnchorRef = useRef(null)
   const shouldStickToBottomRef = useRef(true)
   const prevLastMessageIdRef = useRef(null)
+  const markedMessageIdByConvRef = useRef({})
+  const inFlightMessageIdByConvRef = useRef({})
+  const [isTabVisible, setIsTabVisible] = useState(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible',
+  )
 
   const messagesQuery = useConversationMessagesQuery(conversationId, { size: 30 })
   const sendMutation = useSendMessageMutation(conversationId)
+  const { mutate: markAsReadMutate } = useMarkConversationAsReadMutation()
   const deleteMessageMutation = useDeleteMessageForMeMutation(conversationId)
   const recallMessageMutation = useRecallMessageMutation(conversationId)
   const deleteConversationMutation = useDeleteConversationMutation()
@@ -165,6 +174,74 @@ export function ChatThread({
 
   const lastMessageId =
     mergedMessages.length > 0 ? mergedMessages[mergedMessages.length - 1].id : null
+
+  const latestUnreadIncomingId = useMemo(
+    () => getLatestUnreadIncomingMessageId(mergedMessages, currentUserId),
+    [mergedMessages, currentUserId],
+  )
+
+  const latestOwnMessageId = useMemo(
+    () => getLatestOwnMessageId(mergedMessages, currentUserId),
+    [mergedMessages, currentUserId],
+  )
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined
+    const handleVisibilityChange = () => {
+      setIsTabVisible(document.visibilityState === 'visible')
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!conversationId) return
+    if (!isTabVisible) return
+    if (messagesQuery.isLoading || messagesQuery.isError) return
+    if (!latestUnreadIncomingId || latestUnreadIncomingId <= 0) return
+
+    const convKey = String(conversationId)
+    const alreadyMarkedId = markedMessageIdByConvRef.current[convKey] ?? 0
+    const inFlightId = inFlightMessageIdByConvRef.current[convKey] ?? 0
+    if (latestUnreadIncomingId <= alreadyMarkedId || latestUnreadIncomingId <= inFlightId) {
+      return
+    }
+
+    inFlightMessageIdByConvRef.current[convKey] = latestUnreadIncomingId
+    const targetConversationId = conversationId
+    const targetMessageId = latestUnreadIncomingId
+
+    markAsReadMutate(
+      {
+        conversationId: targetConversationId,
+        lastReadMessageId: targetMessageId,
+        currentUserId,
+      },
+      {
+        onSuccess: () => {
+          const prev = markedMessageIdByConvRef.current[convKey] ?? 0
+          if (targetMessageId > prev) {
+            markedMessageIdByConvRef.current[convKey] = targetMessageId
+          }
+        },
+        onSettled: () => {
+          if (inFlightMessageIdByConvRef.current[convKey] === targetMessageId) {
+            delete inFlightMessageIdByConvRef.current[convKey]
+          }
+        },
+      },
+    )
+  }, [
+    conversationId,
+    currentUserId,
+    isTabVisible,
+    latestUnreadIncomingId,
+    markAsReadMutate,
+    messagesQuery.isError,
+    messagesQuery.isLoading,
+  ])
 
   useEffect(() => {
     if (!lastMessageId) return
@@ -713,9 +790,28 @@ export function ChatThread({
                           </div>
                         </div>
 
-                        <span className="mt-1 px-1 text-[10px] text-muted-foreground tabular-nums">
-                          {formatMessageTime(msg.createdAt)}
-                        </span>
+                        <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground tabular-nums">
+                          <span>{formatMessageTime(msg.createdAt)}</span>
+                          {isOwn &&
+                            msg.id === latestOwnMessageId &&
+                            !isRecalled &&
+                            msg.messageType !== 'SYSTEM' && (
+                              <span
+                                className={
+                                  msg.read || msg.readAt != null
+                                    ? 'font-medium text-primary'
+                                    : 'text-muted-foreground'
+                                }
+                                title={
+                                  msg.readAt
+                                    ? `Đã xem lúc ${formatMessageTime(msg.readAt)}`
+                                    : undefined
+                                }
+                              >
+                                · {msg.read || msg.readAt != null ? 'Đã xem' : 'Đã gửi'}
+                              </span>
+                            )}
+                        </div>
                       </div>
                     </motion.div>
                   </div>

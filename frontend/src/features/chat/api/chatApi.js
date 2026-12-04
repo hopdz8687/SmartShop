@@ -69,4 +69,15 @@ export const chatApi = {
     const res = await apiClient.delete(`/conversations/${conversationId}`)
     return res.data
   },
+
+  async getTotalUnreadCount() {
+    const res = await apiClient.get('/conversations/unread-count')
+    return res.data
+  },
+
+  async markConversationAsRead(conversationId, lastReadMessageId) {
+    const body = lastReadMessageId != null ? { lastReadMessageId } : {}
+    const res = await apiClient.post(`/conversations/${conversationId}/read`, body)
+    return res.data
+  },
 }

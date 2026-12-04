@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Loader2, LogIn, LogOut, ShoppingBag, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { formatUnreadBadgeCount } from '@/features/chat/utils/messageActions'
 
 export function MobileNavDrawer({
   open,
@@ -12,7 +13,9 @@ export function MobileNavDrawer({
   user,
   onLogout,
   loggingOut,
+  totalUnreadCount = 0,
 }) {
+  const unreadMessagesBadge = formatUnreadBadgeCount(totalUnreadCount)
   useEffect(() => {
     if (!open) return undefined
 
@@ -109,6 +112,7 @@ export function MobileNavDrawer({
                   <div className="space-y-0.5">
                     {group.items.map((item) => {
                       const Icon = item.icon
+                      const showUnreadBadge = item.to === '/messages' && Boolean(unreadMessagesBadge)
                       return (
                         <NavLink
                           key={item.to}
@@ -125,6 +129,14 @@ export function MobileNavDrawer({
                         >
                           <Icon className="size-4 shrink-0" aria-hidden="true" />
                           <span className="truncate">{item.label}</span>
+                          {showUnreadBadge && (
+                            <span
+                              aria-label={`${totalUnreadCount} tin nhắn chưa đọc`}
+                              className="ml-auto inline-flex min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground tabular-nums"
+                            >
+                              {unreadMessagesBadge}
+                            </span>
+                          )}
                         </NavLink>
                       )
                     })}

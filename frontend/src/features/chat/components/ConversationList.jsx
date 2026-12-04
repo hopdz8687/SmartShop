@@ -4,6 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { formatUnreadBadgeCount } from '@/features/chat/utils/messageActions'
 import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
 
 function formatCompactTime(value) {
@@ -213,6 +214,9 @@ export function ConversationList({
                 myIdentityLabel,
               } = resolveParticipantDisplay(conv, currentUserId)
               const timeLabel = formatCompactTime(conv.lastMessageAt || conv.updatedAt)
+              const unreadCount = Number(conv.unreadCount) || 0
+              const unreadBadge = formatUnreadBadgeCount(unreadCount)
+              const hasUnread = unreadCount > 0
 
               return (
                 <button
@@ -222,7 +226,9 @@ export function ConversationList({
                   className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-left transition-all ${
                     isSelected
                       ? 'border-primary/45 bg-secondary/55 shadow-xs'
-                      : 'border-transparent bg-transparent hover:border-border/70 hover:bg-muted/50'
+                      : hasUnread
+                        ? 'border-primary/20 bg-secondary/20 hover:border-border/70 hover:bg-muted/50'
+                        : 'border-transparent bg-transparent hover:border-border/70 hover:bg-muted/50'
                   }`}
                 >
                   <div className="relative size-10 shrink-0">
@@ -235,10 +241,20 @@ export function ConversationList({
 
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-baseline justify-between gap-2">
-                      <p className="truncate text-sm font-semibold text-foreground">
+                      <p
+                        className={`truncate text-sm text-foreground ${
+                          hasUnread ? 'font-bold' : 'font-semibold'
+                        }`}
+                      >
                         {title}
                       </p>
-                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                      <span
+                        className={`shrink-0 text-[11px] tabular-nums ${
+                          hasUnread
+                            ? 'font-semibold text-primary'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
                         {timeLabel}
                       </span>
                     </div>
@@ -274,9 +290,25 @@ export function ConversationList({
                       </div>
                     )}
 
-                    <p className="truncate text-xs text-muted-foreground">
-                      {conv.lastMessageContent || 'Bắt đầu cuộc trò chuyện'}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        className={`min-w-0 flex-1 truncate text-xs ${
+                          hasUnread
+                            ? 'font-semibold text-foreground'
+                            : 'text-muted-foreground'
+                        }`}
+                      >
+                        {conv.lastMessageContent || 'Bắt đầu cuộc trò chuyện'}
+                      </p>
+                      {unreadBadge && (
+                        <span
+                          aria-label={`${unreadCount} tin nhắn chưa đọc`}
+                          className="inline-flex min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground tabular-nums"
+                        >
+                          {unreadBadge}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </button>
               )

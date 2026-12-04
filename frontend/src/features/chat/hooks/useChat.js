@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { chatApi } from '@/features/chat/api/chatApi'
 
 export const CONVERSATIONS_QUERY_KEY = ['chat', 'conversations']
+export const TOTAL_UNREAD_COUNT_QUERY_KEY = ['chat', 'unread-count']
 export const conversationMessagesQueryKey = (conversationId) => [
   'chat',
   'messages',
@@ -12,6 +13,16 @@ export function useConversationsQuery({ page = 0, size = 20, enabled = true } = 
   return useQuery({
     queryKey: [...CONVERSATIONS_QUERY_KEY, { page, size }],
     queryFn: () => chatApi.getConversations({ page, size }),
+    enabled,
+    refetchInterval: 8000,
+    refetchIntervalInBackground: false,
+  })
+}
+
+export function useTotalUnreadCountQuery({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY,
+    queryFn: () => chatApi.getTotalUnreadCount(),
     enabled,
     refetchInterval: 8000,
     refetchIntervalInBackground: false,
@@ -57,6 +68,7 @@ export function useOpenConversationMutation() {
     mutationFn: (payload) => chatApi.openOrCreateConversation(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
     },
   })
 }
@@ -72,6 +84,7 @@ export function useSendMessageMutation(conversationId) {
         })
       }
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
     },
   })
 }
@@ -98,6 +111,7 @@ export function useDeleteMessageForMeMutation(conversationId) {
         })
       }
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
     },
   })
 }
@@ -127,6 +141,7 @@ export function useRecallMessageMutation(conversationId) {
         })
       }
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
     },
   })
 }
@@ -153,6 +168,86 @@ export function useDeleteConversationMutation() {
         })
       }
       queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
+    },
+  })
+}
+
+export function useMarkConversationAsReadMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ conversationId, lastReadMessageId }) =>
+      chatApi.markConversationAsRead(conversationId, lastReadMessageId),
+    onSuccess: (res, variables) => {
+      const targetConversationId = variables?.conversationId
+      const lastReadMessageId = variables?.lastReadMessageId
+      const currentUserId = variables?.currentUserId
+      const markedCount = res?.data?.markedCount ?? 0
+      const readAt = res?.data?.readAt || new Date().toISOString()
+
+      if (targetConversationId) {
+        if (markedCount > 0) {
+          queryClient.setQueriesData({ queryKey: CONVERSATIONS_QUERY_KEY }, (old) => {
+            const content = old?.data?.content
+            if (!Array.isArray(content)) return old
+            return {
+              ...old,
+              data: {
+                ...old.data,
+                content: content.map((conv) =>
+                  String(conv.id) === String(targetConversationId)
+                    ? {
+                        ...conv,
+                        unreadCount: Math.max(0, (conv.unreadCount ?? 0) - markedCount),
+                      }
+                    : conv,
+                ),
+              },
+            }
+          })
+
+          queryClient.setQueryData(TOTAL_UNREAD_COUNT_QUERY_KEY, (old) => {
+            const currentTotal = old?.data?.totalUnreadCount
+            if (typeof currentTotal !== 'number') return old
+            return {
+              ...old,
+              data: {
+                ...old.data,
+                totalUnreadCount: Math.max(0, currentTotal - markedCount),
+              },
+            }
+          })
+        }
+
+        if (lastReadMessageId != null) {
+          queryClient.setQueryData(
+            conversationMessagesQueryKey(targetConversationId),
+            (old) => {
+              const content = old?.data?.content
+              if (!Array.isArray(content)) return old
+              return {
+                ...old,
+                data: {
+                  ...old.data,
+                  content: content.map((m) =>
+                    m.id <= lastReadMessageId &&
+                    (currentUserId == null || m.senderId !== currentUserId) &&
+                    m.messageType !== 'SYSTEM' &&
+                    !m.recalled &&
+                    !m.read &&
+                    m.readAt == null
+                      ? { ...m, read: true, readAt }
+                      : m,
+                  ),
+                },
+              }
+            },
+          )
+        }
+      }
+
+      queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: TOTAL_UNREAD_COUNT_QUERY_KEY })
     },
   })
 }
