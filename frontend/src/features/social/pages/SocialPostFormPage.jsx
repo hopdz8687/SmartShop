@@ -225,8 +225,9 @@ function SocialPostFormEditor({
 
     try {
       if (isEditMode) {
-        const payload = {
-          content: trimmedContent || null,
+        const payload = {}
+        if (contentChanged) {
+          payload.content = trimmedContent || null
         }
         if (mediaChanged) {
           payload.mediaIds = readyMediaIds
