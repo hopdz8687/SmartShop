@@ -2387,3 +2387,12 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **File thay đổi**: [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md) (v1.1), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
 - **Kết quả kiểm tra**: Chỉ sửa 2 file Markdown được phép; không sửa source code, database, Flyway migration hay thêm dependency; chưa `commit`/`push`.
 - **Vấn đề còn mở**: Chưa chốt ngưỡng/tầng Rate Limiting (đặc biệt `POST /shares`) và xử lý `PENDING_ATTACH` trên public R2.
+
+### SOCIAL-01C – Concurrency & Transaction Design Review (04/12/2026)
+- **Nội dung thay đổi**:
+  - Chốt chiến lược khóa điều phối `social_posts FOR UPDATE` trước khi khóa `social_comments` theo `id ASC` cho mọi thao tác thay đổi cây comment (`createComment`/reply, `HIDE`, `RESTORE`, `DELETE`, `RESOLVE_REPORT_HIDE`), bảo đảm không lọt reply `VISIBLE` dưới comment đã bị ẩn/xóa.
+  - Đặc tả quy trình transaction 8 bước cho `createComment`, `HIDE`, `RESTORE`, `DELETE`, bảng phân tích 8 tình huống race condition/deadlock, và đánh giá đánh đổi hiệu năng cho MVP.
+  - Hiệu chỉnh bảng đếm query chính xác cho API comment/replies (`replyLimit = 0`: tối đa 4 queries; `replyLimit > 0`: tối đa 6 queries; `/replies`: tối đa 5 queries).
+- **File thay đổi**: [23-Social-Feed-Technical-Design.md](file:///c:/Projects/SmartShop/docs/23-Social-Feed-Technical-Design.md) (v1.2), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md).
+- **Kết quả kiểm tra**: Chỉ sửa 2 file Markdown được phép; không sửa source code, database, Flyway migration hay thêm dependency; chưa `commit`/`push`.
+- **Vấn đề còn mở**: Chưa chốt ngưỡng/tầng Rate Limiting (đặc biệt `POST /shares`) và xử lý `PENDING_ATTACH` trên public R2.

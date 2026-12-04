@@ -1,13 +1,13 @@
 # SOCIAL-01A – THIẾT KẾ KỸ THUẬT CHI TIẾT MODULE SOCIAL FEED
 
-**Phiên bản:** 1.1 – Technical Design (Review Fix SOCIAL-01B)  
+**Phiên bản:** 1.2 – Technical Design (Concurrency & Transaction Review SOCIAL-01C)  
 **Ngày lập:** 04/12/2026  
 **Căn cứ nghiệp vụ & phân tích:**
 - [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md) (v1.1 – LOCKED)
 - [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md) (v1.1)
 - [22-Social-Feed-Design-Review.md](file:///c:/Projects/SmartShop/docs/22-Social-Feed-Design-Review.md) (v1.1)
 
-**Trạng thái:** Tài liệu thiết kế kỹ thuật chi tiết đã hoàn thiện sau Review Fix SOCIAL-01B (chưa chỉnh sửa source code hay tạo Flyway migration).
+**Trạng thái:** Tài liệu thiết kế kỹ thuật chi tiết đã hoàn thiện sau Review Concurrency & Transaction SOCIAL-01C (chưa chỉnh sửa source code hay tạo Flyway migration).
 
 ---
 
@@ -340,10 +340,52 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 
 ## 4. ĐẶC TẢ XỬ LÝ KỸ THUẬT CHI TIẾT
 
-### 4.1. Transaction Boundaries & Row Lock Counter
-- Mọi thao tác làm thay đổi `reaction_count`, `comment_count`, `share_count` đều **lock dòng `social_posts` bằng `SELECT ... FROM social_posts WHERE id = :id FOR UPDATE`** trước khi đọc/ghi bảng con và cập nhật counter.
-- Không bắt `DataIntegrityViolationException` trong cùng `@Transactional` (tránh Hibernate `rollback-only`).
-- Thứ tự lock chuẩn chống deadlock: `social_posts` → `social_comments` (nếu có) → `media_files` (theo `id ASC`).
+### 4.1. Chiến lược khóa thống nhất, Transaction Boundaries & Giới hạn hiệu năng
+
+#### 4.1.1. Chiến lược Locking được chọn: `social_posts FOR UPDATE` làm khóa điều phối
+- **Quyết định kỹ thuật**: Mọi thao tác ghi làm thay đổi cây comment hoặc counter trên bài viết (tạo comment gốc, tạo reply ở mọi cấp độ, `HIDE`, `RESTORE`, `DELETE`, `RESOLVE_REPORT_HIDE` cho comment, `PUT/DELETE` reaction, `POST` share) **bắt buộc khóa bản ghi `social_posts` trước** bằng `SELECT * FROM social_posts WHERE id = :postId FOR UPDATE`.
+- **Thứ tự khóa chuẩn bắt buộc**:
+  1. Khóa `social_posts` (`id = :postId FOR UPDATE`).
+  2. Nếu thao tác liên quan nhiều bản ghi `social_comments` (ví dụ `parent` + `ancestors` hoặc `subtreeIds`), khóa các `social_comments` theo **thứ tự `id ASC` (`ORDER BY id ASC`)**.
+  3. Nếu thao tác liên quan `media_files` (tạo/sửa/xóa bài), khóa `media_files` theo **thứ tự `id ASC`**.
+- **Quy tắc sau khi lấy khóa**:
+  - Luôn **đọc lại trạng thái thực tế** của `social_posts` và `social_comments` từ DB sau khi đã giữ khóa (không dùng dữ liệu đọc trước đó) rồi mới kiểm tra điều kiện nghiệp vụ.
+  - Giữ toàn bộ khóa đến khi transaction `commit` hoặc `rollback`.
+  - Không bắt `DataIntegrityViolationException` để nuốt lỗi trong cùng `@Transactional` (tránh Hibernate đánh dấu transaction `rollback-only`).
+- **Lý do chọn chiến lược này**:
+  - Nếu chỉ khóa dòng `parentComment` khi tạo reply mà không khóa `social_posts`, khi ADMIN `HIDE` một comment cha và thu thập danh sách hậu duệ, một request tạo reply ở tầng sâu bên dưới vẫn có thể chèn mới và tồn tại ở trạng thái `VISIBLE` bên dưới comment cha đã bị ẩn. Khóa điều phối `social_posts FOR UPDATE` tuần tự hóa toàn bộ thay đổi trên cây comment của bài viết đó, bảo đảm reply mới hoặc bị từ chối (`404`) hoặc nằm trọn trong tập bị `HIDE`.
+
+#### 4.1.2. Đánh giá hiệu năng & Mức độ phù hợp với MVP
+- **Tác động đồng thời**: Khóa `social_posts FOR UPDATE` tuần tự hóa các giao dịch ghi trên **cùng một bài viết** (các bài viết khác nhau không chặn nhau). Khi một bài viết có lượng tương tác/bình luận đồng thời rất cao, các request ghi trên bài viết đó sẽ phải chờ nhau theo hàng đợi lock của InnoDB, làm tăng thời gian phản hồi và có nguy cơ chạm ngưỡng `innodb_lock_wait_timeout` nếu tải đột biến.
+- **Đánh đổi**: Đây là sự đánh đổi có chủ đích giữa **tính nhất quán dữ liệu tuyệt đối** (cây comment nhiều cấp không bị mồ côi/lọt reply khi `HIDE`/`DELETE`, `comment_count` khớp chính xác 100%) với **thông lượng ghi đồng thời trên một bài viết đơn lẻ**.
+- **Phù hợp MVP**: Hoàn toàn phù hợp cho quy mô MVP của SmartShop (không cần thêm Redis distributed lock, queue bất đồng bộ hay thay đổi kiến trúc Modular Monolith hiện tại). Không đưa ra số liệu benchmark khi chưa chạy đo kiểm thực tế.
+
+#### 4.1.3. Quy trình Transaction 8 bước cho các thao tác cây comment
+Khi có lỗi validation, lỗi quyền hoặc exception SQL ở bất kỳ bước nào trước khi commit, Spring `@Transactional` sẽ **rollback toàn bộ** (trạng thái comment, `comment_count` và `social_moderation_logs` đều quay về nguyên trạng).
+
+| Bước | Tạo Comment / Reply | ADMIN `HIDE` (hoặc `RESOLVE_REPORT_HIDE`) | ADMIN `RESTORE` | Author `DELETE` |
+|---|---|---|---|---|
+| **1. Bắt đầu TX** | `@Transactional` | `@Transactional` | `@Transactional` | `@Transactional` |
+| **2. Thứ tự lấy khóa** | Lock `social_posts` `FOR UPDATE` → (nếu có `parentCommentId`) lock `parent` `FOR UPDATE` | Lock `social_posts` `FOR UPDATE` → lock `T` `FOR UPDATE` (nếu nhánh con, lock các node `VISIBLE` cùng `root_comment_id` theo `id ASC`) | Lock `social_posts` `FOR UPDATE` → lock các node cần kiểm tra/khôi phục theo `id ASC` (`T` + tổ tiên + các node cùng `hidden_by_log_id`) | Lock `social_posts` `FOR UPDATE` → lock `T` và nhánh hậu duệ cùng `root_comment_id` theo `id ASC` |
+| **3. Kiểm tra trạng thái & quyền** | User `ACTIVE`; `post.status == PUBLISHED`; nếu reply thì `parent.postId == postId && parent.status == VISIBLE` | Actor có `ROLE_ADMIN`; `post.status != DELETED`; `T.status == VISIBLE` (nếu không → `409`) | Actor có `ROLE_ADMIN`; `post.status != DELETED`; `T.status == HIDDEN`; mọi tổ tiên của `T` đều `VISIBLE` (nếu không → `409 ANCESTOR_COMMENT_NOT_VISIBLE`) | `T.authorUserId == actorUserId` (`403` nếu khác); `post.status != DELETED`; `T.status != DELETED` (`404` nếu đã xóa) |
+| **4. Truy vấn liên quan** | Tính `rootCommentId` & `depth = parent.depth + 1` | Thu thập `subtreeVisibleIds` từ `T` (bảo toàn node đã `DELETED`/`HIDDEN` trước đó) | Đọc `batchLogId = T.hiddenByLogId`; xác định các node `(id = T.id OR root_comment_id = effectiveRootId) AND status = 'HIDDEN' AND hidden_by_log_id = :batchLogId` | Thu thập `subtreeVisibleIds` và (nếu `T` đang `HIDDEN`) `subtreeHiddenIds` từ `T` |
+| **5. Cập nhật trạng thái** | `INSERT` bản ghi `social_comments` (`status = 'VISIBLE'`) | Ghi `social_moderation_logs` lấy `logId` → `UPDATE` `subtreeVisibleIds` sang `status = 'HIDDEN', hidden_by_log_id = :logId` | `UPDATE` các node khớp `batchLogId` về `status = 'VISIBLE', hidden_by_log_id = NULL` (đếm `restoredCount`) | `UPDATE` `subtreeVisibleIds ∪ subtreeHiddenIds` sang `status = 'DELETED', hidden_by_log_id = NULL, deleted_at = now` |
+| **6. Cập nhật `comment_count`** | `post.commentCount += 1` | `post.commentCount = max(0, post.commentCount - subtreeVisibleIds.size())` | `post.commentCount += restoredCount` | `post.commentCount = max(0, post.commentCount - subtreeVisibleIds.size())` (node vốn `HIDDEN` không trừ lại) |
+| **7. Ghi Audit Log** | Không | Đã ghi ở bước 5 (kèm cập nhật `social_reports` nếu `RESOLVE_REPORT_HIDE`) | Ghi 1 row `RESTORE` vào `social_moderation_logs` | Không |
+| **8. Commit / Rollback** | Commit (hoặc rollback toàn bộ nếu lỗi) | Commit (hoặc rollback toàn bộ nếu lỗi) | Commit (hoặc rollback toàn bộ nếu lỗi) | Commit (hoặc rollback toàn bộ nếu lỗi) |
+
+#### 4.1.4. Phân tích Race Conditions & Deadlock
+
+| Tình huống Race Condition | Nguy cơ nếu không kiểm soát | Cơ chế khóa & Transaction xử lý | Kết quả mong đợi | Khả năng Deadlock & Cách hạn chế |
+|---|---|---|---|---|
+| **1. Tạo reply đồng thời với `HIDE` cha** | Reply mới chèn ở trạng thái `VISIBLE` dưới cha đã `HIDDEN` | Cả 2 đều xin `social_posts FOR UPDATE` đầu tiên | Nếu `HIDE` chạy trước → `createComment` đọc lại `parent.status == HIDDEN` và trả `404`. Nếu `createComment` chạy trước → reply bị `HIDE` gom vào `subtreeVisibleIds` | Cùng lock 1 root coordinator `social_posts` trước → không tạo chu trình chờ trên cùng bài viết |
+| **2. Tạo reply đồng thời với `DELETE` cha** | Reply mới chèn dưới cha đã `DELETED`, `comment_count` sai | Cả 2 đều xin `social_posts FOR UPDATE` đầu tiên | Nếu `DELETE` chạy trước → `createComment` trả `404`. Nếu `createComment` chạy trước → `DELETE` xóa cả reply mới, `comment_count` khớp | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **3. Hai ADMIN cùng `HIDE` một comment** | Tạo 2 batch log trùng, trừ `comment_count` 2 lần | Admin 1 giữ `social_posts FOR UPDATE`, Admin 2 chờ | Admin 1 `HIDE` thành công (`-N`), Admin 2 đọc lại `T.status == HIDDEN` → từ chối `409`, không trừ thêm `comment_count` | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **4. `HIDE` cha đồng thời với `HIDE` một hậu duệ** | Trừ trùng `comment_count` hoặc ghi đè `hidden_by_log_id` | Tuần tự hóa qua `social_posts FOR UPDATE` | Nếu con `HIDE` trước (`log1`), khi cha `HIDE` (`log2`) chỉ lấy `VISIBLE` nên con & nhánh của con giữ nguyên `log1`. Nếu cha `HIDE` trước, con đọc lại `status == HIDDEN` → `409` | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **5. `RESTORE` cha đồng thời với `RESTORE` hậu duệ** | Cộng trùng `comment_count` hoặc khôi phục nhánh khi cha chưa `VISIBLE` | Tuần tự hóa qua `social_posts FOR UPDATE` | Nếu hậu duệ `RESTORE` trước khi cha đang `HIDDEN` → bị chặn `409 ANCESTOR_COMMENT_NOT_VISIBLE`. Nếu cha `RESTORE` trước cùng `batchLogId` → hậu duệ đã `VISIBLE` nên lần sau trả `409 COMMENT_NOT_HIDDEN` | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **6. `RESTORE` đồng thời với `DELETE`** | Comment vừa bị xóa lại bị `RESTORE` thành `VISIBLE` | Tuần tự hóa qua `social_posts FOR UPDATE` | Nếu `DELETE` trước → `RESTORE` đọc `status == DELETED` → `409`. Nếu `RESTORE` trước → `DELETE` xóa sạch sau đó | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **7. Hai request cùng cập nhật `comment_count`** | Lost update làm sai lệch `comment_count` | Mọi thay đổi `comment_count` đều nằm dưới `social_posts FOR UPDATE` | Cộng/trừ tuần tự chính xác tuyệt đối | Tuần tự hóa tại `social_posts FOR UPDATE` |
+| **8. Hai thao tác khóa nhiều comment theo thứ tự khác nhau** | Chu trình lock AB-BA giữa 2 transaction gây deadlock | Mọi thao tác đều lock `social_posts` trước và khi lock nhiều `social_comments` phải sort `id ASC` (`ORDER BY id ASC`) | Tránh đảo thứ tự khóa giữa các transaction | **Không khẳng định tuyệt đối 0% deadlock** ở tầng DB nếu về sau phát sinh luồng mới khóa ngoài quy chuẩn hoặc lock chéo nhiều bài viết; hạn chế tối đa bằng quy tắc 1 coordinator lock + sort `id ASC` |
 
 ### 4.2. Diff `mediaIds` khi `PUT /api/v1/social/posts/{postId}`
 1. Đọc danh sách `MediaLink` hiện tại của `(SOCIAL_POST, postId)`.
@@ -360,19 +402,14 @@ Tất cả endpoint trả về `ApiResponse<T>` (`success`, `message`, `errorCod
 ### 4.4. Nested Comment Tree, Tải theo nhánh & Cơ chế HIDE/RESTORE chính xác
 
 #### 4.4.1. Tạo và tải theo nhánh có giới hạn (MariaDB 10.4.32, không N+1, không `WITH RECURSIVE`)
-- **Tạo comment**:
-  - Nếu `parentCommentId == null`: `rootCommentId = null`, `depth = 0`.
-  - Nếu `parentCommentId != null`: lock `parent` → kiểm tra `parent.post.id == postId && parent.status == VISIBLE`; gán `rootCommentId = (parent.rootCommentId != null ? parent.rootCommentId : parent.id)`, `depth = parent.depth + 1`.
-- **Tải comment gốc có preview giới hạn (`GET /posts/{postId}/comments`)**:
-  1. Query 1: Phân trang comment gốc (`WHERE post_id = :postId AND parent_comment_id IS NULL AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`).
-  2. Query 2: Đếm số con trực tiếp cho các `rootIds` (`SELECT parent_comment_id, COUNT(*) FROM social_comments WHERE parent_comment_id IN (:rootIds) AND status = 'VISIBLE' GROUP BY parent_comment_id`).
-  3. Query 3 (nếu `replyLimit > 0`): Tải tối đa `replyLimit` con trực tiếp đầu tiên cho mỗi `rootId` bằng **1 query duy nhất** dùng `ROW_NUMBER() OVER (PARTITION BY parent_comment_id ORDER BY created_at ASC, id ASC)` (MariaDB 10.2.0+ hỗ trợ `ROW_NUMBER()`, tương thích 100% MariaDB 10.4.32).
-  4. Query 4 (nếu có preview replies): Đếm `directReplyCount` cho các preview reply IDs bằng `GROUP BY parent_comment_id` + batch-load `users` cho toàn bộ tác giả.
-  - Tổng cộng **tối đa 5 queries cố định** dù bài viết có hàng nghìn reply lồng nhau.
-- **Tải tiếp nhánh con (`GET /comments/{commentId}/replies`)**:
-  1. Kiểm tra `commentId` đang `VISIBLE` và bài viết cha đang `PUBLISHED`.
-  2. Query phân trang `WHERE parent_comment_id = :commentId AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`.
-  3. 1 query `GROUP BY parent_comment_id` để lấy `directReplyCount` cho các node con vừa trả + 1 query batch-load `users`.
+- **Tạo comment**: Thực hiện trong transaction đã lock `social_posts FOR UPDATE` (và lock `parent` `FOR UPDATE` nếu `parentCommentId != null`), kiểm tra `parent.post.id == postId && parent.status == VISIBLE`; gán `rootCommentId = (parent.rootCommentId != null ? parent.rootCommentId : parent.id)`, `depth = parent.depth + 1`.
+- **Bảng đếm chính xác số lượng Query ở API Comment & Replies**:
+
+| Trường hợp API | Thứ tự từng Query | Mục đích | Số Query tối đa |
+|---|---|---|---|
+| **1. `GET /posts/{postId}/comments` không có preview replies (`replyLimit = 0`)** | 1. `SELECT` trang comment gốc (`parent_comment_id IS NULL AND status = 'VISIBLE'`)<br>2. `SELECT COUNT(*)` tổng comment gốc cho `Page`<br>3. `SELECT parent_comment_id, COUNT(*) ... GROUP BY parent_comment_id` cho `rootIds` (nếu trang có ≥ 1 root)<br>4. `SELECT ... FROM users WHERE id IN (:userIds)` batch-load tác giả (nếu trang có ≥ 1 root) | Phân trang gốc + đếm `Page` + lấy `directReplyCount` + hydrate tác giả | **Tối đa 4 queries** *(2 queries nếu trang rỗng)* |
+| **2. `GET /posts/{postId}/comments` có preview replies (`replyLimit > 0`)** | 1. `SELECT` trang comment gốc<br>2. `SELECT COUNT(*)` tổng comment gốc cho `Page`<br>3. `SELECT parent_comment_id, COUNT(*) ... GROUP BY parent_comment_id` cho `rootIds`<br>4. `SELECT` tối đa `replyLimit` con trực tiếp của mỗi `rootId` dùng `ROW_NUMBER() OVER (PARTITION BY parent_comment_id ORDER BY created_at ASC, id ASC)`<br>5. `SELECT parent_comment_id, COUNT(*) ... GROUP BY parent_comment_id` cho các preview reply IDs (nếu có ≥ 1 preview)<br>6. `SELECT ... FROM users WHERE id IN (:allAuthorIds)` batch-load tác giả cho cả root & preview replies | Phân trang gốc + đếm `Page` + `directReplyCount` của root + preview replies + `directReplyCount` của preview + hydrate tác giả | **Tối đa 6 queries** *(cố định, không tăng theo số reply)* |
+| **3. `GET /comments/{commentId}/replies` (tải nhánh con)** | 1. `SELECT` comment `commentId` kèm `post` (kiểm tra `comment.status == VISIBLE` và `post.status == PUBLISHED`)<br>2. `SELECT` trang con trực tiếp (`WHERE parent_comment_id = :commentId AND status = 'VISIBLE'`)<br>3. `SELECT COUNT(*)` tổng con trực tiếp của `commentId` cho `Page`<br>4. `SELECT parent_comment_id, COUNT(*) ... GROUP BY parent_comment_id` cho `childIds` (nếu trang có ≥ 1 child)<br>5. `SELECT ... FROM users WHERE id IN (:childAuthorIds)` batch-load tác giả (nếu trang có ≥ 1 child) | Xác thực nhánh cha + phân trang 1 tầng con + đếm `Page` + `directReplyCount` của con + hydrate tác giả | **Tối đa 5 queries** *(cố định)* |
 
 #### 4.4.2. Cơ chế HIDE / RESTORE theo `hidden_by_log_id` (Phân biệt ẩn trực tiếp, ẩn dây chuyền & đã xóa)
 - **Lý do chọn `hidden_by_log_id` (FK → `social_moderation_logs.id`) trên `social_comments`**:
