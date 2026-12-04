@@ -564,4 +564,132 @@ class ChatDeleteRecallIntegrationTest {
             .filter(o -> o.getMedia().getId().equals(mediaId))
             .count()).isEqualTo(1);
     }
+
+    @Test
+    void concurrentDeleteForMeIsIdempotentWithoutRollbackOrDuplicate() throws Exception {
+        User uA = createUser("CUSTOMER", "DelForMe A");
+        User uB = createUser("CUSTOMER", "DelForMe B");
+        String tA = tokenFor(uA, "CUSTOMER");
+        String tB = tokenFor(uB, "CUSTOMER");
+
+        Long convId = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uB.getId())
+                .build()
+        ).conversation().getId();
+
+        Long mediaId = uploadChatImage(tA, "dup-del.jpg");
+        Long msgId = sendMediaMessage(tA, convId, "Concurrent delete for me", mediaId);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        Callable<Integer> call1 = () -> {
+            ready.countDown();
+            start.await();
+            return mockMvc.perform(delete("/api/v1/conversations/" + convId + "/messages/" + msgId)
+                    .header("Authorization", "Bearer " + tA))
+                .andReturn().getResponse().getStatus();
+        };
+        Callable<Integer> call2 = () -> {
+            ready.countDown();
+            start.await();
+            return mockMvc.perform(delete("/api/v1/conversations/" + convId + "/messages/" + msgId)
+                    .header("Authorization", "Bearer " + tA))
+                .andReturn().getResponse().getStatus();
+        };
+
+        Future<Integer> f1 = pool.submit(call1);
+        Future<Integer> f2 = pool.submit(call2);
+        ready.await();
+        start.countDown();
+
+        assertThat(f1.get()).isEqualTo(200);
+        assertThat(f2.get()).isEqualTo(200);
+        pool.shutdown();
+
+        long deletionCount = deletionRepository.findAll().stream()
+            .filter(d -> d.getMessage().getId().equals(msgId) && d.getUser().getId().equals(uA.getId()))
+            .count();
+        assertThat(deletionCount).isEqualTo(1);
+
+        // Participant B still sees the message
+        mockMvc.perform(get("/api/v1/conversations/" + convId + "/messages")
+                .header("Authorization", "Bearer " + tB))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content.length()").value(1));
+    }
+
+    @Test
+    void concurrentOpenReactivationAndDeleteConversationAreDeadlockFreeAndPreserveClearedHistory() throws Exception {
+        User uA = createUser("CUSTOMER", "React A");
+        User uB = createUser("CUSTOMER", "React B");
+        String tA = tokenFor(uA, "CUSTOMER");
+
+        Long convId = chatService.openOrCreateConversation(
+            uA.getId(),
+            CreateConversationRequest.builder()
+                .senderIdentityType(ChatIdentityType.USER)
+                .targetIdentityType(ChatIdentityType.USER)
+                .targetId(uB.getId())
+                .build()
+        ).conversation().getId();
+
+        Long mediaId = uploadChatImage(tA, "old-react.jpg");
+        Long oldMsgId = sendMediaMessage(tA, convId, "Old history", mediaId);
+
+        // uA deletes conversation first -> sets deletedAt & clearedBeforeMessageId = oldMsgId
+        mockMvc.perform(delete("/api/v1/conversations/" + convId)
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        String openPayload = "{\"senderIdentityType\":\"USER\",\"targetIdentityType\":\"USER\",\"targetId\":" + uB.getId() + "}";
+
+        Callable<Integer> reopenCall = () -> {
+            ready.countDown();
+            start.await();
+            return mockMvc.perform(post("/api/v1/conversations")
+                    .header("Authorization", "Bearer " + tA)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(openPayload))
+                .andReturn().getResponse().getStatus();
+        };
+        Callable<Integer> deleteCall = () -> {
+            ready.countDown();
+            start.await();
+            return mockMvc.perform(delete("/api/v1/conversations/" + convId)
+                    .header("Authorization", "Bearer " + tA))
+                .andReturn().getResponse().getStatus();
+        };
+
+        Future<Integer> f1 = pool.submit(reopenCall);
+        Future<Integer> f2 = pool.submit(deleteCall);
+        ready.await();
+        start.countDown();
+
+        assertThat(f1.get()).isEqualTo(200);
+        assertThat(f2.get()).isEqualTo(200);
+        pool.shutdown();
+
+        var participantA = participantRepository.findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(convId)
+            .stream()
+            .filter(p -> p.getUser().getId().equals(uA.getId()))
+            .findFirst()
+            .orElseThrow();
+        assertThat(participantA.getClearedBeforeMessageId()).isEqualTo(oldMsgId);
+
+        // Old history must never reappear
+        mockMvc.perform(get("/api/v1/conversations/" + convId + "/messages")
+                .header("Authorization", "Bearer " + tA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content.length()").value(0));
+    }
 }

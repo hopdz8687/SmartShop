@@ -37,6 +37,7 @@ import com.smartshop.modules.user.entity.UserRole;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -202,7 +203,7 @@ public class ChatService {
                     true
                 );
             });
-        } catch (DataIntegrityViolationException ex) {
+        } catch (DataIntegrityViolationException | CannotAcquireLockException ex) {
             pairKeyForCatch = readOnlyTx.execute(status ->
                 resolveAndValidateIdentities(actorUserId, actorRoles, spec).pairKey()
             );
@@ -436,18 +437,11 @@ public class ChatService {
             return;
         }
 
-        User actor = userRepository.findById(userId)
+        userRepository.findById(userId)
             .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
             .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Active user not found"));
 
-        try {
-            messageUserDeletionRepository.saveAndFlush(MessageUserDeletion.builder()
-                .message(message)
-                .user(actor)
-                .build());
-        } catch (DataIntegrityViolationException ignored) {
-            // Concurrent duplicate delete-for-me is idempotent
-        }
+        messageUserDeletionRepository.insertIgnore(messageId, userId, LocalDateTime.now());
     }
 
     @Transactional
@@ -789,24 +783,44 @@ public class ChatService {
         Long actorUserId,
         boolean reactivateIfDeleted
     ) {
-        return conversationRepository.findByParticipantPairKey(pairKey)
-            .flatMap(conv -> {
-                List<ConversationParticipant> participants = participantRepository
-                    .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conv.getId());
-                for (ConversationParticipant p : participants) {
-                    if (p.getUser().getId().equals(actorUserId) && p.getDeletedAt() != null) {
-                        if (!reactivateIfDeleted) {
+        if (!reactivateIfDeleted) {
+            return conversationRepository.findByParticipantPairKey(pairKey)
+                .flatMap(conv -> {
+                    List<ConversationParticipant> participants = participantRepository
+                        .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conv.getId());
+                    for (ConversationParticipant p : participants) {
+                        if (p.getUser().getId().equals(actorUserId) && p.getDeletedAt() != null) {
                             return Optional.empty();
                         }
-                        p.setDeletedAt(null);
-                        participantRepository.saveAndFlush(p);
                     }
+                    Message lastMsg = findLatestMessageMap(actorUserId, List.of(conv.getId())).get(conv.getId());
+                    return Optional.of(new ConversationOpenResult(
+                        ConversationResponse.from(conv, participants, actorUserId, lastMsg),
+                        false
+                    ));
+                });
+        }
+
+        return conversationRepository.findByParticipantPairKey(pairKey)
+            .map(existing -> {
+                Conversation conv = conversationRepository.lockByIdForUpdate(existing.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("CONVERSATION_NOT_FOUND", "Conversation not found"));
+                List<ConversationParticipant> lockedParticipants = participantRepository
+                    .lockByConversationIdOrderBySlotAsc(conv.getId());
+                ConversationParticipant actorParticipant = validateMemberFromParticipants(lockedParticipants, actorUserId);
+
+                if (actorParticipant.getDeletedAt() != null) {
+                    actorParticipant.setDeletedAt(null);
+                    participantRepository.saveAndFlush(actorParticipant);
                 }
+
+                List<ConversationParticipant> hydratedParticipants = participantRepository
+                    .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conv.getId());
                 Message lastMsg = findLatestMessageMap(actorUserId, List.of(conv.getId())).get(conv.getId());
-                return Optional.of(new ConversationOpenResult(
-                    ConversationResponse.from(conv, participants, actorUserId, lastMsg),
+                return new ConversationOpenResult(
+                    ConversationResponse.from(conv, hydratedParticipants, actorUserId, lastMsg),
                     false
-                ));
+                );
             });
     }
 
