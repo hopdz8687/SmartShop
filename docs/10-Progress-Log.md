@@ -2541,4 +2541,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Trạng thái**: Chưa commit/push, chờ review độc lập.
 
-### TASK: SOCIAL-FE-02 – Foundation, API Client, Validation & Routing
+### TASK: SOCIAL-FE-02 – Foundation, API Client, Validation & Routing (05/12/2026)
+- **Commit**: `8fb56c60939f2af1018d9dcff376c1d604193994`.
+- **Phạm vi đã triển khai**:
+  - Tạo mới: [socialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/socialApi.js), [adminSocialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/adminSocialApi.js), [socialFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/social/utils/socialFormatters.js), [SocialRoutePlaceholders.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/pages/SocialRoutePlaceholders.jsx).
+  - Chỉnh sửa: [mediaValidation.js](file:///c:/Projects/SmartShop/frontend/src/features/media/utils/mediaValidation.js), [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx), [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js).
+  - Nội dung chính: Social & Admin Social API clients dùng `apiClient`, bổ sung `SOCIAL_POST` vào media validation, formatters thuần cho Social Feed, khai báo routing (`/feed`, `/feed/posts/:postId`, `/feed/me`, `/feed/create`, `/feed/posts/:postId/edit`, `/admin/social`) và navigation phân quyền theo role.
+- **Kiểm thử & build (kết quả do Agent báo cáo)**:
+  - `npm run lint`: exit code `0`, `0` errors, `4` warnings có sẵn ở các file khác.
+  - `npm run build`: exit code `0`, build thành công.
+  - Ghi chú: Chưa có unit test runner riêng trong frontend.
+- **Trạng thái**: Đã push, đang chờ review độc lập.
