@@ -1,15 +1,15 @@
 # SOCIAL-00 – PHÂN TÍCH VÀ THIẾT KẾ KỸ THUẬT MODULE SOCIAL FEED
 
-**Phiên bản:** 1.0 – Technical Analysis  
+**Phiên bản:** 1.1 – Technical Analysis (Synced with LOCKED Business Decisions)  
 **Ngày lập:** 04/12/2026  
 **Căn cứ nghiệp vụ:** [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md)  
-**Trạng thái:** Tài liệu phân tích kỹ thuật (READ-ONLY ANALYSIS) — chưa triển khai code hay migration  
+**Trạng thái:** Tài liệu phân tích kỹ thuật (READ-ONLY ANALYSIS) — đã đồng bộ quyết định LOCKED & kết quả Design Review (`docs/22`), chưa triển khai code hay migration  
 
 > **Quy ước ký hiệu nguồn thông tin trong tài liệu:**
 > - **[Đã xác minh trong source code]**: Đã đọc trực tiếp file/class/method thực tế trong repository.
-> - **[Được ghi trong tài liệu]**: Tham chiếu từ `AGENTS.md`, `README.md`, hoặc `docs/*`.
-> - **[Đề xuất mới]**: Kiến trúc, schema, API hoặc thuật toán đề xuất cho module Social Feed.
-> - **[Chưa xác minh]**: Chưa có điều kiện kiểm tra trực tiếp ở thời điểm phân tích (ví dụ cấu hình hạ tầng runtime).
+> - **[Quyết định LOCKED]**: Quyết định nghiệp vụ đã được chủ dự án phê duyệt.
+> - **[Đề xuất kỹ thuật]**: Kiến trúc, schema, API hoặc thuật toán đề xuất cho module Social Feed.
+> - **[Vấn đề kỹ thuật còn mở]**: Rủi ro/chi tiết kỹ thuật cần lưu ý hoặc quyết định cấu hình khi triển khai.
 
 ---
 
@@ -30,7 +30,7 @@
    - `SecurityConfig.securityFilterChain(...)` đã có pattern `permitAll()` cho endpoint đọc công khai (`GET /api/v1/videos/feed`, `GET /api/v1/products/{id}`, ...) và phân quyền theo role (`CUSTOMER`, `SELLER`, `ADMIN`) cho các endpoint ghi.
    - `CustomUserDetails` cung cấp `userId` và `roleNames` trực tiếp cho Controller.
 2. **Store & Seller** **[Đã xác minh trong source code]**:
-   - `StoreRepository.findByUserId(Long userId)` và `findByIdAndStatusAndDeletedAtIsNull(Long id, StoreStatus status)` ([StoreRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/store/repository/StoreRepository.java)) cho phép backend tự suy ra Store duy nhất của Seller (tuân thủ quy tắc MVP: 1 Seller sở hữu tối đa 1 Store), không cần tin `storeId` từ client.
+   - Theo quyết định LOCKED, Social Feed **không** dùng danh tính `STORE` nên không cần ánh xạ `Store` cho tác giả bài viết/bình luận. Tuy nhiên `StoreRepository` và `Product.store` vẫn được dùng gián tiếp qua `ProductService.getEligiblePublicProduct(...)` để xác minh Store của sản phẩm gắn thẻ đang `ACTIVE`.
 3. **Catalog / Product & ProductVariant** **[Đã xác minh trong source code]**:
    - `ProductService.getEligiblePublicProduct(Long productId)` ([ProductService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/service/ProductService.java#L140-L144)) gọi `ProductRepository.findActivePublicById(id)` ([ProductRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/catalog/repository/ProductRepository.java#L25-L35)) kiểm tra đồng thời `product.deletedAt IS NULL`, `product.status = 'ACTIVE'`, `store.deletedAt IS NULL`, `store.status = 'ACTIVE'`, `category.status = 'ACTIVE'`.
    - `VideoService.hydrateVideos(...)` ([VideoService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/video/service/VideoService.java#L216-L338)) đã có sẵn pattern batch-load `minPrice` từ `ProductVariantRepository.findByProductIdInAndStatus(..., VariantStatus.ACTIVE)` và `primaryImageUrl` từ `ProductImageRepository` + fallback `MediaLink` (`PRODUCT_IMAGE`), tránh N+1.
@@ -50,11 +50,11 @@
 1. Chưa có module `social` trong Backend (`modules/social`) và Frontend (`features/social`).
 2. `MediaPurpose` ([MediaPurpose.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/entity/MediaPurpose.java)) và `MediaEntityType` ([MediaEntityType.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/entity/MediaEntityType.java)) chưa có giá trị cho Social Post (ví dụ `SOCIAL_POST`).
 3. `MediaValidationService.resolveVisibility(...)` và `validatePurposeCompatibility(...)`, `MediaLinkService.lockAndAuthorizeTargetEntity(...)`, `isPurposeCompatibleWithEntityType(...)`, `maxAllowedForPurposeAndType(...)` chưa có nhánh cho Social Post.
-4. Chưa có cơ chế bảng/service hỗ trợ: multi-identity author (`USER` / `STORE` / `ADMIN`) cho bài đăng công khai, nhiều sản phẩm gắn trên 1 bài viết (Video hiện chỉ gắn tối đa 1 `product_id`), 6 loại cảm xúc (`LIKE`, `LOVE`, `HAHA`, `WOW`, `SAD`, `ANGRY`), reply bình luận, share nội bộ, report & moderation cho bài viết/bình luận, và thuật toán xếp hạng Feed kết hợp độ mới + tương tác.
+4. Chưa có cơ chế bảng/service hỗ trợ: bài viết công khai (`USER`/`ADMIN`), nhiều sản phẩm gắn trên 1 bài viết (tối đa 5, trong khi Video hiện chỉ gắn tối đa 1 `product_id`), 6 loại cảm xúc (`LIKE`, `LOVE`, `HAHA`, `WOW`, `SAD`, `ANGRY`), cây bình luận nhiều cấp (nested comment tree), share nội bộ, report & moderation cho bài viết/bình luận, và thuật toán xếp hạng Feed kết hợp độ mới + tương tác.
 5. Chưa có rate limiting ở tầng ứng dụng/API gateway **[Đã xác minh trong source code]**: tìm kiếm toàn bộ `backend/src` chưa có filter/interceptor rate limit chung cho bài đăng/bình luận/upload.
 
 ### A.4. Những hạn chế kỹ thuật cần lưu ý
-1. **Không tự động trích xuất thời lượng video (duration) ở Backend** **[Đã xác minh trong source code]**: `MediaValidationService` kiểm tra magic header + size (tối đa 50 MB), không chạy `ffprobe`/parser container MP4/WebM để đọc duration. Nếu nghiệp vụ yêu cầu giới hạn thời lượng video (ví dụ 60s), cần chốt rõ: kiểm tra ở Frontend metadata + giới hạn dung lượng 50 MB ở Backend, hoặc bổ sung parser riêng.
+1. **Không giới hạn thời lượng video** **[Quyết định LOCKED] & [Đã xác minh trong source code]**: `MediaValidationService` kiểm tra magic header + dung lượng (tối đa 50 MB), không trích xuất duration. Chủ dự án đã chốt **không giới hạn thời lượng video** trong MVP.
 2. **File `MediaUploadProperties.userTempMaxFiles = 20`** **[Đã xác minh trong source code]**: User chỉ giữ tối đa 20 file `UPLOADING` / `PENDING_ATTACH` cùng lúc; Frontend phải gọi cleanup/bỏ qua hoặc người dùng upload xong gắn ngay vào bài viết.
 3. **Database tương thích MariaDB 10.4+ (XAMPP)** **[Được ghi trong tài liệu]**: Không dùng tính năng đặc thù MySQL 8.0-only (như `CHECK` phức tạp hoặc `JSON_TABLE` nếu MariaDB bản cũ không hỗ trợ). Cần viết SQL DDL & native query tương thích cả MariaDB 10.4+ và MySQL 8.
 4. **Hạ tầng R2 runtime** **[Chưa xác minh]**: Cấu hình CORS/CDN cache header thực tế trên bucket public Cloudflare R2 phụ thuộc môi trường deploy ngoài repo.
@@ -63,21 +63,19 @@
 
 ## B. ĐỐI CHIẾU NGHIỆP VỤ (`docs/20-Social-Feed-Business-Design.md`)
 
-| Hạng mục | Phân loại | Phân tích đối chiếu với hệ thống hiện tại |
+| Hạng mục | Trạng thái | Phân tích đối chiếu với hệ thống hiện tại |
 |---|---|---|
-| **Vai trò USER, STORE, ADMIN, GUEST** | **Đã rõ & có thể triển khai** | Khớp `SecurityConfig` (`CUSTOMER`, `SELLER`, `ADMIN`, `permitAll()`). `STORE` là danh tính cửa hàng suy từ tài khoản `SELLER` qua `StoreRepository.findByUserId(...)` và phải xác minh `store.status == ACTIVE && deletedAt == null`. |
-| **Quyền đăng bài, sửa, xóa, xem** | **Đã rõ & có thể triển khai** | Xem công khai (`PUBLIC`). Chủ sở hữu bài viết (hoặc Seller sở hữu Store của bài `STORE`) mới được sửa/xóa; ADMIN không mạo danh USER/STORE. |
-| **Reaction (6 biểu cảm)** | **Đã rõ & có thể triển khai** | `LIKE`, `LOVE`, `HAHA`, `WOW`, `SAD`, `ANGRY`. Ràng buộc `UNIQUE (post_id, user_id)` giải quyết 1 user = 1 reaction/bài, đổi hoặc gỡ reaction an toàn đồng thời. |
-| **Comment & 1-level Reply** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` đề xuất MVP 1 cấp reply (`parent_comment_id`), mục 8 hỏi có giới hạn 1 cấp hay nhiều cấp. Kỹ thuật 1 cấp rất gọn với `parent_comment_id` + `root_comment_id` (hoặc tự tham chiếu 1 tầng); nhiều cấp đòi hỏi CTE/closure table. |
-| **Product Tagging** | **Đã rõ & có thể triển khai** | `STORE` chỉ gắn sản phẩm thuộc `store.id` của mình; `USER`/`ADMIN` gắn bất kỳ sản phẩm hợp lệ trong Public Catalog (`ProductService.getEligiblePublicProduct`). Khi sản phẩm bị ẩn/ngừng kinh doanh, lúc hydrate trả trạng thái ẩn/ngừng bán hoặc ẩn thẻ sản phẩm mà không làm hỏng bài viết. Cần chốt thêm **số lượng sản phẩm tối đa trên 1 bài viết** (đề xuất MVP: tối đa 5). |
-| **Feed mixed ranking** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` chưa chốt công thức/trọng số cụ thể giữa độ mới và tương tác, và cần lưu ý tương tác với **keyset/offset pagination** để tránh trùng hoặc sót bài khi điểm số thay đổi theo thời gian thực. |
-| **Share nội bộ & link công khai** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` mục 3.7 nêu MVP chia sẻ nội bộ + link công khai + đếm lượt share, nhưng mục 8 liệt kê lại là điểm cần chốt. Về kỹ thuật: link công khai là route `/feed/posts/{postId}` trên Frontend; còn "chia sẻ nội bộ" cần chốt rõ là **repost thành bài viết mới (quote/repost)** hay **chỉ đếm lượt share + copy link** (hoặc gửi vào Chat). |
-| **Moderation & Audit Log** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` mục 8 hỏi bài viết mới **hiển thị ngay (post-moderation)** hay **chờ ADMIN duyệt (pre-moderation)**. Thiết kế hiện tại của Review & Video trong SmartShop đều dùng **hiển thị ngay + Report/Hide/Unhide + Audit Log**. |
-| **Media & Public Access** | **Có rủi ro cần giải quyết** | `docs/20` yêu cầu *"Không công khai media chưa được gắn vào bài viết"*. Hiện tại `MediaService.uploadMedia` trả `publicUrl` ngay khi trạng thái là `PENDING_ATTACH` với key `public/...` trên R2 public bucket **[Đã xác minh trong source code]**. Nếu `publicBucket` cho phép truy cập trực tiếp không qua signed URL, ai biết `storageKey` (UUID) đều có thể tải trước khi attach. Rủi ro thực tế là thấp vì key chứa `UUID.randomUUID()`, nhưng cần ghi nhận rõ ràng (không thể chặn 100% ở R2 public bucket nếu đã upload thẳng vào `publicBucket`, trừ khi upload vào private rồi copy sang public khi attach — vốn phát sinh chi phí/độ trễ không cần thiết cho MVP). |
-| **Xóa nội dung & dữ liệu liên quan** | **Cần bổ sung quyết định nghiệp vụ** | `SOCIAL-BR-14` yêu cầu không để dữ liệu tương tác tồn tại như dữ liệu hợp lệ sau khi nội dung cha bị xóa. Cần chốt: **Soft Delete** (`deleted_at` + status `DELETED`) cho Post & Comment để giữ audit moderation log, đồng thời detach & dọn media qua `MediaLinkService.detachMedia` hay giữ media nếu bài đang bị điều tra vi phạm. |
-| **Tương tác dưới danh nghĩa STORE** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` mục 2.2 cho phép STORE *"Đăng bài dưới danh nghĩa cửa hàng"* và *"Tương tác và phản hồi bình luận"*. Cần chốt: khi Seller thả reaction hoặc bình luận ở bài viết, họ tương tác với tư cách `USER` cá nhân hay có thể chọn danh tính `STORE` (như Chat `senderIdentityType`)? |
-| **Giới hạn media trên 1 bài viết** | **Cần bổ sung quyết định nghiệp vụ** | `docs/20` mục 8 yêu cầu chốt số ảnh, số video, dung lượng, thời lượng. Hiện `MediaValidationService` khóa 5 MB/ảnh, 50 MB/video; `MediaLinkService` dùng giới hạn 5 ảnh + 1 video (tổng tối đa 5 tệp với `MESSAGE`) cho các entity hỗn hợp. |
-| **Thông báo tương tác** | **Cần bổ sung quyết định nghiệp vụ** | SmartShop hiện chưa có module Notification chung (`modules/` không có `notification`). Đề xuất hoãn sang giai đoạn sau để không phình scope MVP. |
+| **Vai trò USER, ADMIN, GUEST** | **LOCKED – Sẵn sàng triển khai** | Khớp `SecurityConfig` (`CUSTOMER`, `SELLER`, `ADMIN`, `permitAll()`). Chỉ sử dụng danh tính cá nhân `USER`; Seller đăng bài và tương tác bằng tài khoản `USER` của mình (không có danh tính `STORE`). ADMIN giữ quyền đăng bài thông báo và quyền kiểm duyệt (`HIDE`/`RESTORE`). |
+| **Quyền đăng bài, sửa, xóa, xem** | **LOCKED – Sẵn sàng triển khai** | Xem công khai (`PUBLIC`). Chủ sở hữu (`author_user_id`) mới được sửa/xóa bài viết của mình; ADMIN không sửa/xóa qua luồng tác giả mà chỉ kiểm duyệt. |
+| **Reaction (6 biểu cảm)** | **LOCKED – Sẵn sàng triển khai** | `LIKE`, `LOVE`, `HAHA`, `WOW`, `SAD`, `ANGRY`. Ràng buộc `UNIQUE (post_id, user_id)` giải quyết 1 user = 1 reaction/bài, đổi hoặc gỡ reaction an toàn đồng thời. |
+| **Comment & Nested Tree** | **LOCKED – Sẵn sàng triển khai** | Hỗ trợ trả lời **không giới hạn cấp độ** (nested comment tree). Xóa/ẩn bình luận cha sẽ ẩn/xóa toàn bộ chuỗi hậu duệ bên dưới và trừ tương ứng `comment_count`. Thiết kế truy vấn dùng `root_comment_id` + `parent_comment_id` + `depth` tương thích MariaDB 10.4.32, tránh N+1. |
+| **Product Tagging** | **LOCKED – Sẵn sàng triển khai** | Tối đa **5 sản phẩm/bài viết**. Mọi `USER` (bao gồm Seller) và `ADMIN` đều gắn được sản phẩm công khai hợp lệ qua `ProductService.getEligiblePublicProduct(...)` (không còn giới hạn theo Store vì không có danh tính `STORE`). |
+| **Feed mixed ranking & Latest** | **LOCKED – Sẵn sàng triển khai** | Hỗ trợ 2 chế độ: `RANKED` (mặc định, kết hợp độ mới & tương tác) và `LATEST` (mới nhất). Dùng tie-breaker tất định `ORDER BY score DESC, created_at DESC, id DESC`. |
+| **Share nội bộ & link công khai** | **LOCKED – Cần lưu ý chống spam** | Copy link công khai (`/feed/posts/{postId}`) và ghi nhận `social_post_shares`. **Mỗi lần chia sẻ hợp lệ đều tăng `share_count`** (kể cả cùng 1 USER nhiều lần). Cần áp dụng rate limiting để tránh spam điểm Feed. |
+| **Moderation & Audit Log** | **LOCKED – Sẵn sàng triển khai** | Hiển thị ngay sau khi đăng (Post-moderation). Người dùng báo cáo qua `social_reports`; ADMIN ẩn/khôi phục và ghi `social_moderation_logs`. |
+| **Media & Public Access** | **LOCKED – Còn lưu ý hạ tầng** | Tối đa **5 file/bài** (tối đa **5 ảnh** và **1 video**, được kết hợp, tổng ≤ 5). Ảnh ≤ 5 MB, video ≤ 50 MB, **không giới hạn thời lượng**. `MediaService.uploadMedia` cấp `publicUrl` (`UUID`) trên `publicBucket` từ lúc `PENDING_ATTACH` — chấp nhận cho MVP. |
+| **Xóa bài viết & Cleanup Media** | **LOCKED – Sẵn sàng triển khai** | Soft delete bài viết (`DELETED`) và **detach/xóa media ngay** qua `MediaLinkService.detachMedia` kể cả khi đang có report `PENDING`; vẫn giữ dữ liệu `social_reports` & `social_moderation_logs` phục vụ kiểm toán. |
+| **Thông báo tương tác** | **LOCKED – Hoãn khỏi MVP** | Không triển khai Notification trong Social Feed MVP. |
 
 ---
 
@@ -102,32 +100,43 @@ Tuân thủ Modular Monolith hiện hành, đặt tại `backend/src/main/java/c
   - Tách biệt Entity JPA và Request/Response DTO (không expose JPA entity ra Controller).
 
 ### C.2. Tích hợp với các module hiện tại
-- **`user` & `store`**: Xác thực author `USER`/`ADMIN` từ `UserRepository`; với author `STORE`, backend tự resolve `StoreRepository.findByUserId(actorUserId)` và kiểm tra `StoreStatus.ACTIVE && deletedAt == null`.
-- **`catalog`**: Xác minh `productId` qua `ProductService.getEligiblePublicProduct(productId)`; nếu author là `STORE`, kiểm tra thêm `product.getStore().getId().equals(authorStore.getId())`. Khi hydrate Feed/Detail, batch-load trạng thái sản phẩm, `minPrice` từ `ProductVariantRepository`, ảnh chính từ `ProductImageRepository` + `MediaLinkRepository` (tái sử dụng pattern của `VideoService`).
+- **`user`**: Tác giả bài viết và bình luận gắn trực tiếp với `author_user_id` (`UserRepository`), áp dụng thống nhất cho mọi `CUSTOMER`, `SELLER` và `ADMIN` (không còn danh tính `STORE`).
+- **`catalog`**: Xác minh mỗi `productId` qua `ProductService.getEligiblePublicProduct(productId)` (tối đa 5 sản phẩm/bài). Khi hydrate Feed/Detail, batch-load trạng thái sản phẩm, `minPrice` từ `ProductVariantRepository`, ảnh chính từ `ProductImageRepository` + `MediaLinkRepository` (tái sử dụng pattern của `VideoService`).
 - **`media`**:
   - Mở rộng `MediaPurpose.SOCIAL_POST` (visibility `PUBLIC`, cho phép `IMAGE` + `VIDEO`) và `MediaEntityType.SOCIAL_POST`.
   - Gọi `MediaLinkService.attachMedia(...)` và `MediaLinkService.detachMedia(...)` trong cùng transaction ghi bài viết.
 
 ### C.3. Luồng xử lý chính & Transaction Boundaries
 1. **Tạo bài viết (`@Transactional` trong `SocialPostService.createPost`)**:
-   - Validate input (ít nhất phải có `content` không rỗng hoặc `mediaIds` không rỗng; độ dài `content`; giới hạn số `mediaIds` và `productIds`).
-   - Resolve & verify danh tính tác giả (`USER` / `STORE` / `ADMIN`).
-   - Verify toàn bộ `productIds` (tồn tại, public catalog eligible, và thuộc `storeId` nếu tác giả là `STORE`).
-   - Lưu `SocialPost` (flush để lấy `postId`) + lưu `SocialPostProduct`.
-   - Gọi `mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, attachItems)`. Nếu attach lỗi (media không thuộc user, sai purpose, đã gắn nơi khác, vượt quota) → rollback toàn bộ `SocialPost` & `SocialPostProduct`.
-2. **Sửa bài viết (`@Transactional`)**:
-   - Lock `SocialPost` (`SELECT ... FOR UPDATE`), kiểm tra ownership và bài viết chưa bị xóa (`status != DELETED`).
+   - Validate input (ít nhất phải có `content` không rỗng hoặc `mediaIds` không rỗng; `content <= 5000`; tối đa 5 `mediaIds` gồm ≤ 5 ảnh và ≤ 1 video; tối đa 5 `productIds`).
+   - Verify tài khoản tác giả đang `ACTIVE` (`authorUserId` lấy từ `CustomUserDetails`, tuyệt đối không nhận từ client).
+   - Verify toàn bộ `productIds` tồn tại và đủ điều kiện Public Catalog (`ProductService.getEligiblePublicProduct`).
+   - Lưu `SocialPost` (`status = 'PUBLISHED'`, flush để lấy `postId`) + lưu `SocialPostProduct`.
+   - Gọi `mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, attachItems)`. Nếu attach lỗi → rollback toàn bộ `SocialPost` & `SocialPostProduct`.
+2. **Sửa bài viết (`@Transactional` trong `SocialPostService.updatePost`)**:
+   - Lock `SocialPost` (`SELECT ... FOR UPDATE`), kiểm tra `author_user_id == actorUserId` và `status != 'DELETED'`.
    - Cập nhật `content`, `edited_at`.
-   - Đồng bộ `SocialPostProduct` (thêm/xóa tag sản phẩm).
-   - Đồng bộ media: xác định `toDetach` và `toAttach` → gọi `mediaLinkService.detachMedia(...)` và `mediaLinkService.attachMedia(...)` theo thứ tự tránh vi phạm giới hạn tạm.
-3. **Xóa bài viết (`@Transactional`)**:
-   - Lock `SocialPost`, kiểm tra ownership (hoặc quyền xóa của tác giả).
-   - Chuyển `status = DELETED`, `deleted_at = now` (Soft Delete để giữ tính toàn vẹn cho report/moderation log).
-   - Detach toàn bộ `MediaLink` của bài viết qua `mediaLinkService.detachMedia(...)` (tự động đưa vào `media_delete_outbox` để xóa file trên R2).
-4. **Thả cảm xúc (`@Transactional`)**:
-   - Lock/kiểm tra `SocialPost` đang `PUBLISHED` (`deleted_at IS NULL`).
-   - Nếu user đã có reaction với cùng `reactionType` (khi gọi toggle) hoặc gọi `DELETE`: xóa row; nếu khác `reactionType`: update; nếu chưa có: insert (kết hợp xử lý race condition `UNIQUE(post_id, user_id)`).
-   - Cập nhật counter cache (nếu dùng denormalized counters trên `social_posts` cho Feed ranking) đồng bộ trong transaction hoặc tính lại an toàn.
+   - Đồng bộ `SocialPostProduct` (diff/replace theo thứ tự mới, tối đa 5 sản phẩm).
+   - **Đồng bộ Media (diff `mediaIds`)**: tránh gọi `attachMedia` cho media đã gắn (vốn sẽ bị `MediaLinkService` ném `409 MEDIA_ALREADY_ATTACHED`):
+     1. `toDetach`: các `mediaId` đang gắn với `postId` nhưng không nằm trong `requestedMediaIds` → gọi `mediaLinkService.detachMedia(...)` **trước** để giải phóng slot.
+     2. `toKeep`: các `mediaId` đã gắn với chính `postId` → cập nhật `displayOrder` trực tiếp trên `MediaLink`.
+     3. `toAttach`: các `mediaId` mới → gọi `mediaLinkService.attachMedia(...)` (kiểm tra ownership, `PENDING_ATTACH`, tổng ≤ 5, ảnh ≤ 5, video ≤ 1).
+   - Kiểm tra bất biến sau cùng: bài viết phải còn ít nhất `content` không rỗng hoặc 1 media.
+3. **Xóa bài viết (`@Transactional` trong `SocialPostService.deletePost`)**:
+   - Lock `SocialPost`, kiểm tra `author_user_id == actorUserId`.
+   - Chuyển `status = 'DELETED'`, `deleted_at = now` (Soft Delete để giữ tính toàn vẹn cho `social_reports` & `social_moderation_logs`).
+   - Detach toàn bộ `MediaLink` của bài viết qua `mediaLinkService.detachMedia(...)` ngay lập tức (kể cả khi đang có report `PENDING` theo Quyết định LOCKED #6), đưa vào `media_delete_outbox` để xóa file trên R2.
+4. **Thả cảm xúc (`@Transactional` trong `SocialReactionService`)**:
+   - Lock `SocialPost` bằng `lockByIdForUpdate(postId)` (hoặc lock tương đương) → kiểm tra `status == 'PUBLISHED' && deletedAt == null`.
+   - Kiểm tra reaction hiện tại của `userId`:
+     - Nếu chưa có và gọi `PUT`: insert mới và tăng `reaction_count` (`+1`).
+     - Nếu đã có và gọi `PUT` với `reactionType` khác: cập nhật `reaction_type` (`reaction_count` giữ nguyên `+0`).
+     - Nếu đã có và gọi `PUT` với cùng `reactionType`: idempotent (`+0`).
+     - Nếu gọi `DELETE`: xóa row nếu tồn tại và giảm `reaction_count` (`-1`, tối thiểu 0); idempotent nếu chưa có.
+   - Không bắt `DataIntegrityViolationException` trong cùng `@Transactional` để tránh làm transaction bị `rollback-only`.
+5. **Bình luận & Xóa chuỗi bình luận (`@Transactional` trong `SocialCommentService`)**:
+   - Tạo bình luận: lock `SocialPost` `FOR UPDATE`, kiểm tra `PUBLISHED`; nếu có `parentCommentId`, lock `parent` kiểm tra thuộc cùng `postId` và đang `VISIBLE`, tính `rootCommentId = parent.rootCommentId != null ? parent.rootCommentId : parent.id` và `depth = parent.depth + 1`. Lưu comment và tăng `social_posts.comment_count` lên `1`.
+   - Xóa bình luận bởi tác giả (hoặc ADMIN `HIDE`): lock `SocialPost` `FOR UPDATE` (tránh deadlock và đồng bộ `comment_count`), tìm comment mục tiêu và **toàn bộ hậu duệ đang `VISIBLE`** (nếu là comment gốc: query theo `root_comment_id = :id AND status = 'VISIBLE'`; nếu là nhánh con: tải các node `VISIBLE` cùng `root_comment_id` và duyệt cây trong bộ nhớ hoặc dùng `WITH RECURSIVE` trên MariaDB 10.4.32), cập nhật `status = 'DELETED'` (hoặc `'HIDDEN'`), và trừ đúng tổng số lượng node bị ẩn/xóa khỏi `social_posts.comment_count`.
 
 ---
 
@@ -144,13 +153,11 @@ Theo SQL DDL v2.1 và Flyway `V1`–`V13`:
 
 1. **`social_posts`**
    - `id` `BIGINT AUTO_INCREMENT PRIMARY KEY`
-   - `author_user_id` `BIGINT NOT NULL` — FK → `users(id)` (luôn ghi nhận user thực hiện dù đăng dưới danh nghĩa `STORE`)
-   - `author_identity_type` `VARCHAR(20) NOT NULL` — `'USER' | 'STORE' | 'ADMIN'`
-   - `author_store_id` `BIGINT NULL` — FK → `stores(id)` (`NOT NULL` khi `author_identity_type = 'STORE'`)
+   - `author_user_id` `BIGINT NOT NULL` — FK → `users(id)` (tác giả là tài khoản `USER` hoặc `ADMIN` thực hiện)
    - `content` `TEXT NULL` (tối đa 5000 ký tự validate ở tầng Service)
    - `status` `VARCHAR(20) NOT NULL DEFAULT 'PUBLISHED'` — `'PUBLISHED' | 'HIDDEN' | 'DELETED'`
    - `reaction_count` `INT NOT NULL DEFAULT 0` (counter cache phục vụ Feed ranking & hiển thị nhanh)
-   - `comment_count` `INT NOT NULL DEFAULT 0`
+   - `comment_count` `INT NOT NULL DEFAULT 0` (đếm tổng bình luận `status = 'VISIBLE'` trên bài viết, gồm cả comment gốc và các reply hậu duệ)
    - `share_count` `INT NOT NULL DEFAULT 0`
    - `edited_at` `DATETIME(3) NULL`
    - `deleted_at` `DATETIME(3) NULL`
@@ -159,7 +166,6 @@ Theo SQL DDL v2.1 và Flyway `V1`–`V13`:
    - **Indexes**:
      - `idx_social_posts_feed (status, created_at, id)`
      - `idx_social_posts_author_user (author_user_id, status, created_at, id)`
-     - `idx_social_posts_author_store (author_store_id, status, created_at, id)`
 
 2. **`social_post_products`** (hỗ trợ gắn nhiều sản phẩm trên 1 bài viết)
    - `id` `BIGINT AUTO_INCREMENT PRIMARY KEY`
@@ -182,13 +188,13 @@ Theo SQL DDL v2.1 và Flyway `V1`–`V13`:
      - `uk_social_reaction_post_user (post_id, user_id)`
      - `idx_social_reaction_user (user_id)`
 
-4. **`social_comments`**
+4. **`social_comments`** (hỗ trợ nested comment tree không giới hạn cấp độ, tương thích MariaDB 10.4.32)
    - `id` `BIGINT AUTO_INCREMENT PRIMARY KEY`
    - `post_id` `BIGINT NOT NULL` — FK → `social_posts(id)`
-   - `parent_comment_id` `BIGINT NULL` — FK → `social_comments(id)` (reply 1 cấp)
+   - `root_comment_id` `BIGINT NULL` — FK → `social_comments(id)` (`NULL` nếu là comment gốc cấp 0; trỏ tới ID comment gốc nếu là reply ở bất kỳ cấp độ nào → giúp batch-load toàn bộ cây con trong 1 query, không N+1)
+   - `parent_comment_id` `BIGINT NULL` — FK → `social_comments(id)` (`NULL` nếu là comment gốc)
+   - `depth` `INT NOT NULL DEFAULT 0` (`0` cho comment gốc, `parent.depth + 1` cho reply)
    - `author_user_id` `BIGINT NOT NULL` — FK → `users(id)`
-   - `author_identity_type` `VARCHAR(20) NOT NULL DEFAULT 'USER'` — `'USER' | 'STORE' | 'ADMIN'`
-   - `author_store_id` `BIGINT NULL` — FK → `stores(id)`
    - `content` `VARCHAR(2000) NOT NULL`
    - `status` `VARCHAR(20) NOT NULL DEFAULT 'VISIBLE'` — `'VISIBLE' | 'HIDDEN' | 'DELETED'`
    - `edited_at` `DATETIME(3) NULL`
@@ -196,7 +202,8 @@ Theo SQL DDL v2.1 và Flyway `V1`–`V13`:
    - `created_at` `DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`
    - `updated_at` `DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)`
    - **Indexes**:
-     - `idx_social_comments_post_parent_created (post_id, parent_comment_id, status, created_at, id)`
+     - `idx_social_comments_post_parent_created (post_id, parent_comment_id, status, created_at, id)` (phân trang comment gốc nhanh)
+     - `idx_social_comments_root_status_created (root_comment_id, status, created_at, id)` (batch-load toàn bộ cây hậu duệ của các comment gốc trong 1 query duy nhất, tránh N+1)
      - `idx_social_comments_author (author_user_id)`
 
 5. **`social_post_shares`**
@@ -240,12 +247,14 @@ Theo SQL DDL v2.1 và Flyway `V1`–`V13`:
    - **Indexes**:
      - `idx_social_mod_logs_target (target_type, target_id, created_at)`
 
-### D.3. Xử lý xóa bài viết, bình luận và media
-- **Xóa bài viết**: Soft delete (`status = 'DELETED'`, `deleted_at = now`). Không cho phép thêm reaction/comment/share mới vào bài `DELETED` hoặc `HIDDEN`; các endpoint công khai loại bỏ bài viết `DELETED`/`HIDDEN`. Reaction/comment cũ vẫn giữ nguyên trong DB phục vụ audit nhưng không xuất hiện công khai (`SOCIAL-BR-14`).
-- **Xóa bình luận**:
-  - Nếu là comment gốc đang có reply `VISIBLE`: soft delete (`status = 'DELETED'`, `deleted_at = now`), giảm `social_posts.comment_count` tương ứng (hoặc ẩn cả reply con — cần chốt ở mục J).
-  - Nếu là reply: soft delete (`status = 'DELETED'`), giảm `comment_count`.
-- **Media**: Gọi `MediaLinkService.detachMedia(...)` khi sửa (gỡ media) hoặc xóa bài viết. Với ADMIN `HIDE` (tạm ẩn chờ khiếu nại), **không** xóa media khỏi R2 để có thể `RESTORE` nguyên vẹn.
+### D.3. Xử lý xóa bài viết, bình luận, báo cáo và media
+- **Xóa bài viết**: Soft delete bắt buộc (`status = 'DELETED'`, `deleted_at = now`). Không cho phép thêm reaction/comment/share/report mới vào bài `DELETED` hoặc `HIDDEN`; các endpoint công khai loại bỏ bài viết `DELETED`/`HIDDEN`. Reaction/comment cũ vẫn giữ nguyên trong DB phục vụ audit nhưng không xuất hiện công khai (`SOCIAL-BR-14`).
+- **Xóa/Ẩn bình luận (cây nhiều cấp)**:
+  - Theo Quyết định LOCKED #3 & #4: khi xóa hoặc ẩn bình luận cha bất kỳ (gốc hoặc nhánh giữa), **toàn bộ chuỗi phản hồi hậu duệ đang `VISIBLE` bên dưới cũng bị ẩn/xóa nhất quán** (`DELETED` nếu tác giả xóa, `HIDDEN` nếu ADMIN ẩn), và `social_posts.comment_count` trừ đi đúng tổng số bình luận vừa chuyển trạng thái.
+  - Khi ADMIN `RESTORE` một bình luận `HIDDEN`, chỉ khôi phục những nút bị `HIDDEN` thuộc nhánh đó (không khôi phục các nút trước đó đã bị tác giả tự xóa `DELETED`).
+- **Tính toàn vẹn `social_reports` (không có FK trực tiếp)**:
+  - `social_reports.target_type` (`'POST' | 'COMMENT'`) + `target_id` không có FK ở tầng DB (theo mẫu `V7__add_review_management.sql`). Để đảm bảo không trỏ tới đối tượng không tồn tại: cấm hard delete `social_posts`/`social_comments`, và khi tạo report phải lock đối tượng đích bằng `SELECT ... FOR UPDATE` (`ReviewReportService.lockReviewTarget` pattern) trước khi `saveAndFlush`.
+- **Media**: Gọi `MediaLinkService.detachMedia(...)` khi sửa (gỡ media) hoặc xóa bài viết — **thực hiện ngay cả khi bài viết đang có report `PENDING`** (Quyết định LOCKED #6), trong khi vẫn giữ lại `social_reports` và `social_moderation_logs`. Với ADMIN `HIDE` (tạm ẩn bài viết), **không** xóa media khỏi R2 để có thể `RESTORE` nguyên vẹn.
 
 ---
 
@@ -255,25 +264,25 @@ Tất cả endpoint trả về `ApiResponse<T>` theo chuẩn dự án.
 
 | # | Method | URL | Mục đích | Auth / Authz | Request / Query | Response (`data`) | Validation & Lỗi nghiệp vụ chính |
 |---|---|---|---|---|---|---|---|
-| 1 | `GET` | `/api/v1/social/feed` | Lấy danh sách bài viết công khai (mixed ranking) | `permitAll()` (optional JWT để trả `myReaction`) | `?page=0&size=10&sort=RANKED\|LATEST` | `Page<SocialPostResponse>` | `size` bounded `[1..20]`, `page >= 0`; `400 INVALID_PAGE_SIZE` |
+| 1 | `GET` | `/api/v1/social/feed` | Lấy danh sách bài viết công khai (`RANKED` hoặc `LATEST`) | `permitAll()` (optional JWT để trả `myReaction`) | `?page=0&size=10&sort=RANKED\|LATEST&authorUserId?` | `Page<SocialPostResponse>` | `size` bounded `[1..20]`, `page >= 0`; `400 INVALID_PAGE_SIZE` |
 | 2 | `GET` | `/api/v1/social/posts/{postId}` | Xem chi tiết 1 bài viết công khai | `permitAll()` (optional JWT) | Path `postId` | `SocialPostResponse` | Trả `404 POST_NOT_FOUND` nếu `HIDDEN`/`DELETED` (trừ ADMIN xem kiểm duyệt ở endpoint admin) |
-| 3 | `GET` | `/api/v1/social/posts/me` | Danh sách bài viết của user/store hiện tại | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `?identityType=USER\|STORE&page=0&size=10` | `Page<SocialPostResponse>` | Nếu `STORE` mà user không có Store active → `403 STORE_NOT_FOUND_OR_INACTIVE` |
-| 4 | `POST` | `/api/v1/social/posts` | Tạo bài viết mới | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ authorIdentityType, content, mediaIds[], productIds[] }` | `201` `SocialPostResponse` | Phải có `content` hoặc `mediaIds`; `content <= 5000`; media phải `PENDING_ATTACH` & thuộc user; `STORE` chỉ gắn SP thuộc Store của mình (`403 PRODUCT_NOT_OWNED_BY_STORE`); SP không active → `404/400` |
-| 5 | `PUT` | `/api/v1/social/posts/{postId}` | Chỉnh sửa bài viết | Authenticated (Author / Store Owner) | `{ content, mediaIds[], productIds[] }` | `SocialPostResponse` | Không phải chủ sở hữu → `403 ACCESS_DENIED`; bài đã xóa → `404 POST_NOT_FOUND`; không cho đổi `authorIdentityType` |
-| 6 | `DELETE` | `/api/v1/social/posts/{postId}` | Xóa bài viết (soft delete + detach media) | Authenticated (Author / Store Owner) | Path `postId` | `ApiResponse<Void>` | Không phải chủ sở hữu → `403 ACCESS_DENIED` |
-| 7 | `PUT` | `/api/v1/social/posts/{postId}/reaction` | Đặt hoặc đổi reaction | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ reactionType: "LIKE\|LOVE\|..." }` | `SocialReactionSummaryResponse` | Bài `HIDDEN`/`DELETED` → `404 POST_NOT_FOUND`; `reactionType` invalid → `400 VALIDATION_ERROR` |
+| 3 | `GET` | `/api/v1/social/posts/me` | Danh sách bài viết của user hiện tại | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `?page=0&size=10` | `Page<SocialPostResponse>` | Lọc theo `author_user_id = currentUserId` và `status != DELETED` |
+| 4 | `POST` | `/api/v1/social/posts` | Tạo bài viết mới | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ content, mediaIds[], productIds[] }` | `201` `SocialPostResponse` | Phải có `content` hoặc `mediaIds`; `content <= 5000`; tối đa 5 `mediaIds` (≤ 5 ảnh, ≤ 1 video); tối đa 5 `productIds`; media phải `PENDING_ATTACH` & thuộc user; SP không active → `404/400` |
+| 5 | `PUT` | `/api/v1/social/posts/{postId}` | Chỉnh sửa bài viết | Authenticated (Author) | `{ content, mediaIds[], productIds[] }` | `SocialPostResponse` | Không phải `author_user_id` → `403 ACCESS_DENIED`; bài đã xóa → `404 POST_NOT_FOUND`; diff `mediaIds` (`toDetach` → giữ `toKeep` cập nhật `displayOrder` → `toAttach`) & diff `productIds` |
+| 6 | `DELETE` | `/api/v1/social/posts/{postId}` | Xóa bài viết (soft delete + detach media ngay) | Authenticated (Author) | Path `postId` | `ApiResponse<Void>` | Không phải `author_user_id` → `403 ACCESS_DENIED`; xóa media ngay kể cả khi có report `PENDING` |
+| 7 | `PUT` | `/api/v1/social/posts/{postId}/reaction` | Đặt hoặc đổi reaction | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ reactionType: "LIKE\|LOVE\|..." }` | `SocialReactionSummaryResponse` | Bài `HIDDEN`/`DELETED` → `404 POST_NOT_FOUND`; `reactionType` invalid → `400 VALIDATION_ERROR`; idempotent |
 | 8 | `DELETE` | `/api/v1/social/posts/{postId}/reaction` | Gỡ reaction của mình | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | Path `postId` | `SocialReactionSummaryResponse` | Idempotent nếu chưa có reaction |
-| 9 | `GET` | `/api/v1/social/posts/{postId}/comments` | Lấy bình luận gốc (kèm preview/count reply) | `permitAll()` | `?page=0&size=10` | `Page<SocialCommentResponse>` | Bài `HIDDEN`/`DELETED` → `404 POST_NOT_FOUND` |
-| 10 | `GET` | `/api/v1/social/comments/{commentId}/replies` | Lấy danh sách reply của 1 bình luận gốc | `permitAll()` | `?page=0&size=10` | `Page<SocialCommentResponse>` | Comment không thuộc bài `PUBLISHED` hoặc đã xóa → `404 COMMENT_NOT_FOUND` |
-| 11 | `POST` | `/api/v1/social/posts/{postId}/comments` | Tạo bình luận hoặc reply 1 cấp | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ content, parentCommentId?, authorIdentityType? }` | `201` `SocialCommentResponse` | `content` blank hoặc `> 2000` → `400`; `parentCommentId` phải thuộc cùng `postId` và chính nó phải có `parent_comment_id IS NULL` (`400 NESTED_REPLY_NOT_ALLOWED`) |
-| 12 | `PUT` | `/api/v1/social/comments/{commentId}` | Sửa bình luận của mình | Authenticated (Comment Author) | `{ content }` | `SocialCommentResponse` | Không phải tác giả → `403 ACCESS_DENIED` |
-| 13 | `DELETE` | `/api/v1/social/comments/{commentId}` | Xóa bình luận của mình | Authenticated (Comment Author) | Path `commentId` | `ApiResponse<Void>` | Không phải tác giả → `403 ACCESS_DENIED` |
-| 14 | `POST` | `/api/v1/social/posts/{postId}/shares` | Ghi nhận chia sẻ nội bộ / copy link | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ channel?: "INTERNAL_LINK" }` | `{ shareCount }` | Bài không `PUBLISHED` → `404 POST_NOT_FOUND` |
+| 9 | `GET` | `/api/v1/social/posts/{postId}/comments` | Lấy bình luận gốc kèm cây hậu duệ (batch-loaded theo `root_comment_id`) | `permitAll()` | `?page=0&size=10` | `Page<SocialCommentTreeResponse>` | Bài `HIDDEN`/`DELETED` → `404 POST_NOT_FOUND`; không N+1 |
+| 10 | `GET` | `/api/v1/social/comments/{commentId}/replies` | Lấy cây hậu duệ của 1 bình luận gốc/cha | `permitAll()` | Path `commentId` | `List<SocialCommentTreeResponse>` | Comment không thuộc bài `PUBLISHED` hoặc đã ẩn/xóa → `404 COMMENT_NOT_FOUND` |
+| 11 | `POST` | `/api/v1/social/posts/{postId}/comments` | Tạo bình luận gốc hoặc trả lời ở bất kỳ cấp độ nào | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ content, parentCommentId? }` | `201` `SocialCommentResponse` | `content` blank hoặc `> 2000` → `400`; `parentCommentId` (nếu có) phải thuộc cùng `postId` và đang `VISIBLE` (`404 COMMENT_NOT_FOUND`) |
+| 12 | `PUT` | `/api/v1/social/comments/{commentId}` | Sửa bình luận của mình | Authenticated (Comment Author) | `{ content }` | `SocialCommentResponse` | Không phải `author_user_id` → `403 ACCESS_DENIED` |
+| 13 | `DELETE` | `/api/v1/social/comments/{commentId}` | Xóa bình luận của mình & toàn bộ chuỗi hậu duệ | Authenticated (Comment Author) | Path `commentId` | `ApiResponse<Void>` | Không phải `author_user_id` → `403 ACCESS_DENIED`; trừ đúng tổng số node bị xóa khỏi `comment_count` |
+| 14 | `POST` | `/api/v1/social/posts/{postId}/shares` | Ghi nhận chia sẻ nội bộ / copy link | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ channel?: "INTERNAL_LINK" }` | `{ shareCount }` | Bài không `PUBLISHED` → `404 POST_NOT_FOUND`; mỗi lần hợp lệ đều tăng `share_count` (cần rate limit) |
 | 15 | `POST` | `/api/v1/social/reports` | Báo cáo bài viết / bình luận vi phạm | Authenticated (`CUSTOMER\|SELLER\|ADMIN`) | `{ targetType, targetId, reasonCode, reasonDetail? }` | `201` `SocialReportResponse` | Không được report nội dung của chính mình (`400 CANNOT_REPORT_OWN_CONTENT`); trùng reporter → `409 DUPLICATE_REPORT` |
 | 16 | `GET` | `/api/v1/admin/social/reports` | Danh sách báo cáo chờ/đã xử lý | `ROLE_ADMIN` | `?status=PENDING&page=0&size=20` | `Page<SocialReportResponse>` | `403` nếu không phải ADMIN |
 | 17 | `POST` | `/api/v1/admin/social/reports/{reportId}/handle` | Xử lý báo cáo (ẩn hoặc bỏ qua) | `ROLE_ADMIN` | `{ action: "RESOLVE_HIDE\|DISMISS", note }` | `SocialReportResponse` | Bắt buộc có `note`/lý do; ghi `social_moderation_logs` |
 | 18 | `POST` | `/api/v1/admin/social/posts/{postId}/moderate` | Ẩn hoặc khôi phục trực tiếp bài viết | `ROLE_ADMIN` | `{ action: "HIDE\|RESTORE", reason }` | `SocialPostResponse` | Không ẩn/khôi phục bài đã `DELETED` (`409`); ghi `social_moderation_logs` |
-| 19 | `POST` | `/api/v1/admin/social/comments/{commentId}/moderate` | Ẩn hoặc khôi phục bình luận | `ROLE_ADMIN` | `{ action: "HIDE\|RESTORE", reason }` | `SocialCommentResponse` | Ghi `social_moderation_logs` |
+| 19 | `POST` | `/api/v1/admin/social/comments/{commentId}/moderate` | Ẩn hoặc khôi phục bình luận (và chuỗi hậu duệ) | `ROLE_ADMIN` | `{ action: "HIDE\|RESTORE", reason }` | `SocialCommentResponse` | Ghi `social_moderation_logs` và cập nhật `comment_count` |
 
 ---
 
@@ -282,8 +291,9 @@ Tất cả endpoint trả về `ApiResponse<T>` theo chuẩn dự án.
 ### F.1. Media Integration
 1. **Upload & Attach**:
    - Dùng trực tiếp `POST /api/v1/media/upload?purpose=SOCIAL_POST` ([MediaController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/controller/MediaController.java)).
-   - `MediaValidationService.resolveVisibility(MediaPurpose.SOCIAL_POST)` trả `MediaVisibility.PUBLIC` (tương tự `PRODUCT_REVIEW`, `STORE_REVIEW`, `VIDEO_SHOPPING`).
-   - `MediaValidationService.validatePurposeCompatibility(...)` cho phép `IMAGE` (JPG/PNG/WebP ≤ 5 MB) và `VIDEO` (MP4/WebM ≤ 50 MB).
+   - `MediaValidationService.resolveVisibility(MediaPurpose.SOCIAL_POST)` trả `MediaVisibility.PUBLIC`.
+   - `MediaValidationService.validatePurposeCompatibility(...)` cho phép `IMAGE` (JPG/PNG/WebP ≤ 5 MB) và `VIDEO` (MP4/WebM ≤ 50 MB, **không giới hạn thời lượng**).
+   - `MediaLinkService.validateEntityMediaLimits(...)` bổ sung nhánh cho `MediaEntityType.SOCIAL_POST` tương tự `MESSAGE`: tối đa **5 file tổng cộng**, trong đó tối đa **5 ảnh** và **1 video** (được kết hợp ảnh + video miễn tổng ≤ 5).
    - Khi tạo/sửa bài viết, `SocialPostService` gọi `MediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, items)` trong cùng transaction.
 2. **Xác minh quyền sở hữu Media**:
    - `MediaLinkService.attachMedia` lock bản ghi `media_files` bằng `findAllByIdInForUpdateOrderByIdAsc` và kiểm tra:
@@ -296,13 +306,13 @@ Tất cả endpoint trả về `ApiResponse<T>` theo chuẩn dự án.
    - Frontend tuyệt đối không nhận `storageKey` thô; chỉ nhận `url` công khai đã build sẵn.
 4. **Cleanup khi hủy hoặc xóa bài viết**:
    - Nếu user upload xong nhưng đóng tab / không bấm Đăng: `MediaCleanupJob` + `MediaCleanupService` tự dọn các bản ghi `PENDING_ATTACH` quá 24h (`pendingAttachTtlHours = 24`) qua `media_delete_outbox`.
-   - Nếu user gỡ ảnh/video lúc sửa hoặc xóa bài viết: `MediaLinkService.detachMedia(...)` xóa `media_links`, chuyển `MediaFile.status = PENDING_DELETE` và ghi `media_delete_outbox` để `MediaDeleteOutboxJob` xóa file trên R2.
+   - Nếu user gỡ ảnh/video lúc sửa hoặc xóa bài viết: `MediaLinkService.detachMedia(...)` xóa `media_links`, chuyển `MediaFile.status = PENDING_DELETE` và ghi `media_delete_outbox` để `MediaDeleteOutboxJob` xóa file trên R2 (**thực hiện ngay cả khi bài viết đang có report `PENDING`** theo Quyết định LOCKED #6).
 
 ### F.2. Product Integration
-1. **Tìm kiếm sản phẩm để gắn**: Tái sử dụng `GET /api/v1/products/search` (đối với USER/ADMIN) hoặc endpoint sản phẩm của Seller (`GET /api/v1/seller/products?status=ACTIVE` đối với STORE).
-2. **Xác minh sản phẩm & Store ownership**:
-   - Với mỗi `productId` gửi lên, gọi `ProductService.getEligiblePublicProduct(productId)` để bảo đảm sản phẩm đang `ACTIVE`, chưa bị xóa, Store đang `ACTIVE` và Category đang `ACTIVE`.
-   - Nếu tác giả đăng dưới danh nghĩa `STORE`: kiểm tra thêm `product.getStore().getId().equals(authorStore.getId())`.
+1. **Tìm kiếm sản phẩm để gắn**: Tái sử dụng `GET /api/v1/products/search` cho mọi người dùng (USER, bao gồm Seller, và ADMIN).
+2. **Xác minh sản phẩm**:
+   - Tối đa **5 sản phẩm/bài viết**.
+   - Với mỗi `productId` gửi lên, gọi `ProductService.getEligiblePublicProduct(productId)` để bảo đảm sản phẩm đang `ACTIVE`, chưa bị xóa, Store đang `ACTIVE` và Category đang `ACTIVE`. (Không phân biệt danh tính `STORE` nên không giới hạn gắn theo Store).
 3. **Xử lý sản phẩm bị ẩn hoặc ngừng kinh doanh sau khi đã gắn**:
    - Áp dụng đúng pattern đã kiểm chứng ở `VideoService.hydrateVideos`:
      - **Không** xóa bản ghi `social_post_products` trong DB (để giữ lịch sử gắn kết nếu sản phẩm được mở lại).
@@ -322,20 +332,16 @@ Trong đó:
 - $\text{AgeHours} = \max(0, \text{TIMESTAMPDIFF(SECOND, created\_at, NOW()) / 3600.0})$.
 - Bài viết mới tinh ($\text{AgeHours} = 0$, chưa có tương tác) có điểm gốc $\approx 0.35$, vẫn có cơ hội lên top khi vừa đăng; bài cũ nhiều ngày có mẫu số tăng theo hàm mũ $1.5$ nên tự động trôi xuống nhường chỗ cho nội dung mới.
 
-### G.2. Phân trang, Index, Truy vấn và Chống N+1
-1. **Hạn chế của công thức ranking động với phân trang**:
-   - Nếu chạy `ORDER BY score DESC` trên toàn bộ bảng `social_posts`, khi bảng lớn (>100k dòng) sẽ phải filesort toàn bộ bảng, và khi tương tác tăng giữa lúc user cuộn trang có thể bị lệch trang.
-   - **Giải pháp MVP thực tế**:
-     - **Cửa sổ thời gian (Time-window candidate)**: Chỉ tính ranking trên các bài viết `PUBLISHED` trong N ngày gần nhất (ví dụ 30 ngày gần nhất) hoặc dùng tab/filter `?sort=RANKED` (mặc định) và `?sort=LATEST` (keyset/index `(status, created_at, id)` thuần túy).
-     - Giới hạn `size` tối đa `20` (mặc định `10`) giống `VideoService`.
-2. **Chống N+1 khi hydrate Feed** (áp dụng triệt để pattern `VideoService.hydrateVideos`):
-   - Query 1: Lấy danh sách `postIds` theo trang (`Page<SocialPost>`).
-   - Query 2: Batch-load tác giả (`users`, `stores`) qua `JOIN FETCH` hoặc `IN (...)`.
-   - Query 3: Batch-load media qua `MediaLinkRepository.findEntityMediaLinksByEntityIds(MediaEntityType.SOCIAL_POST, postIds, ...)`.
-   - Query 4: Batch-load `social_post_products` + `products` + `minPrices` (`ProductVariantRepository.findByProductIdInAndStatus`) + `primaryImages`.
-   - Query 5: Nếu user đã đăng nhập, batch-load `myReaction` qua `SocialPostReactionRepository.findByUserIdAndPostIdIn(viewerUserId, postIds)`.
-   - Query 6: Batch-load breakdown số reaction theo loại (`GROUP BY post_id, reaction_type`) cho `postIds` của trang hiện tại.
-   - **Không** load danh sách comment khi tải Feed; comment chỉ tải lazy khi user mở chi tiết/bấm xem bình luận (`GET /posts/{postId}/comments`).
+2. **Hạn chế & Giải pháp phân trang**:
+   - Với `RANKED`: dùng **cửa sổ thời gian 30 ngày gần nhất** (`created_at >= NOW() - INTERVAL 30 DAY`) kèm tie-breaker tất định `ORDER BY score DESC, p.created_at DESC, p.id DESC`, trọng số đưa vào `@ConfigurationProperties(prefix = "app.social.feed")` để dễ tinh chỉnh. Lưu ý: offset pagination trên danh sách có điểm biến động có thể lệch nhẹ 1-2 item khi cuộn chậm — Frontend deduplicate theo `post.id` khi nối trang.
+   - Với `LATEST`: dùng index `(status, created_at, id)` sắp `ORDER BY created_at DESC, id DESC` ổn định tuyệt đối.
+   - Giới hạn `size` tối đa `20` (mặc định `10`) giống `VideoService`.
+3. **Chống N+1 khi hydrate Feed & Comment Tree**:
+   - **Feed**: Batch-load `users`, `MediaLink`, `social_post_products` + `minPrices` + `primaryImages`, `myReaction`, và reaction breakdown theo `postIds` của trang hiện tại (tổng ~6 queries cố định, không N+1).
+   - **Comment Tree (nhiều cấp, không N+1)**:
+     1. Query 1: Phân trang comment gốc (`WHERE post_id = :postId AND parent_comment_id IS NULL AND status = 'VISIBLE' ORDER BY created_at ASC, id ASC`).
+     2. Query 2: Dùng `rootIds` của trang hiện tại để batch-load **toàn bộ hậu duệ** bằng 1 query `WHERE root_comment_id IN (:rootIds) AND status = 'VISIBLE' ORDER BY depth ASC, created_at ASC, id ASC`.
+     3. Query 3: Batch-load `users` tác giả của toàn bộ comment + hậu duệ, rồi dựng cây trong bộ nhớ `O(N)`. Hoàn toàn không chạy query đệ quy cho từng node và tương thích 100% MariaDB 10.4.32.
 
 ---
 
@@ -348,18 +354,19 @@ Trong đó:
    - Backend validate độ dài, chuẩn hóa control characters; Frontend React mặc định escape text khi render `{post.content}` và `{comment.content}` (tuyệt đối không dùng `dangerouslySetInnerHTML` hoặc render Markdown thô không sanitize cho nội dung Social).
 3. **Upload file độc hại**:
    - Đã được bảo vệ bởi `MediaValidationService` (đọc 64 byte magic header, kiểm tra MIME thực tế khớp declared MIME, sanitize filename, giới hạn 5 MB ảnh / 50 MB video, lưu key UUID trên R2).
-4. **Spam & Rate Limiting**:
-   - Hiện repo **chưa có** rate limiter chung **[Đã xác minh trong source code]**. Cần thiết lập rate limit ở tầng Filter/Bucket4j hoặc Nginx/API Gateway cho `POST /social/posts`, `POST /social/posts/{id}/comments`, `POST /social/reports`, `POST /media/upload` (và chống double-submit ở Frontend).
+4. **Spam & Rate Limiting (Rủi ro kỹ thuật cần giải quyết)**:
+   - Hiện repo **chưa có** rate limiter chung **[Đã xác minh trong source code]**. Đặc biệt vì `share_count` tăng sau mỗi lần `POST /shares` (kể cả cùng 1 USER nhiều lần) và được dùng trong công thức `RANKED`, nếu không có rate limiting thì bot/user có thể spam tăng điểm Feed.
+   - Cần bổ sung rate limit ở tầng Filter/Bucket4j hoặc Nginx/API Gateway cho `POST /social/posts`, `POST /social/posts/{id}/comments`, `POST /social/posts/{id}/shares`, `POST /social/reports`, `POST /media/upload` (cần chốt ngưỡng cụ thể trước khi code).
 5. **Authorization**:
    - Guest chỉ gọi được `GET /feed`, `GET /posts/{id}`, `GET /posts/{id}/comments`, `GET /comments/{id}/replies`. Mọi hành động ghi trả `401 Unauthorized` nếu chưa đăng nhập.
-   - `STORE` identity chỉ hợp lệ khi tài khoản có role `SELLER` và có `Store` đang `ACTIVE`.
+   - Seller đăng và tương tác hoàn toàn bằng tài khoản `USER` của mình. ADMIN dùng quyền `ADMIN` cho thông báo chính thức và moderation (`HIDE`/`RESTORE`).
 6. **Transaction Consistency**:
    - Tạo/sửa/xóa bài viết + attach/detach media nằm trong cùng `@Transactional`.
    - Reaction dùng `UNIQUE(post_id, user_id)` + lock/xử lý `DataIntegrityViolationException` trong transaction riêng hoặc lock dòng `social_posts` để counter `reaction_count` không bị lệch khi 2 request đồng thời.
    - Tương tự, `comment_count` và `share_count` cập nhật nguyên tử (`UPDATE social_posts SET comment_count = comment_count + 1 WHERE id = :id`) để tránh lost update.
 7. **Kế hoạch kiểm thử bắt buộc**:
-   - **Integration tests**: Phân quyền Guest/USER/STORE/ADMIN; tạo bài viết kèm nhiều ảnh/video + nhiều sản phẩm; STORE gắn sản phẩm của Store khác bị từ chối `403`; sản phẩm ẩn/ngừng bán vẫn hiển thị bài viết an toàn; Reaction toggle/đổi/xóa đồng thời; Reply 1 cấp & từ chối reply cấp 2; Soft delete bài viết detach media sang `media_delete_outbox`; Report trùng bị chặn `409`; Admin Hide/Restore ghi audit log và ẩn bài khỏi Feed công khai.
-   - **Security tests**: IDOR media (`mediaId` của user khác), IDOR edit/delete post/comment, giả mạo `authorIdentityType = STORE` khi không phải Seller active.
+   - **Integration tests**: Phân quyền Guest/USER/ADMIN; tạo bài viết kèm tối đa 5 tệp (kết hợp ảnh + video) và tối đa 5 sản phẩm; sản phẩm ẩn/ngừng bán vẫn hiển thị bài viết an toàn; `PUT /posts/{id}` diff `mediaIds` (giữ, sắp xếp lại, gỡ, thêm mới); Reaction toggle/đổi/xóa đồng thời; Nested comment tree nhiều cấp + xóa/ẩn nút cha làm ẩn/xóa toàn bộ hậu duệ và trừ đúng `comment_count`; Share tăng `share_count` mỗi lần hợp lệ; Soft delete bài viết detach media sang `media_delete_outbox` ngay cả khi có report `PENDING`; Report trùng bị chặn `409`; Admin Hide/Restore ghi audit log và ẩn bài khỏi Feed công khai.
+   - **Security tests**: IDOR media (`mediaId` của user khác), IDOR edit/delete post/comment, ADMIN không dùng endpoint author để sửa/xóa bài người khác.
 
 ---
 
@@ -367,26 +374,20 @@ Trong đó:
 
 | Giai đoạn | Nội dung chính | Phụ thuộc | Tiêu chí nghiệm thu chính |
 |---|---|---|---|
-| **SOCIAL-01: Schema & Post Core** | Flyway `V14__add_social_feed.sql`; Entity/Repo; CRUD `SocialPost` (chưa gồm media/product phức tạp hoặc ghép sẵn core); Feed `LATEST` | Đã chốt quyết định mục J | Migration sạch trên MariaDB; CRUD đúng quyền `USER`/`STORE`/`ADMIN`; Guest xem được Feed công khai; Integration test pass |
-| **SOCIAL-02: Media Integration** | Mở rộng `MediaPurpose.SOCIAL_POST` & `MediaEntityType.SOCIAL_POST` trong `MediaValidationService` & `MediaLinkService`; gắn/gỡ/dọn media khi tạo/sửa/xóa bài | SOCIAL-01 | Upload ảnh/video qua `/api/v1/media/upload`, attach thành công, từ chối media người khác, xóa bài đẩy media vào `media_delete_outbox` |
-| **SOCIAL-03: Reaction & Comment** | Reaction 6 biểu cảm + counter; Comment & Reply 1 cấp + sửa/xóa bình luận | SOCIAL-01 | `UNIQUE(post_id, user_id)` không trùng khi đồng thời; không bình luận được vào bài `HIDDEN`/`DELETED`; chặn reply cấp 2 |
-| **SOCIAL-04: Product Tagging & Feed Ranking** | `social_post_products`, kiểm tra Catalog & Store ownership, xử lý sản phẩm không khả dụng, áp dụng thuật toán `RANKED` Feed | SOCIAL-01, SOCIAL-02 | `STORE` bị chặn gắn SP Store khác; không N+1 khi hydrate Feed; bài mới & bài tương tác cao xếp hạng hợp lý |
-| **SOCIAL-05: Share, Report & Moderation** | `social_post_shares`, `social_reports`, `social_moderation_logs`, Admin Hide/Restore & xử lý report | SOCIAL-01, SOCIAL-03 | Report trùng trả `409`; bài/bình luận `HIDDEN` biến mất khỏi Feed; Admin log ghi đủ actor, time, reason |
-| **SOCIAL-06: Frontend UI & E2E Verification** | Trang Feed, composer đăng bài (preview media + chọn SP), reaction bar, comment/reply drawer, trang chi tiết `/feed/posts/{id}`, Admin moderation UI | SOCIAL-01..05 | `oxlint` 0 errors, `vite build` pass, responsive Desktop/Mobile, kiểm thử đầy đủ security & concurrency |
+| **SOCIAL-01: Schema & Post Core** | Flyway `V14__add_social_feed.sql`; Entity/Repo; CRUD `SocialPost` (chỉ `USER`/`ADMIN`); Feed `LATEST` | Đã chốt quyết định LOCKED | Migration sạch trên MariaDB; CRUD đúng quyền `USER`/`ADMIN`; Guest xem được Feed công khai; Integration test pass |
+| **SOCIAL-02: Media Integration** | Mở rộng `MediaPurpose.SOCIAL_POST` & `MediaEntityType.SOCIAL_POST` trong `MediaValidationService` & `MediaLinkService` (tổng ≤ 5, ảnh ≤ 5, video ≤ 1); gắn/gỡ/diff khi sửa/xóa bài | SOCIAL-01 | Upload ảnh/video qua `/api/v1/media/upload`, attach & diff thành công, từ chối media người khác, xóa bài đẩy media vào `media_delete_outbox` |
+| **SOCIAL-03: Reaction & Nested Comment** | Reaction 6 biểu cảm + counter; Nested comment tree không giới hạn cấp độ (`root_comment_id`, `depth`), xóa/ẩn chuỗi hậu duệ nhất quán | SOCIAL-01 | `UNIQUE(post_id, user_id)` không trùng khi đồng thời; không bình luận được vào bài `HIDDEN`/`DELETED`; load cây comment không N+1; xóa cha ẩn/xóa toàn bộ hậu duệ |
+| **SOCIAL-04: Product Tagging & Feed Ranking** | `social_post_products` (tối đa 5 SP), kiểm tra Public Catalog, xử lý sản phẩm không khả dụng, áp dụng thuật toán `RANKED` + `LATEST` | SOCIAL-01, SOCIAL-02 | Gắn tối đa 5 SP công khai; không N+1 khi hydrate Feed; bài mới & bài tương tác cao xếp hạng hợp lý với tie-breaker |
+| **SOCIAL-05: Share, Report & Moderation** | `social_post_shares`, `social_reports`, `social_moderation_logs`, Admin Hide/Restore & xử lý report | SOCIAL-01, SOCIAL-03 | Share hợp lệ tăng `share_count`; report trùng trả `409`; bài/bình luận `HIDDEN` biến mất khỏi Feed; xóa bài vẫn xóa media nhưng giữ report/audit log |
+| **SOCIAL-06: Frontend UI & E2E Verification** | Trang Feed (`RANKED`/`LATEST`), composer đăng bài (preview media + chọn tối đa 5 SP), reaction bar, nested comment tree UI, trang chi tiết `/feed/posts/{id}`, Admin moderation UI | SOCIAL-01..05 | `oxlint` 0 errors, `vite build` pass, responsive Desktop/Mobile, kiểm thử đầy đủ security & concurrency |
 
 ---
 
-## J. CÁC CÂU HỎI CẦN NGƯỜI DÙNG QUYẾT ĐỊNH
+## J. CÁC VẤN ĐỀ KỸ THUẬT CÒN MỞ (SAU KHI ĐÃ CHỐT NGHIỆP VỤ)
 
-| # | Điểm chưa chốt | Phương án đề xuất (Recommended) | Các phương án khác | Ưu / Nhược điểm & Tác động kỹ thuật |
-|---|---|---|---|---|
-| 1 | **Số lượng media tối đa trên 1 bài viết** (`docs/20` mục 8.2) | Tối đa **5 ảnh + 1 video (tổng tối đa 5 tệp)** giống quy chuẩn `CHAT_MEDIA`/`PRODUCT_REVIEW` hiện có trong `MediaLinkService`; ảnh ≤ 5 MB, video ≤ 50 MB | Cho phép tối đa 10 ảnh + 1 video; hoặc chỉ 1 video riêng | Dùng ngưỡng 5 tệp tái sử dụng ngay UI preview strip & giới hạn R2 hiện tại; nâng lên 10 ảnh dễ hơn nếu chỉ đổi `maxAllowedForPurposeAndType` |
-| 2 | **Giới hạn thời lượng video** (`docs/20` mục 8.2) | MVP **giới hạn theo dung lượng 50 MB** ở Backend (đã có sẵn) + kiểm tra **duration ≤ 60s** ở Frontend bằng HTML5 `<video>` metadata trước khi upload | Tích hợp `ffprobe` / thư viện parse MP4/WebM ở Backend | Backend hiện chưa có `ffprobe` (`MediaValidationService` chỉ đọc 64 byte header). Chốt theo dung lượng 50 MB + check client giúp không cần cài thêm binary ngoài hệ thống |
-| 3 | **Số lượng sản phẩm tối đa gắn trên 1 bài viết** | Tối đa **5 sản phẩm** trên 1 bài viết | Tối đa 1 sản phẩm (như Video Shopping) hoặc không giới hạn | Tối đa 5 sản phẩm vừa đủ cho bài review/mix-match, vừa giữ payload Feed gọn và kiểm soát truy vấn hydrate |
-| 4 | **Độ sâu bình luận (Reply)** (`docs/20` mục 8.3) | **1 cấp reply** (`parent_comment_id` trỏ tới comment gốc; không cho reply của reply) | Nhiều cấp (lồng vô hạn) | 1 cấp dễ phân trang (`GET /comments/{id}/replies`), UX rõ ràng trên mobile, không cần recursive CTE trên MariaDB |
-| 5 | **Cơ chế Share** (`docs/20` mục 8.4) | **Copy link công khai (`/feed/posts/{postId}`) + ghi nhận lượt share (`share_count`)** cho MVP | Làm thêm **Repost** (đăng lại bài viết của người khác lên tường mình như Facebook) | Copy link + đếm share cực gọn; Repost phát sinh thêm UI nested post card và bài toán xử lý khi bài gốc bị ẩn/xóa |
-| 6 | **Danh tính khi tương tác (Reaction / Comment) của Seller** | Người dùng luôn reaction/comment bằng **danh tính cá nhân (`USER`)**, ngoại trừ khi **đăng bài dưới danh nghĩa `STORE`** hoặc **chủ Store trả lời bình luận trên chính bài của Store** có thể gắn badge "Cửa hàng" | Cho phép chọn `USER` / `STORE` ở mọi bình luận & reaction trên toàn bộ Feed | Giữ đơn giản cho `uk_social_reaction_post_user (post_id, user_id)` (1 tài khoản = 1 reaction/bài, tránh 1 Seller vừa like bằng USER vừa like bằng STORE) |
-| 7 | **Chế độ kiểm duyệt bài viết mới** (`docs/20` mục 8.5) | **Hiển thị ngay (Post-moderation)** kết hợp Report + Admin Hide/Restore (giống `Review` & `Video`) | Chờ Admin duyệt trước (`Pre-moderation`: `PENDING_REVIEW`) | Post-moderation giúp trải nghiệm Social Feed tức thì; Pre-moderation làm chậm tương tác và tăng tải cho Admin |
-| 8 | **Công thức & tùy chọn sắp xếp Feed** (`docs/20` mục 8.1) | Mặc định **`RANKED`** ($\frac{\text{EngagementScore}}{(\text{AgeHours}+2)^{1.5}}$ trên cửa sổ 30 ngày gần nhất) kèm tab chuyển sang **`LATEST`** | Chỉ `LATEST` hoặc dùng cron tính điểm định kỳ | Kết hợp `RANKED` + `LATEST` đáp ứng đúng `SOCIAL-BR-12` mà vẫn đơn giản, không cần Redis/cron phức tạp cho MVP |
-| 9 | **Xử lý khi xóa bài viết / bình luận có reply** (`docs/20` mục 8.6) | **Soft Delete** (`DELETED`) giữ record phục vụ audit log; bài viết `DELETED` detach media khỏi R2; comment gốc bị xóa nếu có reply thì ẩn cả cụm (hoặc hiển thị placeholder *"Bình luận đã bị xóa"*) | Hard Delete (mất dấu vết moderation) | Soft Delete đáp ứng `SOCIAL-BR-14` và yêu cầu không làm mất dữ liệu kiểm toán |
-| 10 | **Thông báo tương tác (Notification)** (`docs/20` mục 8.7) | **Để giai đoạn sau** (ngoài phạm vi Social Feed MVP) | Xây dựng thêm bảng `notifications` + polling ngay trong Social | SmartShop chưa có module Notification chung; hoãn lại giúp tập trung hoàn thiện Social Feed ổn định trước |
+Các quyết định nghiệp vụ từ `docs/20` và `docs/22` đã được chốt LOCKED. Chỉ còn **2 điểm kỹ thuật/cấu hình** cần lưu ý hoặc chốt trước khi implement:
+
+1. **Ngưỡng Rate Limiting cụ thể (đặc biệt cho `POST /shares`, `POST /posts`, `POST /comments`)**:
+   - Vì `share_count` tăng sau mỗi lần chia sẻ hợp lệ (kể cả cùng 1 user) và ảnh hưởng tới thứ tự `RANKED` Feed, cần quyết định có thêm rate limit trong backend (ví dụ Bucket4j / filter in-memory theo `userId` cho `POST /shares` như tối đa 10 lần/phút/user) trong giai đoạn `SOCIAL-05` hay để ở tầng Reverse Proxy/Nginx.
+2. **Hành vi `PENDING_ATTACH` trên Public Bucket Cloudflare R2**:
+   - Đã ghi nhận trong source code: `MediaService.uploadMedia` trả `publicUrl` (`UUID`) ngay khi upload xong. Với MVP, chấp nhận mức an toàn từ `UUID v4` không thể đoán + `MediaCleanupJob` dọn sau 24h; chưa cần thêm bước upload vào bucket private rồi `CopyObject` sang public khi attach.

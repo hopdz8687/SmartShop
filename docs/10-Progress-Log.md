@@ -2349,3 +2349,26 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
 - **Kiểm thử**:
   - `npm.cmd --prefix frontend run lint` (`oxlint`): `0 errors` (4 warnings có sẵn ngoài phạm vi).
   - `npm.cmd --prefix frontend run build` (`vite build`): `BUILD SUCCESS` (`built in 2.76s`). Chưa chạy E2E/browser thủ công giữa 2 tài khoản.
+
+### SOCIAL-00C – Đồng bộ quyết định nghiệp vụ Social Feed (04/12/2026)
+- **Trạng thái**: Hoàn thành đồng bộ tài liệu thiết kế (chỉ sửa Markdown; không sửa source code, database, Flyway migration, hay thêm dependency).
+- **Tài liệu đã cập nhật**:
+  - [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md) (v1.1)
+  - [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md) (v1.1)
+  - [22-Social-Feed-Design-Review.md](file:///c:/Projects/SmartShop/docs/22-Social-Feed-Design-Review.md) (v1.1)
+- **Các quyết định nghiệp vụ LOCKED đã đồng bộ**:
+  1. Chỉ dùng danh tính cá nhân `USER` (Seller dùng tài khoản `USER` của mình, bỏ hoàn toàn danh tính `STORE`); `ADMIN` giữ quyền đăng bài và kiểm duyệt.
+  2. Không giới hạn thời lượng video (giữ kiểm tra định dạng + dung lượng 50 MB của Media Service).
+  3. Xóa/ẩn bình luận cha sẽ ẩn/xóa toàn bộ chuỗi hậu duệ bên dưới và trừ đúng `comment_count`.
+  4. Bình luận hỗ trợ nested comment tree không giới hạn cấp độ (thiết kế `root_comment_id` + `parent_comment_id` + `depth` tương thích MariaDB 10.4.32, batch-load không N+1).
+  5. Media: tối đa 5 file/bài (≤ 5 ảnh và ≤ 1 video, được kết hợp).
+  6. Xóa bài viết: soft delete bài và tách/xóa media ngay cả khi đang có báo cáo `PENDING`, vẫn giữ dữ liệu báo cáo & audit log.
+  7. Share: mỗi lần chia sẻ hợp lệ đều tăng `share_count` (kể cả cùng 1 USER nhiều lần).
+  8. Gắn tối đa 5 sản phẩm công khai/bài viết.
+  9. Kiểm duyệt: hiển thị ngay sau khi đăng (Post-moderation), hỗ trợ báo cáo + ADMIN ẩn/khôi phục + audit log.
+  10. Feed: hỗ trợ 2 chế độ xem `LATEST` và `RANKED` (kèm tie-breaker tất định).
+  11. Hoãn Notification khỏi MVP.
+- **Những vấn đề kỹ thuật còn mở**:
+  - Chốt ngưỡng/cơ chế rate limiting (đặc biệt cho `POST /shares` vì mỗi lần share đều tăng `share_count` và ảnh hưởng điểm `RANKED`).
+  - Lưu ý đánh đổi offset pagination trên `RANKED` Feed và `PENDING_ATTACH` UUID trên R2 public bucket.
+- **Kiểm tra tài liệu**: Đã đối chiếu nhất quán giữa 3 tài liệu `20`, `21`, `22` và xác nhận `git status` chỉ có thay đổi ở các file Markdown tài liệu; chưa `commit`/`push`.

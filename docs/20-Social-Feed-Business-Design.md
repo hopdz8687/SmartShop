@@ -1,9 +1,9 @@
 # SOCIAL – THIẾT KẾ NGHIỆP VỤ BẢNG TIN SMARTSHOP
 
-**Phiên bản:** 1.0 – Business Design Draft  
+**Phiên bản:** 1.1 – Business Design (LOCKED Decisions Synced)  
 **Module:** Social Feed / Social Commerce  
 **Nền tảng:** SmartShop – Java 21, Spring Boot, ReactJS, MariaDB  
-**Trạng thái:** Dự thảo chờ rà soát và phê duyệt
+**Trạng thái:** Đã đồng bộ các quyết định nghiệp vụ LOCKED (04/12/2026)
 
 ---
 
@@ -27,66 +27,57 @@ Mục tiêu không phải xây dựng một mạng xã hội độc lập như F
 
 ### 1.3. Quyết định nghiệp vụ đã chốt
 
-| Nội dung | Quyết định |
+| Nội dung | Quyết định LOCKED |
 |---|---|
-| Người được đăng bài | USER, STORE, ADMIN |
-| Quyền xem bài viết | Công khai (PUBLIC) |
-| Cách sắp xếp bảng tin | Kết hợp bài mới nhất và bài nổi bật |
-| Ảnh và video | Được phép đính kèm |
-| Tương tác | Like và biểu cảm cảm xúc |
-| Bình luận | Có |
-| Sản phẩm | Có thể gắn sản phẩm SmartShop vào bài viết |
+| Người được đăng bài | USER (bao gồm tài khoản có quyền Seller) và ADMIN |
+| Danh tính trong Social Feed | Chỉ dùng danh tính cá nhân `USER`; không có danh tính `STORE` hay chuyển đổi danh tính |
+| Quyền xem bài viết | Công khai (PUBLIC) — Guest được xem |
+| Cách sắp xếp bảng tin | Hỗ trợ 2 chế độ: Mới nhất (`LATEST`) và Xếp hạng kết hợp độ mới & tương tác (`RANKED`) |
+| Ảnh và video | Tối đa 5 file/bài viết (tối đa 5 ảnh và 1 video, được kết hợp); ảnh ≤ 5 MB, video ≤ 50 MB, không giới hạn thời lượng |
+| Tương tác | Like và 6 biểu cảm cảm xúc (`LIKE`, `LOVE`, `HAHA`, `WOW`, `SAD`, `ANGRY`); 1 user = 1 reaction/bài |
+| Bình luận | Có; hỗ trợ trả lời không giới hạn cấp độ (nested comment tree) |
+| Xóa bình luận | Xóa/ẩn bình luận cha sẽ ẩn/xóa toàn bộ chuỗi phản hồi hậu duệ bên dưới |
+| Sản phẩm | Gắn tối đa 5 sản phẩm SmartShop công khai vào bài viết |
+| Chia sẻ | Chia sẻ nội bộ (copy link công khai); mỗi lần chia sẻ hợp lệ đều tăng `share_count` |
+| Kiểm duyệt | Hiển thị ngay sau khi đăng (Post-moderation); báo cáo vi phạm + ADMIN ẩn/khôi phục + audit log |
+| Xóa bài viết | Soft delete bài và xóa media ngay cả khi đang có báo cáo chờ xử lý; giữ lại dữ liệu báo cáo/audit |
+| Thông báo tương tác | Hoãn khỏi MVP |
 
 ---
 
 ## 2. Đối tượng sử dụng và phân quyền
 
-### 2.1. USER
+### 2.1. USER (bao gồm Seller)
 
-Người dùng đã đăng ký và đăng nhập SmartShop.
+Người dùng đã đăng ký và đăng nhập SmartShop (bao gồm cả tài khoản có quyền Seller). Trong Social Feed, Seller đăng bài và tương tác hoàn toàn bằng tài khoản cá nhân `USER` của mình; không có danh tính `STORE` riêng và không có cơ chế chuyển đổi danh tính.
 
 Quyền:
 - Xem bảng tin.
 - Tạo bài viết.
 - Chỉnh sửa và xóa bài viết của mình.
-- Đăng nhiều hình ảnh hoặc video.
+- Đăng tối đa 5 tệp media (tối đa 5 ảnh và 1 video).
 - Thả biểu cảm vào bài viết.
-- Bình luận và trả lời bình luận.
-- Gắn sản phẩm vào bài viết.
+- Bình luận và trả lời bình luận (nhiều cấp).
+- Gắn tối đa 5 sản phẩm công khai vào bài viết.
 - Chia sẻ bài viết.
 - Báo cáo nội dung vi phạm.
 
-### 2.2. STORE
-
-Tài khoản Seller đã được phê duyệt và có Store hợp lệ.
-
-Quyền:
-- Xem bảng tin.
-- Đăng bài dưới danh nghĩa cửa hàng.
-- Chỉnh sửa và xóa bài viết của chính cửa hàng.
-- Đính kèm ảnh/video.
-- Gắn sản phẩm thuộc Store của mình.
-- Tương tác và phản hồi bình luận.
-- Chia sẻ bài viết.
-
-STORE là danh tính cửa hàng, không phải một tài khoản đăng nhập độc lập. Backend phải xác định Store từ tài khoản Seller hiện tại.
-
-### 2.3. ADMIN
+### 2.2. ADMIN
 
 Quản trị viên hệ thống.
 
 Quyền:
 - Xem bảng tin.
-- Đăng bài thông báo chính thức.
+- Đăng bài thông báo chính thức bằng tài khoản của mình.
 - Chỉnh sửa và xóa bài viết do mình tạo.
 - Kiểm duyệt bài viết và bình luận.
 - Xử lý báo cáo nội dung.
 - Ẩn hoặc khôi phục nội dung theo chính sách quản trị.
 - Theo dõi các hoạt động vi phạm.
 
-Quyền quản trị không đồng nghĩa với việc được phép mạo danh USER hoặc STORE.
+Quyền quản trị không đồng nghĩa với việc được phép mạo danh người dùng khác.
 
-### 2.4. GUEST
+### 2.3. GUEST
 
 Khách chưa đăng nhập.
 
@@ -123,12 +114,10 @@ Người dùng hợp lệ có thể tạo bài viết với các thành phần:
 Một bài viết có thể chỉ chứa văn bản, chỉ chứa media hoặc kết hợp cả hai.
 
 Quy tắc:
-1. Người dùng chỉ được chỉnh sửa bài viết do chính mình sở hữu.
-2. USER không được chỉnh sửa bài viết của STORE hoặc ADMIN.
-3. STORE chỉ được chỉnh sửa bài viết thuộc Store của mình.
-4. ADMIN được thực hiện các thao tác kiểm duyệt theo quyền quản trị.
-5. Bài viết bị xóa không còn xuất hiện trong bảng tin công khai.
-6. Backend phải xác minh quyền sở hữu trước mọi thao tác ghi.
+1. Người dùng chỉ được chỉnh sửa hoặc xóa bài viết do chính mình sở hữu (`author_user_id`).
+2. ADMIN không chỉnh sửa/xóa bài viết của người dùng khác qua luồng tác giả; ADMIN chỉ thực hiện các thao tác kiểm duyệt (ẩn/khôi phục) theo quyền quản trị.
+3. Bài viết bị xóa (soft delete) không còn xuất hiện trong bảng tin công khai và tách/xóa media liên kết ngay cả khi bài viết đang có báo cáo chờ xử lý (dữ liệu báo cáo và lịch sử kiểm duyệt vẫn được lưu để kiểm toán).
+4. Backend phải xác minh quyền sở hữu trước mọi thao tác ghi.
 
 ### 3.2. Hình ảnh và video – Post Media
 
@@ -149,7 +138,10 @@ Yêu cầu:
 - Khi xóa bài viết hoặc gỡ media, xử lý liên kết và dọn file theo cơ chế quản lý Media hiện tại.
 - Không cho phép truy cập media riêng tư thông qua việc đoán URL.
 
-Giới hạn số lượng media, dung lượng và thời lượng video sẽ được chốt trong Technical Design dựa trên khả năng thực tế của Media Service và Cloudflare R2.
+Giới hạn media đã chốt:
+- Tối đa **5 tệp/bài viết**; tối đa **5 ảnh** và **1 video**; được kết hợp ảnh và video miễn tổng số tệp không vượt quá 5.
+- Kiểm tra định dạng, MIME thực tế (magic header) và giới hạn dung lượng hiện có của Media Service (**5 MB/ảnh**, **50 MB/video**).
+- **Không giới hạn thời lượng video** trong MVP.
 
 ### 3.3. Bảng tin – Feed
 
@@ -201,17 +193,17 @@ Chức năng:
 - Hiển thị số lượng bình luận.
 
 Quy tắc:
-1. Người dùng chỉ được sửa hoặc xóa bình luận do mình tạo, trừ quyền kiểm duyệt của ADMIN.
-2. Bình luận phải thuộc một bài viết hợp lệ.
+1. Người dùng chỉ được sửa hoặc xóa bình luận do mình tạo, trừ quyền kiểm duyệt (ẩn/khôi phục) của ADMIN.
+2. Bình luận phải thuộc một bài viết hợp lệ (`PUBLISHED`).
 3. Không cho phép bình luận vào bài viết đã bị xóa hoặc ẩn.
 4. Bình luận và phản hồi phải được kiểm tra quyền truy cập ở Backend.
 5. Nội dung bình luận phải được validate về độ dài và dữ liệu đầu vào.
-
-MVP đề xuất hỗ trợ một cấp trả lời bình luận (reply trực tiếp), chưa triển khai hội thoại lồng nhau nhiều cấp.
+6. **Cấu trúc bình luận (LOCKED)**: Hỗ trợ trả lời **không giới hạn cấp độ** (nested comment tree).
+7. **Xóa bình luận (LOCKED)**: Khi xóa hoặc ẩn một bình luận cha, toàn bộ chuỗi phản hồi hậu duệ bên dưới cũng bị ẩn/xóa nhất quán và cập nhật lại `comment_count`.
 
 ### 3.6. Gắn sản phẩm – Product Tagging
 
-Cho phép USER, STORE hoặc ADMIN gắn sản phẩm SmartShop vào bài viết.
+Cho phép USER (bao gồm Seller) hoặc ADMIN gắn tối đa **5 sản phẩm** SmartShop vào một bài viết.
 
 Ví dụ:
 
@@ -220,12 +212,11 @@ Một khách hàng đăng ảnh chiếc áo đã mua và gắn sản phẩm tư�
 Quy tắc:
 1. Sản phẩm được gắn phải tồn tại trong SmartShop.
 2. Backend phải xác minh sản phẩm đủ điều kiện xuất hiện trong Public Catalog.
-3. STORE chỉ được gắn sản phẩm thuộc Store của mình.
-4. USER có thể gắn sản phẩm công khai từ bất kỳ Store nào.
-5. ADMIN có thể gắn sản phẩm hợp lệ.
-6. Không tin productId hoặc storeId do Frontend gửi lên mà không kiểm tra.
-7. Nếu sản phẩm ngừng kinh doanh, bị ẩn hoặc không còn đủ điều kiện công khai, thẻ sản phẩm phải được xử lý phù hợp khi hiển thị.
-8. Việc gắn sản phẩm không làm thay đổi giá, tồn kho hoặc dữ liệu đơn hàng.
+3. Một bài viết gắn tối đa **5 sản phẩm**.
+4. Mọi người dùng hợp lệ (USER, ADMIN) đều có thể gắn sản phẩm công khai từ Catalog.
+5. Không tin `productId` do Frontend gửi lên mà không kiểm tra.
+6. Nếu sản phẩm ngừng kinh doanh, bị ẩn hoặc không còn đủ điều kiện công khai, thẻ sản phẩm phải được xử lý phù hợp khi hiển thị (không hiển thị giá bán cũ như giá hiện hành).
+7. Việc gắn sản phẩm không làm thay đổi giá, tồn kho hoặc dữ liệu đơn hàng.
 
 Giá và trạng thái sản phẩm phải được lấy từ dữ liệu hiện tại của Catalog, không lưu bản sao giá để hiển thị như giá bán hiện hành.
 
@@ -233,12 +224,10 @@ Giá và trạng thái sản phẩm phải được lấy từ dữ liệu hiệ
 
 Người dùng đã đăng nhập có thể chia sẻ bài viết.
 
-MVP đề xuất:
-- Chia sẻ bài viết nội bộ trong SmartShop.
-- Tạo liên kết truy cập bài viết công khai.
-- Ghi nhận số lượt chia sẻ hợp lệ.
-
-Không triển khai chia sẻ lên mạng xã hội bên ngoài trong giai đoạn đầu.
+Quyết định LOCKED:
+- Chia sẻ bài viết nội bộ trong SmartShop (tạo/copy liên kết truy cập bài viết công khai).
+- **Mỗi lần chia sẻ hợp lệ đều tăng `share_count`**, kể cả cùng một USER chia sẻ nhiều lần (cần áp dụng biện pháp chống spam/rate limit ở tầng kỹ thuật).
+- Không triển khai chia sẻ lên mạng xã hội bên ngoài hoặc repost thành bài viết mới trong MVP.
 
 ### 3.8. Báo cáo và kiểm duyệt – Moderation
 
@@ -267,11 +256,11 @@ Mỗi hành động kiểm duyệt cần ghi nhận người thực hiện, th�
 
 | Mã | Quy tắc |
 |---|---|
-| SOCIAL-BR-01 | USER, STORE và ADMIN được phép đăng bài |
+| SOCIAL-BR-01 | USER (bao gồm Seller) và ADMIN được phép đăng bài bằng tài khoản cá nhân; không có danh tính STORE riêng |
 | SOCIAL-BR-02 | Bài viết trong Bảng tin có quyền xem công khai |
 | SOCIAL-BR-03 | Guest chỉ có quyền xem, không được tương tác |
 | SOCIAL-BR-04 | Chỉ chủ sở hữu được sửa/xóa nội dung của mình |
-| SOCIAL-BR-05 | STORE chỉ được gắn sản phẩm thuộc Store của mình |
+| SOCIAL-BR-05 | Tối đa 5 sản phẩm gắn trên 1 bài viết |
 | SOCIAL-BR-06 | Sản phẩm gắn vào bài viết phải đủ điều kiện công khai |
 | SOCIAL-BR-07 | Một user chỉ có một reaction hiện tại trên một bài viết |
 | SOCIAL-BR-08 | Không cho phép bình luận vào bài viết đã bị ẩn hoặc xóa |
@@ -288,7 +277,7 @@ Mỗi hành động kiểm duyệt cần ghi nhận người thực hiện, th�
 
 ### 5.1. Luồng đăng bài
 
-1. USER/STORE/ADMIN đăng nhập.
+1. USER (bao gồm Seller) hoặc ADMIN đăng nhập.
 2. Mở chức năng Bảng tin.
 3. Chọn tạo bài viết.
 4. Nhập nội dung.
@@ -336,9 +325,8 @@ Mỗi hành động kiểm duyệt cần ghi nhận người thực hiện, th�
 2. Frontend hiển thị danh sách sản phẩm phù hợp.
 3. Người đăng chọn sản phẩm.
 4. Backend xác minh sản phẩm tồn tại và đủ điều kiện công khai.
-5. Nếu người đăng là STORE, Backend xác minh quyền sở hữu.
-6. Backend lưu liên kết bài viết – sản phẩm.
-7. Frontend hiển thị thẻ sản phẩm.
+5. Backend lưu liên kết bài viết – sản phẩm (tối đa 5 sản phẩm).
+6. Frontend hiển thị thẻ sản phẩm.
 
 ---
 
@@ -434,17 +422,19 @@ Mỗi hành động kiểm duyệt cần ghi nhận người thực hiện, th�
 
 ---
 
-## 8. Những nội dung cần chốt trước Technical Design
+## 8. Trạng thái các quyết định nghiệp vụ (Đã chốt LOCKED)
 
-Các nội dung sau chưa được coi là quyết định LOCKED:
+Toàn bộ các điểm mở trước đây đã được chủ dự án phê duyệt ngày 04/12/2026:
 
-1. **Thuật toán Feed:** tỷ trọng giữa độ mới và tương tác; cách tính điểm nổi bật và thời gian suy giảm điểm.
-2. **Giới hạn media:** số ảnh, số video, dung lượng mỗi file và thời lượng video.
-3. **Bình luận:** có giới hạn một cấp reply hay cho phép nhiều cấp.
-4. **Chia sẻ:** chỉ chia sẻ nội bộ hay có thêm liên kết công khai.
-5. **Kiểm duyệt:** bài viết mới có được hiển thị ngay hay cần ADMIN duyệt trong một số trường hợp.
-6. **Xóa nội dung:** xóa mềm, thời gian lưu dữ liệu và cách xử lý reaction/comment/media liên quan.
-7. **Thông báo:** có gửi thông báo khi được like, bình luận hoặc trả lời hay để giai đoạn sau.
+1. **Danh tính**: Chỉ dùng `USER` (Seller dùng tài khoản `USER` của mình); `ADMIN` giữ quyền đăng bài và kiểm duyệt.
+2. **Feed**: Giữ hai chế độ xem: Mới nhất (`LATEST`) và Xếp hạng tương tác (`RANKED`).
+3. **Media**: Tối đa 5 file/bài (tối đa 5 ảnh và 1 video, được kết hợp); ảnh ≤ 5 MB, video ≤ 50 MB; **không giới hạn thời lượng video**.
+4. **Bình luận**: Hỗ trợ nested comment tree **không giới hạn cấp độ**; xóa/ẩn bình luận cha sẽ ẩn/xóa toàn bộ chuỗi hậu duệ bên dưới.
+5. **Sản phẩm**: Tối đa **5 sản phẩm/bài**.
+6. **Chia sẻ**: Mỗi lần chia sẻ hợp lệ đều tăng `share_count` (kể cả cùng 1 USER nhiều lần).
+7. **Kiểm duyệt**: Bài viết hiển thị ngay (Post-moderation); hỗ trợ báo cáo + ADMIN ẩn/khôi phục + audit log.
+8. **Xóa bài viết**: Soft delete bài và xóa media ngay cả khi đang có báo cáo chờ xử lý; giữ dữ liệu báo cáo/audit.
+9. **Thông báo**: Hoãn khỏi MVP.
 
 ---
 
@@ -452,7 +442,7 @@ Các nội dung sau chưa được coi là quyết định LOCKED:
 
 Module chỉ được xem là đạt yêu cầu khi:
 
-- USER, STORE và ADMIN có thể đăng bài đúng quyền.
+- USER (bao gồm Seller) và ADMIN có thể đăng bài đúng quyền bằng tài khoản cá nhân.
 - Guest xem được bài viết công khai nhưng không thể tương tác.
 - Bài viết hỗ trợ văn bản, hình ảnh và video theo giới hạn đã chốt.
 - Người dùng chỉ chỉnh sửa/xóa được nội dung mình sở hữu.

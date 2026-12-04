@@ -1,31 +1,31 @@
 # SOCIAL-00B – RÀ SOÁT VÀ HOÀN THIỆN THIẾT KẾ KỸ THUẬT SOCIAL FEED
 
-**Phiên bản:** 1.0 – Design Review  
+**Phiên bản:** 1.1 – Design Review (Synced with LOCKED Decisions)  
 **Ngày lập:** 04/12/2026  
 **Tài liệu được rà soát:**
-- [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md)
-- [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md)
+- [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md) (v1.1)
+- [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md) (v1.1)
 
-**Trạng thái:** READ-ONLY REVIEW — chưa chỉnh sửa source code, chưa tạo migration, chưa chốt thay đổi nghiệp vụ.
+**Trạng thái:** READ-ONLY REVIEW — đã đánh dấu trạng thái sau khi chủ dự án chốt 11 quyết định LOCKED và đồng bộ tài liệu 20 & 21; chưa chỉnh sửa source code, chưa tạo migration.
 
 ---
 
 ## 1. TỔNG HỢP VẤN ĐỀ PHÁT HIỆN THEO MỨC ĐỘ
 
-| Mã | Mức độ | Nhóm | Tóm tắt vấn đề |
-|---|---|---|---|
-| **REV-01** | **Critical** | Media | Video duration ≤ 60s mới kiểm tra ở Frontend, chưa có cơ chế xác minh ở Backend (`pom.xml` & `MediaValidationService`) |
-| **REV-02** | **Critical** | Identity | Cần khóa cứng quy tắc Backend tự suy ra `authorUserId` / `authorStoreId`, không tin payload từ Frontend |
-| **REV-03** | **High** | Database | Counter cache (`reaction_count`, `comment_count`, `share_count`) có nguy cơ lệch dữ liệu khi concurrent write và rollback-only khi bắt `DataIntegrityViolationException` |
-| **REV-04** | **High** | Database | Chưa định nghĩa rõ `comment_count` đếm comment gốc, reply hay cả hai; chưa chốt hành vi khi xóa/ẩn comment gốc có reply |
-| **REV-05** | **High** | Database | `social_reports.target_type + target_id` không có FK trực tiếp ở tầng DB |
-| **REV-06** | **High** | API | `PUT /api/v1/social/posts/{postId}` chưa đặc tả cơ chế diff `mediaIds` (giữ ảnh cũ, đổi `displayOrder`, gỡ ảnh cũ, thêm ảnh `PENDING_ATTACH`) |
-| **REV-07** | **High** | Identity | Chưa chốt nhất quán danh tính khi Seller reaction/comment (`USER` vs `STORE`) và ranh giới quyền ADMIN không dùng endpoint author |
-| **REV-08** | **High** | Feed Ranking | Thiếu tie-breaker trong `ORDER BY`, chưa làm rõ nhược điểm offset pagination khi điểm ranking biến động và chưa khẳng định tính tối ưu thực nghiệm |
-| **REV-09** | **Medium** | Media | `MediaPurpose.SOCIAL_POST` cần enforce cả giới hạn theo từng loại (`IMAGE`/`VIDEO`) và tổng số tệp; `PENDING_ATTACH` trên Public Bucket |
-| **REV-10** | **Medium** | Database / Moderation | Xung đột giữa Soft Delete bài viết (detach & xóa media khỏi R2) và điều tra báo cáo vi phạm đang `PENDING` |
-| **REV-11** | **Medium** | API | Thiếu endpoint xem bài viết công khai theo Store (`/stores/{storeId}/posts`), chi tiết `replyCount` trong `SocialCommentResponse` và chống spam `POST /shares` |
-| **REV-12** | **Low** | Database | Cần bổ sung chuẩn `CHK`/validation cho `author_store_id` khi `author_identity_type = 'STORE'` và giữ cấu hình trọng số Feed linh hoạt |
+| Mã | Mức độ | Nhóm | Trạng thái | Tóm tắt vấn đề |
+|---|---|---|---|---|
+| **REV-01** | **Critical** | Media | **Đã giải quyết (LOCKED)** | Chốt **không giới hạn thời lượng video**; giữ nguyên kiểm tra định dạng & dung lượng 50 MB của `MediaValidationService` |
+| **REV-02** | **Critical** | Identity | **Đã giải quyết (LOCKED)** | Bỏ hoàn toàn danh tính `STORE`; chỉ dùng `USER` (và `ADMIN`); `author_user_id` luôn lấy từ `CustomUserDetails` |
+| **REV-03** | **High** | Database | **Còn mở khi code (Đã có thiết kế)** | Counter cache (`reaction_count`, `comment_count`, `share_count`) cần row lock `social_posts FOR UPDATE` / atomic update trong giai đoạn implement, tránh nuốt `DataIntegrityViolationException` |
+| **REV-04** | **High** | Database | **Đã giải quyết (LOCKED)** | Chốt nested comment tree **không giới hạn cấp độ**; xóa/ẩn cha sẽ ẩn/xóa toàn bộ hậu duệ; `comment_count` đếm tổng comment `VISIBLE` (gồm gốc + hậu duệ); thiết kế `root_comment_id` + `depth` |
+| **REV-05** | **High** | Database | **Còn mở khi code (Đã có thiết kế)** | `social_reports.target_type + target_id` không có FK DB → bắt buộc enforce Soft Delete + `SELECT ... FOR UPDATE` trên đối tượng đích khi implement |
+| **REV-06** | **High** | API | **Còn mở khi code (Đã có thiết kế)** | `PUT /posts/{postId}` phải triển khai thuật toán diff `mediaIds` (`toDetach` → `toKeep` reorder → `toAttach`) để tránh lỗi `409 MEDIA_ALREADY_ATTACHED` |
+| **REV-07** | **High** | Identity | **Đã giải quyết (LOCKED)** | Không còn danh tính `STORE` nên hết mâu thuẫn reaction/comment `USER` vs `STORE`; ADMIN vẫn giữ quyền đăng bài và chỉ moderation qua `/admin/social/...` |
+| **REV-08** | **High** | Feed Ranking | **Còn mở rủi ro vận hành** | Đã bổ sung tie-breaker `ORDER BY score DESC, created_at DESC, id DESC` và giữ cả `RANKED` & `LATEST`; nhưng trọng số chưa tối ưu thực nghiệm và offset pagination có thể lệch nhẹ khi điểm biến động |
+| **REV-09** | **Medium** | Media | **Còn lưu ý hạ tầng** | Đã chốt tối đa 5 file (≤ 5 ảnh, ≤ 1 video, được kết hợp); vẫn cần implement check tổng 5 file cho `SOCIAL_POST` trong `MediaLinkService` và chấp nhận rủi ro `PENDING_ATTACH` UUID trên R2 public bucket |
+| **REV-10** | **Medium** | Database / Moderation | **Đã giải quyết (LOCKED)** | Chốt Chọn B: xóa bài viết (soft delete) sẽ detach/xóa media ngay cả khi đang có report `PENDING`, đồng thời giữ lại `social_reports` & `social_moderation_logs` |
+| **REV-11** | **Medium** | API / Anti-spam | **Còn mở rủi ro spam** | Chốt mỗi lần share hợp lệ đều tăng `share_count` (kể cả cùng 1 user) → **rủi ro spam tăng điểm `RANKED` Feed nếu chưa có rate limiting**; đồng thời đã bổ sung `?authorUserId` và cây comment không N+1 |
+| **REV-12** | **Low** | Database | **Đã giải quyết (LOCKED)** | Đã bỏ cột `author_identity_type` và `author_store_id` khỏi `social_posts` & `social_comments` |
 
 ---
 
@@ -176,39 +176,25 @@
 
 ---
 
-## 3. NỘI DUNG CẦN NGƯỜI DÙNG QUYẾT ĐỊNH TRƯỚC KHI CODE
+## 3. RỦI RO KỸ THUẬT CÒN MỞ & CÂU HỎI CẤU HÌNH TRƯỚC KHI CODE
 
-1. **Xác minh thời lượng video ≤ 60s ở Backend**:
-   - Chọn **Phương án A** (viết parser MP4/WebM kiểm tra duration ở Backend, chấp nhận đọc stream/file tạm tối đa 50 MB) hay **Phương án B** (Backend chỉ khóa 50 MB như `VIDEO_SHOPPING`, check 60s ở Frontend)?
-2. **Định nghĩa `comment_count` và xử lý comment gốc bị xóa/ẩn**:
-   - Xác nhận `comment_count` đếm **tổng comment `VISIBLE` (gồm cả comment gốc + reply 1 cấp)**, và khi comment gốc bị xóa/ẩn thì **ẩn cả cụm reply con** (hay giữ placeholder *"Bình luận đã bị xóa"*)?
-3. **Danh tính `STORE` khi bình luận**:
-   - Seller được bình luận dưới danh nghĩa `STORE` trên **mọi bài viết công khai**, hay chỉ trên **bài viết của chính Store / bài có gắn sản phẩm của Store**?
-4. **Giới hạn media & trộn ảnh/video trên 1 bài viết**:
-   - Chốt: tối đa **5 ảnh + 1 video (tổng ≤ 5 tệp)** giống `CHAT_MEDIA`, hay cho phép tối đa **5 ảnh HOẶC 1 video** (không trộn)?
-5. **Cleanup media khi tác giả xóa bài đang có Report `PENDING`**:
-   - Cho phép detach & xóa media ngay khi tác giả xóa bài, hay **giữ lại media (`snapshot_protected`)** cho tới khi ADMIN xử lý xong report `PENDING`?
-6. **Cơ chế `POST /shares`**:
-   - Chỉ đếm tối đa **1 lượt share hợp lệ / user / bài viết** (chống spam tăng điểm Feed) hay đếm mọi lần chia sẻ?
-7. **Các điểm đã liệt kê ở `docs/21` mục J** (số sản phẩm tối đa = 5; reply = 1 cấp; kiểm duyệt Post-moderation hiển thị ngay; trọng số Feed cấu hình qua `application.properties`; hoãn Notification sang giai đoạn sau).
+Toàn bộ **11 quyết định nghiệp vụ** trong `docs/20` đã được chốt **LOCKED** (không còn câu hỏi nghiệp vụ về danh tính, thời lượng video, giới hạn media/sản phẩm, nested comment, xóa bình luận/bài viết, share, kiểm duyệt, Feed, hay thông báo).
+
+Tuy nhiên, **không phải mọi rủi ro kỹ thuật đều đã hết** — các điểm sau cần được lưu ý/chốt cấu hình khi bước vào triển khai `SOCIAL-01`..`SOCIAL-05`:
+
+1. **Chống spam `POST /shares` (REV-11 – Quan trọng)**:
+   - Theo quyết định LOCKED #7, mỗi lần chia sẻ hợp lệ đều tăng `share_count` (kể cả cùng 1 user). Vì `share_count` nằm trong công thức `RANKED` Feed và repo hiện **chưa có** rate limiter chung, cần chốt có áp dụng rate limit ở Backend (ví dụ giới hạn số request `POST /shares`, `POST /comments`, `POST /posts` theo `userId`/phút) hay giao cho Nginx/API Gateway.
+2. **Độ trôi phân trang & trọng số `RANKED` Feed (REV-08)**:
+   - Công thức `EngagementScore / (AgeHours + 2)^1.5` chưa có dữ liệu thực nghiệm; trọng số cần đưa ra `application.properties` để tinh chỉnh không cần sửa code. Offset pagination trên danh sách điểm động vẫn có khả năng lệch nhẹ 1-2 item khi cuộn chậm (Frontend cần deduplicate theo `post.id`).
+3. **Tính toàn vẹn khi implement (REV-03, REV-05, REV-06, REV-09)**:
+   - Phải đảm bảo trong giai đoạn code + test: lock `social_posts FOR UPDATE` khi cập nhật counter; lock target `FOR UPDATE` khi tạo `social_reports`; thuật toán diff `mediaIds` ở `PUT /posts/{id}`; và xử lý toàn bộ cây hậu duệ khi xóa/ẩn comment nhiều cấp tương thích MariaDB 10.4.32.
+4. **Public Bucket `PENDING_ATTACH` (REV-09)**:
+   - Chấp nhận rủi ro tối thiểu từ `UUID v4` trên R2 `publicBucket` trong 24h trước khi `MediaCleanupJob` dọn (chưa cần bucket trung gian).
 
 ---
 
-## 4. DANH SÁCH THAY ĐỔI CẦN CẬP NHẬT VÀO TÀI LIỆU 20 VÀ 21
+## 4. TRẠNG THÁI ĐỒNG BỘ VÀO TÀI LIỆU 20 VÀ 21
 
-### Cần cập nhật vào `docs/20-Social-Feed-Business-Design.md` (sau khi người dùng chốt mục 3)
-1. Mục 3.2: Chốt giới hạn số ảnh, số video, tổng tệp, và chính sách kiểm soát thời lượng video (Backend vs Frontend).
-2. Mục 3.5 & 4 (`SOCIAL-BR-14`): Làm rõ quy tắc khi comment gốc bị xóa/ẩn (ẩn cả cụm hay giữ placeholder) và định nghĩa `comment_count`.
-3. Mục 2.2: Làm rõ phạm vi danh tính `STORE` khi bình luận/reaction.
-4. Mục 3.7: Làm rõ quy tắc đếm lượt share (chống spam/trùng lặp).
-5. Mục 8: Chuyển các mục đã được người dùng chốt sang bảng quyết định ở mục 1.3.
-
-### Cần cập nhật vào `docs/21-Social-Feed-Technical-Analysis.md`
-1. Mục C.3 & E (`PUT /api/v1/social/posts/{postId}`): Bổ sung đặc tả chi tiết thuật toán **diff `mediaIds`** (`toDetach` → giữ `toKeep` cập nhật `displayOrder` → `toAttach` chỉ cho `PENDING_ATTACH`), tránh lỗi `409 MEDIA_ALREADY_ATTACHED` của `MediaLinkService`.
-2. Mục D.2 & D.3:
-   - Ghi rõ cơ chế **atomic counter update / row lock `social_posts FOR UPDATE`** cho `reaction_count`, `comment_count`, `share_count` (không nuốt `DataIntegrityViolationException` trong cùng `@Transactional`).
-   - Ghi rõ cơ chế **lock đối tượng đích `FOR UPDATE`** trước khi tạo `social_reports` + cấm hard delete `social_posts`/`social_comments`.
-   - Làm rõ định nghĩa `comment_count` và xử lý `media_delete_outbox` nếu bài viết có report `PENDING`.
-3. Mục E: Bổ sung filter `?storeId=` trên Feed (hoặc `/stores/{storeId}/social-posts`), field `replyCount` trong `SocialCommentResponse`, và ràng buộc chống spam cho `POST /shares`.
-4. Mục F.1: Bổ sung ràng buộc tổng số tệp cho `MediaEntityType.SOCIAL_POST` trong `MediaLinkService.validateEntityMediaLimits` và phương án xác minh video duration theo quyết định của người dùng.
-5. Mục G.1 & G.2: Bổ sung tie-breaker `ORDER BY score DESC, created_at DESC, id DESC`, đưa trọng số vào `@ConfigurationProperties`, và ghi nhận rõ đánh đổi phân trang offset trên `RANKED` (kèm deduplicate ở Frontend).
+Tất cả các mục cần cập nhật đã được **đồng bộ hoàn tất** vào:
+- [20-Social-Feed-Business-Design.md](file:///c:/Projects/SmartShop/docs/20-Social-Feed-Business-Design.md) (v1.1): Bỏ danh tính `STORE`, giữ `USER` & `ADMIN`, chốt giới hạn 5 media (≤ 5 ảnh, ≤ 1 video, kết hợp), không giới hạn duration video, tối đa 5 sản phẩm/bài, nested comment tree không giới hạn cấp độ, xóa cha ẩn/xóa cả chuỗi hậu duệ, xóa bài xóa media ngay kể cả khi có report `PENDING`, mỗi lần share đều tăng `share_count`, post-moderation, `RANKED` + `LATEST`, hoãn Notification.
+- [21-Social-Feed-Technical-Analysis.md](file:///c:/Projects/SmartShop/docs/21-Social-Feed-Technical-Analysis.md) (v1.1): Bỏ `author_identity_type`/`author_store_id`, bổ sung `root_comment_id` + `depth` cho cây bình luận nhiều cấp trên MariaDB 10.4.32 (kèm batch-load chống N+1 và xóa/ẩn hậu duệ nhất quán), thuật toán diff `mediaIds` cho `PUT /posts/{id}`, row lock & atomic counter, tie-breaker `ORDER BY score DESC, created_at DESC, id DESC`, và cập nhật mục J chỉ giữ các vấn đề kỹ thuật còn mở.
