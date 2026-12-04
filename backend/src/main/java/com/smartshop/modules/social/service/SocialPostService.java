@@ -2,7 +2,17 @@ package com.smartshop.modules.social.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.social.dto.CreateSocialPostRequest;
+import com.smartshop.modules.social.dto.SocialPostMediaItem;
 import com.smartshop.modules.social.dto.SocialPostResponse;
 import com.smartshop.modules.social.dto.UpdateSocialPostRequest;
 import com.smartshop.modules.social.entity.SocialPost;
@@ -12,6 +22,7 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,26 +30,41 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class SocialPostService {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final int MAX_CONTENT_LENGTH = 5000;
+    private static final int MAX_MEDIA_FILES = 5;
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 20;
 
     private final SocialPostRepository socialPostRepository;
     private final UserRepository userRepository;
+    private final MediaLinkService mediaLinkService;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final StorageProvider storageProvider;
 
     public SocialPostService(
         SocialPostRepository socialPostRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        MediaLinkService mediaLinkService,
+        MediaLinkRepository mediaLinkRepository,
+        StorageProvider storageProvider
     ) {
         this.socialPostRepository = socialPostRepository;
         this.userRepository = userRepository;
+        this.mediaLinkService = mediaLinkService;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.storageProvider = storageProvider;
     }
 
     @Transactional
@@ -50,7 +76,16 @@ public class SocialPostService {
             .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
             .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
 
-        String normalizedContent = validateAndNormalizeContent(request != null ? request.getContent() : null);
+        String normalizedContent = normalizeAndValidateContent(request != null ? request.getContent() : null);
+        List<Long> mediaIds = validateRequestedMediaIds(request != null ? request.getMediaIds() : null);
+
+        if (normalizedContent == null && mediaIds.isEmpty()) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "POST_EMPTY_CONTENT",
+                "Post must contain non-blank content or at least one media item"
+            );
+        }
 
         SocialPost post = SocialPost.builder()
             .authorUser(author)
@@ -62,7 +97,16 @@ public class SocialPostService {
             .build();
 
         SocialPost saved = socialPostRepository.saveAndFlush(post);
-        return SocialPostResponse.from(saved);
+
+        if (!mediaIds.isEmpty()) {
+            List<MediaAttachItem> attachItems = new ArrayList<>(mediaIds.size());
+            for (int i = 0; i < mediaIds.size(); i++) {
+                attachItems.add(new MediaAttachItem(mediaIds.get(i), i));
+            }
+            mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, saved.getId(), attachItems);
+        }
+
+        return hydratePosts(List.of(saved)).get(0);
     }
 
     @Transactional
@@ -82,12 +126,40 @@ public class SocialPostService {
             );
         }
 
-        String normalizedContent = validateAndNormalizeContent(request != null ? request.getContent() : null);
+        String normalizedContent = normalizeAndValidateContent(request != null ? request.getContent() : null);
+        List<Long> requestedMediaIds = request != null && request.getMediaIds() != null
+            ? validateRequestedMediaIds(request.getMediaIds())
+            : null;
+
+        List<MediaLink> currentLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.SOCIAL_POST,
+            postId
+        );
+
+        if (requestedMediaIds == null) {
+            if (normalizedContent == null && currentLinks.isEmpty()) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "POST_EMPTY_CONTENT",
+                    "Post must contain non-blank content or at least one media item"
+                );
+            }
+        } else {
+            if (normalizedContent == null && requestedMediaIds.isEmpty()) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "POST_EMPTY_CONTENT",
+                    "Post must contain non-blank content or at least one media item"
+                );
+            }
+            reconcilePostMedia(actorUserId, postId, currentLinks, requestedMediaIds);
+        }
+
         post.setContent(normalizedContent);
         post.setEditedAt(LocalDateTime.now(APP_ZONE));
 
         SocialPost updated = socialPostRepository.saveAndFlush(post);
-        return SocialPostResponse.from(updated);
+        return hydratePosts(List.of(updated)).get(0);
     }
 
     @Transactional
@@ -105,6 +177,18 @@ public class SocialPostService {
                 "ACCESS_DENIED",
                 "You do not have permission to delete this post"
             );
+        }
+
+        // Detach media BEFORE transitioning status to DELETED so MediaLinkService authorization succeeds.
+        List<MediaLink> currentLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.SOCIAL_POST,
+            postId
+        );
+        if (!currentLinks.isEmpty()) {
+            List<Long> mediaIds = currentLinks.stream()
+                .map(link -> link.getMedia().getId())
+                .toList();
+            mediaLinkService.detachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, mediaIds);
         }
 
         post.setStatus(SocialPostStatus.DELETED);
@@ -127,19 +211,19 @@ public class SocialPostService {
 
         int effectivePage = resolvePage(page);
         int effectiveSize = resolveBoundedSize(size);
-        return socialPostRepository
-            .findByStatusOrderByCreatedAtDescIdDesc(
-                SocialPostStatus.PUBLISHED,
-                PageRequest.of(effectivePage, effectiveSize)
-            )
-            .map(SocialPostResponse::from);
+        Page<SocialPost> postPage = socialPostRepository.findByStatusOrderByCreatedAtDescIdDesc(
+            SocialPostStatus.PUBLISHED,
+            PageRequest.of(effectivePage, effectiveSize)
+        );
+        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent());
+        return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
     }
 
     @Transactional(readOnly = true)
     public SocialPostResponse getPublicPostDetail(Long postId) {
-        return socialPostRepository.findByIdAndStatus(postId, SocialPostStatus.PUBLISHED)
-            .map(SocialPostResponse::from)
+        SocialPost post = socialPostRepository.findByIdAndStatus(postId, SocialPostStatus.PUBLISHED)
             .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
+        return hydratePosts(List.of(post)).get(0);
     }
 
     @Transactional(readOnly = true)
@@ -149,23 +233,102 @@ public class SocialPostService {
         }
         int effectivePage = resolvePage(page);
         int effectiveSize = resolveBoundedSize(size);
-        return socialPostRepository
-            .findByAuthorUserIdAndStatusInOrderByCreatedAtDescIdDesc(
-                actorUserId,
-                List.of(SocialPostStatus.PUBLISHED, SocialPostStatus.HIDDEN),
-                PageRequest.of(effectivePage, effectiveSize)
-            )
-            .map(SocialPostResponse::from);
+        Page<SocialPost> postPage = socialPostRepository.findByAuthorUserIdAndStatusInOrderByCreatedAtDescIdDesc(
+            actorUserId,
+            List.of(SocialPostStatus.PUBLISHED, SocialPostStatus.HIDDEN),
+            PageRequest.of(effectivePage, effectiveSize)
+        );
+        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent());
+        return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
     }
 
-    private String validateAndNormalizeContent(String rawContent) {
-        String trimmed = rawContent == null ? "" : rawContent.trim();
+    private void reconcilePostMedia(
+        Long actorUserId,
+        Long postId,
+        List<MediaLink> currentLinks,
+        List<Long> requestedMediaIds
+    ) {
+        Map<Long, Integer> targetOrderById = new HashMap<>(requestedMediaIds.size());
+        for (int i = 0; i < requestedMediaIds.size(); i++) {
+            targetOrderById.put(requestedMediaIds.get(i), i);
+        }
+
+        List<Long> toDetach = new ArrayList<>();
+        List<MediaLink> toKeepUpdate = new ArrayList<>();
+        Set<Long> currentIdSet = new HashSet<>();
+
+        for (MediaLink link : currentLinks) {
+            Long mediaId = link.getMedia().getId();
+            currentIdSet.add(mediaId);
+            Integer newOrder = targetOrderById.get(mediaId);
+            if (newOrder == null) {
+                toDetach.add(mediaId);
+            } else if (link.getDisplayOrder() != newOrder) {
+                link.setDisplayOrder(newOrder);
+                toKeepUpdate.add(link);
+            }
+        }
+
+        List<MediaAttachItem> toAttach = new ArrayList<>();
+        for (int i = 0; i < requestedMediaIds.size(); i++) {
+            Long mediaId = requestedMediaIds.get(i);
+            if (!currentIdSet.contains(mediaId)) {
+                toAttach.add(new MediaAttachItem(mediaId, i));
+            }
+        }
+
+        if (!toDetach.isEmpty()) {
+            mediaLinkService.detachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, toDetach);
+        }
+        if (!toKeepUpdate.isEmpty()) {
+            mediaLinkRepository.saveAllAndFlush(toKeepUpdate);
+        }
+        if (!toAttach.isEmpty()) {
+            mediaLinkService.attachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, toAttach);
+        }
+    }
+
+    private List<SocialPostResponse> hydratePosts(List<SocialPost> posts) {
+        if (posts.isEmpty()) {
+            return List.of();
+        }
+        List<Long> postIds = posts.stream().map(SocialPost::getId).toList();
+        List<MediaLink> links = mediaLinkRepository.findEntityMediaLinksByEntityIds(
+            MediaEntityType.SOCIAL_POST,
+            postIds,
+            MediaVisibility.PUBLIC,
+            MediaPurpose.SOCIAL_POST,
+            MediaStatus.ATTACHED
+        );
+
+        Map<Long, List<SocialPostMediaItem>> mediaByPostId = new HashMap<>();
+        for (MediaLink link : links) {
+            mediaByPostId
+                .computeIfAbsent(link.getEntityId(), ignored -> new ArrayList<>())
+                .add(SocialPostMediaItem.builder()
+                    .mediaId(link.getMedia().getId())
+                    .mediaType(link.getMedia().getMediaType())
+                    .mimeType(link.getMedia().getMimeType())
+                    .url(storageProvider.buildPublicUrl(link.getMedia().getStorageKey()))
+                    .displayOrder(link.getDisplayOrder())
+                    .build());
+        }
+
+        return posts.stream()
+            .map(post -> SocialPostResponse.from(
+                post,
+                mediaByPostId.getOrDefault(post.getId(), List.of())
+            ))
+            .toList();
+    }
+
+    private String normalizeAndValidateContent(String rawContent) {
+        if (rawContent == null) {
+            return null;
+        }
+        String trimmed = rawContent.trim();
         if (trimmed.isEmpty()) {
-            throw new BusinessException(
-                HttpStatus.BAD_REQUEST,
-                "POST_EMPTY_CONTENT",
-                "Post content must not be blank"
-            );
+            return null;
         }
         if (trimmed.length() > MAX_CONTENT_LENGTH) {
             throw new BusinessException(
@@ -175,6 +338,33 @@ public class SocialPostService {
             );
         }
         return trimmed;
+    }
+
+    private List<Long> validateRequestedMediaIds(List<Long> rawMediaIds) {
+        if (rawMediaIds == null || rawMediaIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> seen = new HashSet<>();
+        for (Long mediaId : rawMediaIds) {
+            if (mediaId == null || mediaId <= 0) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "MEDIA_ID_REQUIRED", "Media ID must be positive");
+            }
+            if (!seen.add(mediaId)) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_DUPLICATE_ID",
+                    "Duplicate mediaId in request: " + mediaId
+                );
+            }
+        }
+        if (rawMediaIds.size() > MAX_MEDIA_FILES) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
+                "Exceeded total media attachment limit for SOCIAL_POST: max " + MAX_MEDIA_FILES
+            );
+        }
+        return rawMediaIds;
     }
 
     private int resolvePage(Integer page) {

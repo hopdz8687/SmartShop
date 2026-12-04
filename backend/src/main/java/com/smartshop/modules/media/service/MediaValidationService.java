@@ -66,7 +66,7 @@ public class MediaValidationService {
     public MediaVisibility resolveVisibility(MediaPurpose purpose) {
         return switch (purpose) {
             case RETURN_EVIDENCE, CHAT_MEDIA -> MediaVisibility.PRIVATE;
-            case USER_AVATAR, STORE_LOGO, STORE_COVER, PRODUCT_IMAGE, PRODUCT_REVIEW, STORE_REVIEW, VIDEO_SHOPPING ->
+            case USER_AVATAR, STORE_LOGO, STORE_COVER, PRODUCT_IMAGE, PRODUCT_REVIEW, STORE_REVIEW, VIDEO_SHOPPING, SOCIAL_POST ->
                 MediaVisibility.PUBLIC;
         };
     }
@@ -171,7 +171,7 @@ public class MediaValidationService {
     private void validatePurposeCompatibility(MediaPurpose purpose, MediaType mediaType) {
         boolean allowed = switch (purpose) {
             case USER_AVATAR, STORE_LOGO, STORE_COVER, PRODUCT_IMAGE -> mediaType == MediaType.IMAGE;
-            case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE, CHAT_MEDIA ->
+            case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE, CHAT_MEDIA, SOCIAL_POST ->
                 mediaType == MediaType.IMAGE || mediaType == MediaType.VIDEO;
             case VIDEO_SHOPPING -> mediaType == MediaType.VIDEO;
         };

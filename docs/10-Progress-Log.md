@@ -2416,3 +2416,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 309, Failures: 0, Errors: 0, Skipped: 1` — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **File đã thay đổi**: [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java), [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java), [10-Progress-Log.md](file:///c:/Projects/SmartShop/docs/10-Progress-Log.md). Chưa `commit`/`push`.
+
+### SOCIAL-02 – Media Integration (04/12/2026)
+- **Phạm vi đã triển khai**:
+  - Mở rộng [MediaPurpose.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/entity/MediaPurpose.java), [MediaEntityType.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/entity/MediaEntityType.java), [MediaValidationService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/service/MediaValidationService.java) (`SOCIAL_POST` -> `PUBLIC`, `IMAGE`/`VIDEO`, ảnh ≤ 5 MB, video ≤ 50 MB, không check duration) và [MediaLinkService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java) (lock & authorize `SOCIAL_POST`, giới hạn tổng ≤ 5 tệp, ≤ 5 ảnh, ≤ 1 video).
+  - Cập nhật DTOs (`CreateSocialPostRequest`, `UpdateSocialPostRequest`, `SocialPostMediaItem`, `SocialPostResponse`) và [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java): hỗ trợ bài media-only/text+media, diff `mediaIds` khi `PUT` (`toDetach` → `toKeep` reorder → `toAttach`; giữ nguyên media hiện tại nếu `mediaIds` bị bỏ qua/`null`), detach media trước khi soft-delete bài (kể cả khi có report `PENDING`), và batch hydrate `media[]` chống N+1 qua `MediaLinkRepository.findEntityMediaLinksByEntityIds`.
+  - Bổ sung [SocialPostMediaIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostMediaIntegrationTest.java).
+- **Test/build thực tế**:
+  - Nhóm Social & Media (`*Social*,*Media*`): `Tests run: 79, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 313, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Vấn đề còn tồn tại**: Chưa triển khai Reaction/Comment (`SOCIAL-03`), Product Tagging/`RANKED` Feed (`SOCIAL-04`), Share/Moderation (`SOCIAL-05`), Frontend (`SOCIAL-06`). Chưa `commit`/`push`.

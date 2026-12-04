@@ -8,5 +8,6 @@ public enum MediaEntityType {
     STORE_REVIEW,
     RETURN_REQUEST,
     VIDEO,
-    MESSAGE
+    MESSAGE,
+    SOCIAL_POST
 }

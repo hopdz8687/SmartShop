@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -14,4 +16,10 @@ import lombok.Setter;
 public class UpdateSocialPostRequest {
 
     private String content;
+
+    /**
+     * When null (omitted), existing attached media links are preserved as-is.
+     * When non-null (including empty list), media links are diffed against this ordered list.
+     */
+    private List<Long> mediaIds;
 }
