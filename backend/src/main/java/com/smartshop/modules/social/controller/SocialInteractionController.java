@@ -2,16 +2,20 @@ package com.smartshop.modules.social.controller;
 
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.social.dto.CreateSocialCommentRequest;
+import com.smartshop.modules.social.dto.CreateSocialReportRequest;
 import com.smartshop.modules.social.dto.CreateSocialShareRequest;
 import com.smartshop.modules.social.dto.PutSocialReactionRequest;
 import com.smartshop.modules.social.dto.SocialCommentNodeResponse;
 import com.smartshop.modules.social.dto.SocialReactionSummaryResponse;
+import com.smartshop.modules.social.dto.SocialReportResponse;
 import com.smartshop.modules.social.dto.SocialShareResponse;
 import com.smartshop.modules.social.dto.UpdateSocialCommentRequest;
 import com.smartshop.modules.social.service.SocialCommentService;
+import com.smartshop.modules.social.service.SocialModerationService;
 import com.smartshop.modules.social.service.SocialReactionService;
 import com.smartshop.modules.social.service.SocialShareService;
 import com.smartshop.security.CustomUserDetails;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,15 +37,18 @@ public class SocialInteractionController {
     private final SocialReactionService socialReactionService;
     private final SocialCommentService socialCommentService;
     private final SocialShareService socialShareService;
+    private final SocialModerationService socialModerationService;
 
     public SocialInteractionController(
         SocialReactionService socialReactionService,
         SocialCommentService socialCommentService,
-        SocialShareService socialShareService
+        SocialShareService socialShareService,
+        SocialModerationService socialModerationService
     ) {
         this.socialReactionService = socialReactionService;
         this.socialCommentService = socialCommentService;
         this.socialShareService = socialShareService;
+        this.socialModerationService = socialModerationService;
     }
 
     @PutMapping("/posts/{postId}/reaction")
@@ -129,5 +136,17 @@ public class SocialInteractionController {
         Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
         SocialShareResponse response = socialShareService.sharePost(actorUserId, postId, request);
         return ResponseEntity.ok(ApiResponse.ok("Post shared", response));
+    }
+
+    @PostMapping("/reports")
+    public ResponseEntity<ApiResponse<SocialReportResponse>> createReport(
+        @Valid @RequestBody CreateSocialReportRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialReportResponse created = socialModerationService.createReport(actorUserId, request);
+        return ResponseEntity
+            .status(HttpStatus.CREATED)
+            .body(ApiResponse.ok("Report submitted", created));
     }
 }

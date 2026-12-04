@@ -20,6 +20,14 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     @Query(value = "SELECT * FROM social_posts WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<SocialPost> lockByIdForUpdate(@Param("id") Long id);
 
+    @Query("SELECT p.id AS id, p.authorUser.id AS authorUserId FROM SocialPost p WHERE p.id = :id")
+    Optional<SocialPostTargetProjection> findTargetInfoById(@Param("id") Long id);
+
+    interface SocialPostTargetProjection {
+        Long getId();
+        Long getAuthorUserId();
+    }
+
     @EntityGraph(attributePaths = {"authorUser"})
     Page<SocialPost> findByStatusOrderByCreatedAtDescIdDesc(SocialPostStatus status, Pageable pageable);
 

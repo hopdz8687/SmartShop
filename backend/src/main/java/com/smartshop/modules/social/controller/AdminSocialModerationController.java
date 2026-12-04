@@ -1,0 +1,106 @@
+package com.smartshop.modules.social.controller;
+
+import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.social.dto.HandleSocialReportRequest;
+import com.smartshop.modules.social.dto.ModerateSocialTargetRequest;
+import com.smartshop.modules.social.dto.SocialModerationLogResponse;
+import com.smartshop.modules.social.dto.SocialReportResponse;
+import com.smartshop.modules.social.entity.SocialReportStatus;
+import com.smartshop.modules.social.entity.SocialTargetType;
+import com.smartshop.modules.social.service.SocialModerationService;
+import com.smartshop.security.CustomUserDetails;
+import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/admin/social")
+@PreAuthorize("hasRole('ADMIN')")
+public class AdminSocialModerationController {
+
+    private final SocialModerationService socialModerationService;
+
+    public AdminSocialModerationController(SocialModerationService socialModerationService) {
+        this.socialModerationService = socialModerationService;
+    }
+
+    @GetMapping("/reports")
+    public ResponseEntity<ApiResponse<Page<SocialReportResponse>>> getReports(
+        @RequestParam(value = "status", required = false) SocialReportStatus status,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<SocialReportResponse> reports = socialModerationService.getReportsForAdmin(
+            adminUserId,
+            status,
+            page,
+            size
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Social reports retrieved", reports));
+    }
+
+    @PostMapping("/reports/{reportId}/handle")
+    public ResponseEntity<ApiResponse<SocialReportResponse>> handleReport(
+        @PathVariable("reportId") Long reportId,
+        @Valid @RequestBody HandleSocialReportRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialReportResponse handled = socialModerationService.handleReport(adminUserId, reportId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Social report handled", handled));
+    }
+
+    @PostMapping("/posts/{postId}/moderate")
+    public ResponseEntity<ApiResponse<SocialModerationLogResponse>> moderatePost(
+        @PathVariable("postId") Long postId,
+        @Valid @RequestBody ModerateSocialTargetRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialModerationLogResponse log = socialModerationService.moderatePost(adminUserId, postId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Post moderation processed", log));
+    }
+
+    @PostMapping("/comments/{commentId}/moderate")
+    public ResponseEntity<ApiResponse<SocialModerationLogResponse>> moderateComment(
+        @PathVariable("commentId") Long commentId,
+        @Valid @RequestBody ModerateSocialTargetRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialModerationLogResponse log = socialModerationService.moderateComment(adminUserId, commentId, request);
+        return ResponseEntity.ok(ApiResponse.ok("Comment moderation processed", log));
+    }
+
+    @GetMapping("/moderation-logs")
+    public ResponseEntity<ApiResponse<Page<SocialModerationLogResponse>>> getModerationLogs(
+        @RequestParam(value = "targetType", required = false) SocialTargetType targetType,
+        @RequestParam(value = "targetId", required = false) Long targetId,
+        @RequestParam(value = "actorUserId", required = false) Long actorUserId,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<SocialModerationLogResponse> logs = socialModerationService.getModerationLogs(
+            adminUserId,
+            targetType,
+            targetId,
+            actorUserId,
+            page,
+            size
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Social moderation logs retrieved", logs));
+    }
+}

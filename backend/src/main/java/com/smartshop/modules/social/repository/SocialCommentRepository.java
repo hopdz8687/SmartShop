@@ -81,4 +81,27 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
     List<SocialComment> lockByRootCommentIdOrderByIdAsc(
         @Param("rootCommentId") Long rootCommentId
     );
+
+    @Query(
+        value = "SELECT * FROM social_comments WHERE id = :rootId OR root_comment_id = :rootId ORDER BY id ASC FOR UPDATE",
+        nativeQuery = true
+    )
+    List<SocialComment> lockRootTreeByIdAsc(@Param("rootId") Long rootId);
+
+    @Query("""
+        SELECT c.id AS id,
+               c.post.id AS postId,
+               c.rootCommentId AS rootCommentId,
+               c.authorUser.id AS authorUserId
+        FROM SocialComment c
+        WHERE c.id = :id
+        """)
+    Optional<SocialCommentTargetProjection> findTargetInfoById(@Param("id") Long id);
+
+    interface SocialCommentTargetProjection {
+        Long getId();
+        Long getPostId();
+        Long getRootCommentId();
+        Long getAuthorUserId();
+    }
 }

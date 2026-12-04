@@ -83,6 +83,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PUT, "/api/v1/social/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/social/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/social/posts/{postId}/shares").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/social/reports").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.GET, "/api/v1/vouchers", "/api/v1/vouchers/{code}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/payments/vnpay/ipn").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
