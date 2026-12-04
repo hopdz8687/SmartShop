@@ -2,6 +2,7 @@ package com.smartshop.modules.social.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.social.dto.AdminSocialReportResponse;
 import com.smartshop.modules.social.dto.CreateSocialReportRequest;
 import com.smartshop.modules.social.dto.HandleSocialReportRequest;
 import com.smartshop.modules.social.dto.ModerateSocialTargetRequest;
@@ -9,6 +10,7 @@ import com.smartshop.modules.social.dto.SocialDirectModerationAction;
 import com.smartshop.modules.social.dto.SocialModerationLogResponse;
 import com.smartshop.modules.social.dto.SocialReportHandleAction;
 import com.smartshop.modules.social.dto.SocialReportResponse;
+import com.smartshop.modules.social.dto.SocialReportTargetPreview;
 import com.smartshop.modules.social.entity.SocialComment;
 import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialModerationAction;
@@ -47,6 +49,7 @@ public class SocialModerationService {
 
     private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final int MAX_NOTE_LENGTH = 1000;
+    private static final int MAX_PREVIEW_LENGTH = 200;
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 50;
 
@@ -90,18 +93,25 @@ public class SocialModerationService {
             if (targetId == null || targetId <= 0) {
                 throw new ResourceNotFoundException("POST_NOT_FOUND", "Post not found");
             }
-            SocialPost post = socialPostRepository.findByIdAndStatus(targetId, SocialPostStatus.PUBLISHED)
-                .filter(p -> p.getDeletedAt() == null)
+            // Lock social_posts FOR UPDATE to serialize concurrent reports and moderation on the same post.
+            SocialPost post = socialPostRepository.lockByIdForUpdate(targetId)
+                .filter(p -> p.getStatus() == SocialPostStatus.PUBLISHED && p.getDeletedAt() == null)
                 .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
             targetAuthorUserId = post.getAuthorUser().getId();
         } else {
             if (targetId == null || targetId <= 0) {
                 throw new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found");
             }
-            SocialComment comment = socialCommentRepository.findWithPostById(targetId)
-                .filter(c -> c.getStatus() == SocialCommentStatus.VISIBLE
-                    && c.getPost().getStatus() == SocialPostStatus.PUBLISHED
-                    && c.getPost().getDeletedAt() == null)
+            SocialCommentTargetProjection commentInfo = socialCommentRepository.findTargetInfoById(targetId)
+                .orElseThrow(() -> new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found"));
+
+            // Standard lock order: social_posts FOR UPDATE -> social_comments FOR UPDATE.
+            socialPostRepository.lockByIdForUpdate(commentInfo.getPostId())
+                .filter(p -> p.getStatus() == SocialPostStatus.PUBLISHED && p.getDeletedAt() == null)
+                .orElseThrow(() -> new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found"));
+
+            SocialComment comment = socialCommentRepository.lockByIdForUpdate(targetId)
+                .filter(c -> c.getStatus() == SocialCommentStatus.VISIBLE)
                 .orElseThrow(() -> new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found"));
             targetAuthorUserId = comment.getAuthorUser().getId();
         }
@@ -114,7 +124,8 @@ public class SocialModerationService {
             );
         }
 
-        if (socialReportRepository.existsByTargetTypeAndTargetIdAndReporterUserId(targetType, targetId, actorUserId)) {
+        // Locking read avoids REPEATABLE READ stale snapshot after acquiring target locks.
+        if (socialReportRepository.lockExistingReportId(targetType.name(), targetId, actorUserId).isPresent()) {
             throw new BusinessException(
                 HttpStatus.CONFLICT,
                 "DUPLICATE_REPORT",
@@ -135,7 +146,7 @@ public class SocialModerationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<SocialReportResponse> getReportsForAdmin(
+    public Page<AdminSocialReportResponse> getReportsForAdmin(
         Long adminUserId,
         SocialReportStatus status,
         Integer page,
@@ -150,7 +161,80 @@ public class SocialModerationService {
             ? socialReportRepository.findByOrderByCreatedAtDescIdDesc(pageable)
             : socialReportRepository.findByStatusOrderByCreatedAtDescIdDesc(status, pageable);
 
-        return reports.map(SocialReportResponse::from);
+        if (reports.isEmpty()) {
+            return reports.map(r -> AdminSocialReportResponse.from(r, null));
+        }
+
+        List<Long> postIds = reports.getContent().stream()
+            .filter(r -> r.getTargetType() == SocialTargetType.POST)
+            .map(SocialReport::getTargetId)
+            .distinct()
+            .toList();
+        List<Long> commentIds = reports.getContent().stream()
+            .filter(r -> r.getTargetType() == SocialTargetType.COMMENT)
+            .map(SocialReport::getTargetId)
+            .distinct()
+            .toList();
+
+        Map<Long, SocialPost> postsById = new HashMap<>();
+        if (!postIds.isEmpty()) {
+            for (SocialPost post : socialPostRepository.findAllWithAuthorByIdIn(postIds)) {
+                postsById.put(post.getId(), post);
+            }
+        }
+
+        Map<Long, SocialComment> commentsById = new HashMap<>();
+        if (!commentIds.isEmpty()) {
+            for (SocialComment comment : socialCommentRepository.findAllWithAuthorByIdIn(commentIds)) {
+                commentsById.put(comment.getId(), comment);
+            }
+        }
+
+        return reports.map(report -> AdminSocialReportResponse.from(
+            report,
+            buildTargetPreview(report, postsById, commentsById)
+        ));
+    }
+
+    private SocialReportTargetPreview buildTargetPreview(
+        SocialReport report,
+        Map<Long, SocialPost> postsById,
+        Map<Long, SocialComment> commentsById
+    ) {
+        if (report.getTargetType() == SocialTargetType.POST) {
+            SocialPost post = postsById.get(report.getTargetId());
+            if (post == null) {
+                return null;
+            }
+            return SocialReportTargetPreview.builder()
+                .authorUserId(post.getAuthorUser().getId())
+                .authorName(post.getAuthorUser().getFullName())
+                .contentPreview(truncatePreview(post.getContent()))
+                .targetStatus(post.getStatus().name())
+                .deleted(post.getStatus() == SocialPostStatus.DELETED || post.getDeletedAt() != null)
+                .build();
+        }
+        SocialComment comment = commentsById.get(report.getTargetId());
+        if (comment == null) {
+            return null;
+        }
+        return SocialReportTargetPreview.builder()
+            .authorUserId(comment.getAuthorUser().getId())
+            .authorName(comment.getAuthorUser().getFullName())
+            .contentPreview(truncatePreview(comment.getContent()))
+            .targetStatus(comment.getStatus().name())
+            .deleted(comment.getStatus() == SocialCommentStatus.DELETED || comment.getDeletedAt() != null)
+            .build();
+    }
+
+    private String truncatePreview(String content) {
+        if (content == null) {
+            return null;
+        }
+        if (content.length() <= MAX_PREVIEW_LENGTH) {
+            return content;
+        }
+        return content.substring(0, MAX_PREVIEW_LENGTH);
     }
 
     @Transactional

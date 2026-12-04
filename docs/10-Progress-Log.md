@@ -2511,3 +2511,16 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 330, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Trạng thái**: Chưa commit/push, chờ review độc lập.
+
+### SOCIAL-07 – Review Fix: Report Locking, Concurrency Tests & Admin Target Preview (04/12/2026)
+- **Commit nền**: `6987815b9a4a99559d3b83d87ba9f3358b46b63b`.
+- **Phạm vi đã sửa**:
+  - **Report locking & duplicate guard**: Cập nhật [SocialModerationService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialModerationService.java) và [SocialReportRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialReportRepository.java): `createReport` khóa `social_posts FOR UPDATE` trước (và `social_comments FOR UPDATE` nếu target là `COMMENT` theo đúng thứ tự `social_posts` -> `social_comments`), sau đó dùng locking read `lockExistingReportId(...)` (`FOR UPDATE`) để tránh `REPEATABLE READ` stale snapshot và đảm bảo request trùng đồng thời trả `409 DUPLICATE_REPORT` thay vì `500`.
+  - **Admin target preview (không N+1)**: Tạo [SocialReportTargetPreview.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/SocialReportTargetPreview.java) và [AdminSocialReportResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/AdminSocialReportResponse.java), bổ sung `findAllWithAuthorByIdIn` trên [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) và [SocialCommentRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialCommentRepository.java), cập nhật `GET /api/v1/admin/social/reports` trong [AdminSocialModerationController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/AdminSocialModerationController.java) để batch-load `targetPreview` (giới hạn `contentPreview` 200 ký tự, vẫn trả report khi target đã `DELETED`, giữ nguyên contract `POST /api/v1/social/reports`).
+  - **Concurrency integration tests**: Bổ sung `concurrentReportCreationAndAdminTargetPreview` trong [SocialModerationIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialModerationIntegrationTest.java) kiểm thử trùng reporter đồng thời, nhiều reporter đồng thời, report đồng thời `HIDE` post/comment, và `targetPreview` với nội dung dài/đã xóa.
+- **Kiểm thử & build**:
+  - `SocialModerationIntegrationTest`: `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Nhóm Social (`*Social*`): `Tests run: 26, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 331, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Trạng thái**: Chưa commit/push, chờ review độc lập.

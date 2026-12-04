@@ -20,6 +20,16 @@ public interface SocialReportRepository extends JpaRepository<SocialReport, Long
         Long reporterUserId
     );
 
+    @Query(
+        value = "SELECT id FROM social_reports WHERE target_type = :targetType AND target_id = :targetId AND reporter_user_id = :reporterUserId LIMIT 1 FOR UPDATE",
+        nativeQuery = true
+    )
+    Optional<Long> lockExistingReportId(
+        @Param("targetType") String targetType,
+        @Param("targetId") Long targetId,
+        @Param("reporterUserId") Long reporterUserId
+    );
+
     @Query(value = "SELECT * FROM social_reports WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<SocialReport> lockByIdForUpdate(@Param("id") Long id);
 

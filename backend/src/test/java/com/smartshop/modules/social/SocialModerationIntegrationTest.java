@@ -46,9 +46,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -684,5 +687,186 @@ class SocialModerationIntegrationTest {
         assertThat(socialPostRepository.findById(post.getId())).get()
             .extracting(SocialPost::getCommentCount)
             .isEqualTo(1);
+    }
+
+    @Test
+    void concurrentReportCreationAndAdminTargetPreview() throws Exception {
+        User postAuthor = createUser("SELLER", "Target Author");
+        User reporter1 = createUser("CUSTOMER", "Reporter One");
+        User reporter2 = createUser("CUSTOMER", "Reporter Two");
+        User admin = createUser("ADMIN", "Admin Reviewer");
+
+        String authorToken = tokenFor(postAuthor, "SELLER");
+        String r1Token = tokenFor(reporter1, "CUSTOMER");
+        String r2Token = tokenFor(reporter2, "CUSTOMER");
+        String adminToken = tokenFor(admin, "ADMIN");
+
+        // Long content (> 200 chars) to verify targetPreview truncation
+        String longPostContent = "P".repeat(250);
+        SocialPost post1 = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(postAuthor)
+            .content(longPostContent)
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+        createdPostIds.add(post1.getId());
+
+        // 1. Two concurrent reports by SAME reporter on SAME post -> one 201, one 409 DUPLICATE_REPORT
+        ExecutorService dupPool = Executors.newFixedThreadPool(2);
+        CountDownLatch dupLatch = new CountDownLatch(1);
+        try {
+            Future<MvcResult> f1 = dupPool.submit(() -> {
+                dupLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":" + post1.getId() + ",\"reasonCode\":\"SPAM\"}"))
+                    .andReturn();
+            });
+            Future<MvcResult> f2 = dupPool.submit(() -> {
+                dupLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":" + post1.getId() + ",\"reasonCode\":\"SPAM\"}"))
+                    .andReturn();
+            });
+            dupLatch.countDown();
+
+            MvcResult res1 = f1.get(15, TimeUnit.SECONDS);
+            MvcResult res2 = f2.get(15, TimeUnit.SECONDS);
+            List<Integer> statuses = List.of(res1.getResponse().getStatus(), res2.getResponse().getStatus());
+            assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+
+            MvcResult conflictRes = res1.getResponse().getStatus() == 409 ? res1 : res2;
+            JsonNode errJson = objectMapper.readTree(conflictRes.getResponse().getContentAsString());
+            assertThat(errJson.path("errorCode").asText()).isEqualTo("DUPLICATE_REPORT");
+        } finally {
+            dupPool.shutdownNow();
+        }
+
+        // 2. Two DIFFERENT reporters concurrently report same post2 -> both 201
+        SocialPost post2 = createPost(postAuthor, SocialPostStatus.PUBLISHED);
+        ExecutorService multiPool = Executors.newFixedThreadPool(2);
+        CountDownLatch multiLatch = new CountDownLatch(1);
+        try {
+            Future<Integer> m1 = multiPool.submit(() -> {
+                multiLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":" + post2.getId() + ",\"reasonCode\":\"SPAM\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> m2 = multiPool.submit(() -> {
+                multiLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r2Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":" + post2.getId() + ",\"reasonCode\":\"SCAM\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            multiLatch.countDown();
+            assertThat(m1.get(15, TimeUnit.SECONDS)).isEqualTo(201);
+            assertThat(m2.get(15, TimeUnit.SECONDS)).isEqualTo(201);
+        } finally {
+            multiPool.shutdownNow();
+        }
+        Long post2PendingCount = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_reports WHERE target_type = 'POST' AND target_id = ? AND status = 'PENDING'",
+            Long.class,
+            post2.getId()
+        );
+        assertThat(post2PendingCount).isEqualTo(2L);
+
+        // 3. Concurrent report vs ADMIN HIDE on post3
+        SocialPost post3 = createPost(postAuthor, SocialPostStatus.PUBLISHED);
+        ExecutorService racePostPool = Executors.newFixedThreadPool(2);
+        CountDownLatch racePostLatch = new CountDownLatch(1);
+        int postReportStatus;
+        try {
+            Future<Integer> fReport = racePostPool.submit(() -> {
+                racePostLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"POST\",\"targetId\":" + post3.getId() + ",\"reasonCode\":\"SPAM\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> fHide = racePostPool.submit(() -> {
+                racePostLatch.await();
+                return mockMvc.perform(post("/api/v1/admin/social/posts/{postId}/moderate", post3.getId())
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"HIDE\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            racePostLatch.countDown();
+            postReportStatus = fReport.get(15, TimeUnit.SECONDS);
+            assertThat(fHide.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(postReportStatus).isIn(201, 404);
+        } finally {
+            racePostPool.shutdownNow();
+        }
+        Long post3ReportCount = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_reports WHERE target_type = 'POST' AND target_id = ?",
+            Long.class,
+            post3.getId()
+        );
+        assertThat(post3ReportCount).isEqualTo(postReportStatus == 201 ? 1L : 0L);
+
+        // 4. Concurrent report vs ADMIN HIDE on comment
+        SocialPost post4 = createPost(postAuthor, SocialPostStatus.PUBLISHED);
+        Long commentId = createCommentViaApi(authorToken, post4.getId(), null, "Target comment text");
+        ExecutorService raceCommentPool = Executors.newFixedThreadPool(2);
+        CountDownLatch raceCommentLatch = new CountDownLatch(1);
+        int commentReportStatus;
+        try {
+            Future<Integer> fReport = raceCommentPool.submit(() -> {
+                raceCommentLatch.await();
+                return mockMvc.perform(post("/api/v1/social/reports")
+                        .header("Authorization", r1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetType\":\"COMMENT\",\"targetId\":" + commentId + ",\"reasonCode\":\"OFFENSIVE\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            Future<Integer> fHide = raceCommentPool.submit(() -> {
+                raceCommentLatch.await();
+                return mockMvc.perform(post("/api/v1/admin/social/comments/{commentId}/moderate", commentId)
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"action\":\"HIDE\"}"))
+                    .andReturn().getResponse().getStatus();
+            });
+            raceCommentLatch.countDown();
+            commentReportStatus = fReport.get(15, TimeUnit.SECONDS);
+            assertThat(fHide.get(15, TimeUnit.SECONDS)).isEqualTo(200);
+            assertThat(commentReportStatus).isIn(201, 404);
+        } finally {
+            raceCommentPool.shutdownNow();
+        }
+        Long commentReportCount = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_reports WHERE target_type = 'COMMENT' AND target_id = ?",
+            Long.class,
+            commentId
+        );
+        assertThat(commentReportCount).isEqualTo(commentReportStatus == 201 ? 1L : 0L);
+
+        // 5. Verify targetPreview on GET /api/v1/admin/social/reports (including truncated content & deleted target)
+        mockMvc.perform(delete("/api/v1/social/posts/{postId}", post1.getId())
+                .header("Authorization", authorToken))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/social/reports")
+                .header("Authorization", adminToken)
+                .param("page", "0")
+                .param("size", "20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post1.getId() + ")].targetPreview.authorUserId").value(postAuthor.getId().intValue()))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post1.getId() + ")].targetPreview.authorName").value("Target Author"))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post1.getId() + ")].targetPreview.contentPreview").value("P".repeat(200)))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post1.getId() + ")].targetPreview.targetStatus").value("DELETED"))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post1.getId() + ")].targetPreview.deleted").value(true))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post2.getId() + ")].targetPreview.targetStatus", everyItem(is("PUBLISHED"))))
+            .andExpect(jsonPath("$.data.content[?(@.targetId==" + post2.getId() + ")].targetPreview.deleted", everyItem(is(false))));
     }
 }

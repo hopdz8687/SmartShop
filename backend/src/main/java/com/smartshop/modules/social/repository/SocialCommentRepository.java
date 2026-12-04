@@ -82,6 +82,9 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
         @Param("rootCommentId") Long rootCommentId
     );
 
+    @EntityGraph(attributePaths = {"authorUser"})
+    List<SocialComment> findAllWithAuthorByIdIn(Collection<Long> ids);
+
     @Query(
         value = "SELECT * FROM social_comments WHERE id = :rootId OR root_comment_id = :rootId ORDER BY id ASC FOR UPDATE",
         nativeQuery = true

@@ -1,6 +1,7 @@
 package com.smartshop.modules.social.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.social.dto.AdminSocialReportResponse;
 import com.smartshop.modules.social.dto.HandleSocialReportRequest;
 import com.smartshop.modules.social.dto.ModerateSocialTargetRequest;
 import com.smartshop.modules.social.dto.SocialModerationLogResponse;
@@ -34,14 +35,14 @@ public class AdminSocialModerationController {
     }
 
     @GetMapping("/reports")
-    public ResponseEntity<ApiResponse<Page<SocialReportResponse>>> getReports(
+    public ResponseEntity<ApiResponse<Page<AdminSocialReportResponse>>> getReports(
         @RequestParam(value = "status", required = false) SocialReportStatus status,
         @RequestParam(value = "page", required = false) Integer page,
         @RequestParam(value = "size", required = false) Integer size,
         @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
-        Page<SocialReportResponse> reports = socialModerationService.getReportsForAdmin(
+        Page<AdminSocialReportResponse> reports = socialModerationService.getReportsForAdmin(
             adminUserId,
             status,
             page,

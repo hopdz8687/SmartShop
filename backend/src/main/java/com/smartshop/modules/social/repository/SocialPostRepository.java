@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
@@ -19,6 +20,9 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
 
     @Query(value = "SELECT * FROM social_posts WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<SocialPost> lockByIdForUpdate(@Param("id") Long id);
+
+    @EntityGraph(attributePaths = {"authorUser"})
+    List<SocialPost> findAllWithAuthorByIdIn(Collection<Long> ids);
 
     @Query("SELECT p.id AS id, p.authorUser.id AS authorUserId FROM SocialPost p WHERE p.id = :id")
     Optional<SocialPostTargetProjection> findTargetInfoById(@Param("id") Long id);
