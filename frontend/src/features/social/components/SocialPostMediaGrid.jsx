@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ImageOff, Play, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, ImageOff, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 function SafePostImage({ item, className, onClick, overlayText }) {
@@ -38,130 +38,265 @@ function SafePostImage({ item, className, onClick, overlayText }) {
   )
 }
 
+function ImageGroupBlock({ images, onImageClick }) {
+  if (images.length === 1) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-border">
+        <SafePostImage
+          item={images[0]}
+          onClick={onImageClick}
+          className="max-h-[480px] aspect-[4/3] sm:aspect-[16/10]"
+        />
+      </div>
+    )
+  }
+
+  if (images.length === 2) {
+    return (
+      <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+        {images.map((img) => (
+          <SafePostImage
+            key={img.mediaId}
+            item={img}
+            onClick={onImageClick}
+            className="aspect-square"
+          />
+        ))}
+      </div>
+    )
+  }
+
+  if (images.length === 3) {
+    return (
+      <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+        <SafePostImage
+          item={images[0]}
+          onClick={onImageClick}
+          className="row-span-2 aspect-[3/4] h-full"
+        />
+        <SafePostImage
+          item={images[1]}
+          onClick={onImageClick}
+          className="aspect-square"
+        />
+        <SafePostImage
+          item={images[2]}
+          onClick={onImageClick}
+          className="aspect-square"
+        />
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+      {images.slice(0, 4).map((img, idx) => (
+        <SafePostImage
+          key={img.mediaId}
+          item={img}
+          onClick={onImageClick}
+          className="aspect-square"
+          overlayText={idx === 3 && images.length > 4 ? `+${images.length - 4}` : null}
+        />
+      ))}
+    </div>
+  )
+}
+
 export function SocialPostMediaGrid({ media = [] }) {
-  const [lightboxItem, setLightboxItem] = useState(null)
+  const [lightboxIndex, setLightboxIndex] = useState(null)
+
+  const orderedMedia = useMemo(
+    () =>
+      [...(media || [])].sort(
+        (a, b) => Number(a?.displayOrder ?? 0) - Number(b?.displayOrder ?? 0),
+      ),
+    [media],
+  )
+
+  const orderedImages = useMemo(
+    () => orderedMedia.filter((m) => m.mediaType !== 'VIDEO'),
+    [orderedMedia],
+  )
+
+  // Group consecutive images while preserving exact displayOrder relative to videos.
+  const blocks = useMemo(() => {
+    const result = []
+    let imageBuffer = []
+
+    const flushImages = () => {
+      if (imageBuffer.length > 0) {
+        result.push({
+          type: 'IMAGES',
+          key: `imgs-${imageBuffer.map((i) => i.mediaId).join('-')}`,
+          items: imageBuffer,
+        })
+        imageBuffer = []
+      }
+    }
+
+    for (const item of orderedMedia) {
+      if (item.mediaType === 'VIDEO') {
+        flushImages()
+        result.push({
+          type: 'VIDEO',
+          key: `vid-${item.mediaId}`,
+          item,
+        })
+      } else {
+        imageBuffer.push(item)
+      }
+    }
+    flushImages()
+    return result
+  }, [orderedMedia])
+
+  const handleOpenImage = useCallback(
+    (clickedItem) => {
+      const idx = orderedImages.findIndex(
+        (img) => String(img.mediaId) === String(clickedItem.mediaId),
+      )
+      setLightboxIndex(idx >= 0 ? idx : 0)
+    },
+    [orderedImages],
+  )
+
+  const handleCloseLightbox = useCallback(() => {
+    setLightboxIndex(null)
+  }, [])
+
+  const handlePrevImage = useCallback(() => {
+    setLightboxIndex((prev) => {
+      if (prev === null || orderedImages.length === 0) return null
+      return (prev - 1 + orderedImages.length) % orderedImages.length
+    })
+  }, [orderedImages.length])
+
+  const handleNextImage = useCallback(() => {
+    setLightboxIndex((prev) => {
+      if (prev === null || orderedImages.length === 0) return null
+      return (prev + 1) % orderedImages.length
+    })
+  }, [orderedImages.length])
 
   useEffect(() => {
-    if (!lightboxItem) return undefined
+    if (lightboxIndex === null) return undefined
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        setLightboxItem(null)
+        handleCloseLightbox()
+      } else if (event.key === 'ArrowLeft' && orderedImages.length > 1) {
+        handlePrevImage()
+      } else if (event.key === 'ArrowRight' && orderedImages.length > 1) {
+        handleNextImage()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [lightboxItem])
+  }, [lightboxIndex, orderedImages.length, handleCloseLightbox, handlePrevImage, handleNextImage])
 
-  if (!media || media.length === 0) return null
+  if (orderedMedia.length === 0) return null
 
-  const images = media.filter((m) => m.mediaType !== 'VIDEO')
-  const videos = media.filter((m) => m.mediaType === 'VIDEO')
+  const activeLightboxItem =
+    lightboxIndex !== null && orderedImages[lightboxIndex]
+      ? orderedImages[lightboxIndex]
+      : null
 
   return (
     <div className="mt-3 space-y-2.5">
-      {videos.map((video) => (
-        <div
-          key={video.mediaId}
-          className="relative overflow-hidden rounded-xl border border-border bg-slate-950"
-        >
-          {video.url ? (
-            <video
-              src={video.url}
-              controls
-              preload="metadata"
-              playsInline
-              className="max-h-[480px] w-full object-contain"
-            />
-          ) : (
-            <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">
-              <Play className="size-5" aria-hidden="true" />
-              Video không khả dụng
-            </div>
-          )}
-        </div>
-      ))}
-
-      {images.length === 1 && (
-        <div className="overflow-hidden rounded-xl border border-border">
-          <SafePostImage
-            item={images[0]}
-            onClick={setLightboxItem}
-            className="max-h-[480px] aspect-[4/3] sm:aspect-[16/10]"
+      {blocks.map((block) =>
+        block.type === 'VIDEO' ? (
+          <div
+            key={block.key}
+            className="relative overflow-hidden rounded-xl border border-border bg-slate-950"
+          >
+            {block.item.url ? (
+              <video
+                src={block.item.url}
+                controls
+                preload="metadata"
+                playsInline
+                className="max-h-[480px] w-full object-contain"
+              />
+            ) : (
+              <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">
+                <Play className="size-5" aria-hidden="true" />
+                Video không khả dụng
+              </div>
+            )}
+          </div>
+        ) : (
+          <ImageGroupBlock
+            key={block.key}
+            images={block.items}
+            onImageClick={handleOpenImage}
           />
-        </div>
+        ),
       )}
 
-      {images.length === 2 && (
-        <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
-          {images.map((img) => (
-            <SafePostImage
-              key={img.mediaId}
-              item={img}
-              onClick={setLightboxItem}
-              className="aspect-square"
-            />
-          ))}
-        </div>
-      )}
-
-      {images.length === 3 && (
-        <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
-          <SafePostImage
-            item={images[0]}
-            onClick={setLightboxItem}
-            className="row-span-2 aspect-[3/4] h-full"
-          />
-          <SafePostImage
-            item={images[1]}
-            onClick={setLightboxItem}
-            className="aspect-square"
-          />
-          <SafePostImage
-            item={images[2]}
-            onClick={setLightboxItem}
-            className="aspect-square"
-          />
-        </div>
-      )}
-
-      {images.length >= 4 && (
-        <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
-          {images.slice(0, 4).map((img, idx) => (
-            <SafePostImage
-              key={img.mediaId}
-              item={img}
-              onClick={setLightboxItem}
-              className="aspect-square"
-              overlayText={idx === 3 && images.length > 4 ? `+${images.length - 4}` : null}
-            />
-          ))}
-        </div>
-      )}
-
-      {lightboxItem && (
+      {activeLightboxItem && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Xem ảnh bài viết"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-xs"
-          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          onClick={handleCloseLightbox}
         >
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Đóng ảnh"
-            onClick={() => setLightboxItem(null)}
-            className="absolute top-4 right-4 size-10 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white"
-          >
-            <X className="size-5" aria-hidden="true" />
-          </Button>
+          <div className="absolute top-4 right-4 flex items-center gap-2">
+            {orderedImages.length > 1 && (
+              <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
+                {lightboxIndex + 1} / {orderedImages.length}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Đóng ảnh"
+              onClick={handleCloseLightbox}
+              className="size-10 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </Button>
+          </div>
+
+          {orderedImages.length > 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Ảnh trước"
+              onClick={(e) => {
+                e.stopPropagation()
+                handlePrevImage()
+              }}
+              className="absolute left-3 size-11 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/25 hover:text-white sm:left-5"
+            >
+              <ChevronLeft className="size-6" aria-hidden="true" />
+            </Button>
+          )}
+
           <img
-            src={lightboxItem.url}
-            alt="Ảnh phóng to"
+            src={activeLightboxItem.url}
+            alt={`Ảnh ${lightboxIndex + 1} của bài viết`}
             onClick={(e) => e.stopPropagation()}
             className="max-h-[88dvh] max-w-full rounded-xl object-contain shadow-2xl"
           />
+
+          {orderedImages.length > 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Ảnh tiếp theo"
+              onClick={(e) => {
+                e.stopPropagation()
+                handleNextImage()
+              }}
+              className="absolute right-3 size-11 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/25 hover:text-white sm:right-5"
+            >
+              <ChevronRight className="size-6" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       )}
     </div>

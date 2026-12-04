@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertCircle, ChevronLeft, ChevronRight, PenSquare, RefreshCw } from 'lucide-react'
+import { AlertCircle, Loader2, PenSquare, RefreshCw } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,8 @@ import { SocialEmptyState } from '@/features/social/components/SocialEmptyState'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
 import {
-  useMySocialPostsQuery,
+  flattenSocialFeedPages,
+  useMySocialPostsInfiniteQuery,
   useShareSocialPostMutation,
   useToggleSocialReactionMutation,
 } from '@/features/social/hooks/useSocialFeed'
@@ -23,23 +24,43 @@ const STATUS_TABS = [
 
 export function MySocialPostsPage() {
   const { isAuthenticated, user } = useAuth()
-  const [page, setPage] = useState(0)
   const [statusFilter, setStatusFilter] = useState('ALL')
-  const size = 10
 
-  const myPostsQuery = useMySocialPostsQuery({ page, size })
+  const myPostsQuery = useMySocialPostsInfiniteQuery({ size: 20 })
   const reactionMutation = useToggleSocialReactionMutation()
   const shareMutation = useShareSocialPostMutation()
 
-  const pageData = myPostsQuery.data
-  const allPosts = useMemo(() => pageData?.content || [], [pageData])
+  const allPosts = useMemo(
+    () => flattenSocialFeedPages(myPostsQuery.data),
+    [myPostsQuery.data],
+  )
   const filteredPosts = useMemo(() => {
     if (statusFilter === 'ALL') return allPosts
     return allPosts.filter((p) => p.status === statusFilter)
   }, [allPosts, statusFilter])
 
+  // If filtering by status and current loaded pages have no match while more pages exist, load next page automatically.
+  useEffect(() => {
+    if (
+      statusFilter !== 'ALL' &&
+      !myPostsQuery.isLoading &&
+      !myPostsQuery.isError &&
+      !myPostsQuery.isFetchingNextPage &&
+      filteredPosts.length === 0 &&
+      myPostsQuery.hasNextPage
+    ) {
+      myPostsQuery.fetchNextPage()
+    }
+  }, [
+    statusFilter,
+    filteredPosts.length,
+    myPostsQuery,
+  ])
+
   const reactingPostId = reactionMutation.isPending ? reactionMutation.variables?.postId : null
   const sharingPostId = shareMutation.isPending ? shareMutation.variables?.postId : null
+  const isScanningPages =
+    statusFilter !== 'ALL' && filteredPosts.length === 0 && myPostsQuery.isFetchingNextPage
 
   return (
     <AppShell>
@@ -89,7 +110,7 @@ export function MySocialPostsPage() {
           </div>
         </div>
 
-        {myPostsQuery.isLoading ? (
+        {myPostsQuery.isLoading || isScanningPages ? (
           <SocialFeedSkeleton count={3} />
         ) : myPostsQuery.isError ? (
           <Alert variant="destructive" className="rounded-2xl">
@@ -141,32 +162,27 @@ export function MySocialPostsPage() {
               />
             ))}
 
-            {pageData && pageData.totalPages > 1 && (
-              <div className="flex items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
+            {myPostsQuery.hasNextPage && (
+              <div className="flex justify-center pt-2">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  disabled={pageData.first || myPostsQuery.isFetching}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="cursor-pointer"
+                  disabled={myPostsQuery.isFetchingNextPage}
+                  onClick={() => {
+                    if (!myPostsQuery.isFetchingNextPage) {
+                      myPostsQuery.fetchNextPage()
+                    }
+                  }}
+                  className="min-w-44 cursor-pointer rounded-xl bg-card"
                 >
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                  Trang trước
-                </Button>
-                <span className="text-xs font-medium text-muted-foreground">
-                  Trang {Number(pageData.number ?? 0) + 1} / {pageData.totalPages}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={pageData.last || myPostsQuery.isFetching}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="cursor-pointer"
-                >
-                  Trang sau
-                  <ChevronRight className="size-4" aria-hidden="true" />
+                  {myPostsQuery.isFetchingNextPage ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      Đang tải thêm...
+                    </>
+                  ) : (
+                    'Xem thêm bài viết'
+                  )}
                 </Button>
               </div>
             )}

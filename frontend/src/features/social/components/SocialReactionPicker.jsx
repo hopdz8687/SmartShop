@@ -1,19 +1,21 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { SOCIAL_REACTION_META } from '@/features/social/utils/socialFormatters'
 
 const REACTION_LIST = Object.values(SOCIAL_REACTION_META)
 
 export function SocialReactionPicker({ open, currentReaction, disabled = false, onSelect }) {
+  const shouldReduceMotion = useReducedMotion()
+
   return (
     <AnimatePresence>
       {open && (
         <motion.div
           role="menu"
           aria-label="Chọn cảm xúc"
-          initial={{ opacity: 0, y: 8, scale: 0.94 }}
+          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.94 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 6, scale: 0.95 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
+          exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.95 }}
+          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.16, ease: 'easeOut' }}
           className="absolute bottom-full left-0 z-30 mb-2 flex items-center gap-1 rounded-full border border-border bg-popover p-1.5 shadow-xl"
         >
           {REACTION_LIST.map((item) => {
@@ -24,8 +26,8 @@ export function SocialReactionPicker({ open, currentReaction, disabled = false, 
                 type="button"
                 role="menuitem"
                 disabled={disabled}
-                whileHover={{ scale: 1.24, y: -3 }}
-                whileTap={{ scale: 0.95 }}
+                whileHover={shouldReduceMotion ? undefined : { scale: 1.24, y: -3 }}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.95 }}
                 onClick={() => onSelect(item.type)}
                 title={item.label}
                 aria-label={item.label}

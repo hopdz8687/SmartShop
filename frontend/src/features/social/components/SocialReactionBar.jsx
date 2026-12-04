@@ -82,6 +82,7 @@ export function SocialReactionBar({
 
   const handleShareClick = async () => {
     setActionError(null)
+    setShareFeedback(null)
     if (!isAuthenticated) {
       onRequireAuth?.('chia sẻ bài viết')
       return
@@ -89,14 +90,24 @@ export function SocialReactionBar({
     if (isSharing) return
     try {
       const response = await onShare?.({ postId: post.id })
-      const sharePath = response?.data?.sharePath || `/feed/posts/${post.id}`
-      const fullUrl = `${window.location.origin}${sharePath}`
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(fullUrl)
+      const sharePath = response?.data?.sharePath
+      if (!sharePath) {
+        setActionError('Không nhận được đường dẫn chia sẻ từ máy chủ.')
+        return
       }
-      setShareFeedback('Đã sao chép liên kết')
-      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
-      feedbackTimerRef.current = setTimeout(() => setShareFeedback(null), 2500)
+      const fullUrl = `${window.location.origin}${sharePath}`
+      if (!navigator?.clipboard?.writeText) {
+        setActionError(`Trình duyệt không hỗ trợ tự động sao chép. Liên kết bài viết: ${fullUrl}`)
+        return
+      }
+      try {
+        await navigator.clipboard.writeText(fullUrl)
+        setShareFeedback('Đã sao chép liên kết')
+        if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
+        feedbackTimerRef.current = setTimeout(() => setShareFeedback(null), 2500)
+      } catch {
+        setActionError(`Không thể sao chép vào bộ nhớ tạm. Liên kết bài viết: ${fullUrl}`)
+      }
     } catch (error) {
       setActionError(mapSocialErrorMessage(error))
     }

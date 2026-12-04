@@ -1,5 +1,4 @@
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -19,7 +18,7 @@ export const socialKeys = {
   ],
   detail: (postId) => ['social', 'post', String(postId)],
   myPostsList: () => ['social', 'my-posts'],
-  myPosts: ({ page = 0, size = 10 } = {}) => ['social', 'my-posts', page, size],
+  myPosts: ({ size = 20 } = {}) => ['social', 'my-posts', size],
 }
 
 export function flattenSocialFeedPages(data) {
@@ -70,15 +69,41 @@ export function useSocialPostDetailQuery(postId) {
   })
 }
 
-export function useMySocialPostsQuery({ page = 0, size = 10 } = {}) {
-  return useQuery({
-    queryKey: socialKeys.myPosts({ page, size }),
-    queryFn: async () => {
-      const res = await socialApi.getMyPosts({ page, size })
+export function useMySocialPostsInfiniteQuery({ size = 20 } = {}) {
+  return useInfiniteQuery({
+    queryKey: socialKeys.myPosts({ size }),
+    queryFn: async ({ pageParam }) => {
+      const res = await socialApi.getMyPosts({ page: pageParam, size })
       return res.data
     },
-    placeholderData: keepPreviousData,
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => {
+      if (!lastPage || lastPage.last) return undefined
+      return Number(lastPage.number ?? 0) + 1
+    },
   })
+}
+
+function findPostInCaches(queryClient, postId) {
+  const targetId = String(postId)
+  const detail = queryClient.getQueryData(socialKeys.detail(postId))
+  if (detail) return detail
+
+  for (const [, data] of queryClient.getQueriesData({ queryKey: socialKeys.feeds() })) {
+    for (const page of data?.pages || []) {
+      const found = (page?.content || []).find((item) => String(item.id) === targetId)
+      if (found) return found
+    }
+  }
+
+  for (const [, data] of queryClient.getQueriesData({ queryKey: socialKeys.myPostsList() })) {
+    for (const page of data?.pages || []) {
+      const found = (page?.content || []).find((item) => String(item.id) === targetId)
+      if (found) return found
+    }
+  }
+
+  return null
 }
 
 function patchPostInCaches(queryClient, postId, updater) {
@@ -98,12 +123,15 @@ function patchPostInCaches(queryClient, postId, updater) {
   })
 
   queryClient.setQueriesData({ queryKey: socialKeys.myPostsList() }, (old) => {
-    if (!old?.content) return old
+    if (!old?.pages) return old
     return {
       ...old,
-      content: old.content.map((item) =>
-        String(item.id) === targetId ? updater(item) : item,
-      ),
+      pages: old.pages.map((page) => ({
+        ...page,
+        content: (page.content || []).map((item) =>
+          String(item.id) === targetId ? updater(item) : item,
+        ),
+      })),
     }
   })
 
@@ -156,29 +184,32 @@ export function useToggleSocialReactionMutation() {
       return socialApi.putReaction(postId, reactionType)
     },
     onMutate: async ({ postId, reactionType }) => {
-      await queryClient.cancelQueries({ queryKey: socialKeys.all })
+      await queryClient.cancelQueries({ queryKey: socialKeys.detail(postId) })
 
-      const feedSnapshots = queryClient.getQueriesData({ queryKey: socialKeys.feeds() })
-      const myPostsSnapshots = queryClient.getQueriesData({ queryKey: socialKeys.myPostsList() })
-      const detailSnapshot = queryClient.getQueryData(socialKeys.detail(postId))
+      // Isolate snapshot per postId so concurrent mutations on other posts never clobber each other on rollback.
+      const existing = findPostInCaches(queryClient, postId)
+      const prevReactionState = existing
+        ? {
+            myReaction: existing.myReaction ?? null,
+            reactionCount: Math.max(0, Number(existing.reactionCount ?? 0)),
+            reactionBreakdown: { ...(existing.reactionBreakdown || {}) },
+          }
+        : null
 
       patchPostInCaches(queryClient, postId, (post) =>
         applyOptimisticReaction(post, reactionType),
       )
 
-      return { postId, feedSnapshots, myPostsSnapshots, detailSnapshot }
+      return { postId, prevReactionState }
     },
     onError: (_err, _vars, context) => {
-      if (!context) return
-      for (const [key, data] of context.feedSnapshots || []) {
-        queryClient.setQueryData(key, data)
-      }
-      for (const [key, data] of context.myPostsSnapshots || []) {
-        queryClient.setQueryData(key, data)
-      }
-      if (context.detailSnapshot !== undefined) {
-        queryClient.setQueryData(socialKeys.detail(context.postId), context.detailSnapshot)
-      }
+      if (!context?.prevReactionState) return
+      patchPostInCaches(queryClient, context.postId, (post) => ({
+        ...post,
+        myReaction: context.prevReactionState.myReaction,
+        reactionCount: context.prevReactionState.reactionCount,
+        reactionBreakdown: context.prevReactionState.reactionBreakdown,
+      }))
     },
     onSuccess: (response, { postId }) => {
       const summary = response?.data

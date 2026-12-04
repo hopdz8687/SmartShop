@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 import { SocialPostHeader } from '@/features/social/components/SocialPostHeader'
 import { SocialPostMediaGrid } from '@/features/social/components/SocialPostMediaGrid'
 import { SocialProductTags } from '@/features/social/components/SocialProductTags'
@@ -22,6 +22,7 @@ export function SocialPostCard({
   onCommentClick,
 }) {
   const [expanded, setExpanded] = useState(expandContentByDefault)
+  const shouldReduceMotion = useReducedMotion()
 
   const content = post?.content || ''
   const shouldTruncate = !expanded && content.length > CONTENT_COLLAPSE_THRESHOLD
@@ -36,9 +37,9 @@ export function SocialPostCard({
 
   return (
     <motion.article
-      initial={{ opacity: 0, y: 10 }}
+      initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
+      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: 'easeOut' }}
       className="rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-xs transition-shadow duration-200 hover:shadow-md sm:p-5"
     >
       <SocialPostHeader
