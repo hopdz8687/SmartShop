@@ -308,10 +308,12 @@ class SocialPostIntegrationTest {
         assertThat(returnedIds).doesNotContain(pHidden.getId(), pDeleted.getId());
         assertThat(returnedIds.indexOf(pNew.getId())).isLessThan(returnedIds.indexOf(pOld.getId()));
 
-        // Unsupported sort (RANKED) rejected in SOCIAL-01
-        mockMvc.perform(get("/api/v1/social/feed?sort=RANKED"))
+        // Invalid sort rejected with 400 INVALID_FEED_SORT; RANKED accepted
+        mockMvc.perform(get("/api/v1/social/feed?sort=INVALID"))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_FEED_SORT"));
+            .andExpect(jsonPath("$.errorCode").value("INVALID_FEED_SORT"));
+        mockMvc.perform(get("/api/v1/social/feed?sort=RANKED"))
+            .andExpect(status().isOk());
 
         // Guest can view PUBLISHED post detail, gets 404 for HIDDEN or DELETED
         mockMvc.perform(get("/api/v1/social/posts/" + pNew.getId()))

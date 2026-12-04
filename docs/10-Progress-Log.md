@@ -2524,3 +2524,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 331, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Trạng thái**: Chưa commit/push, chờ review độc lập.
+
+### SOCIAL-08 – Ranked Feed (05/12/2026)
+- **Commit nền**: `56b085260801a68da43d7c6f727f17e60f89d22e`.
+- **Phạm vi đã triển khai**:
+  - Cấu hình: [SocialFeedProperties.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/config/SocialFeedProperties.java) (`@ConfigurationProperties(prefix = "app.social.feed")`) và [application.properties](file:///c:/Projects/SmartShop/backend/src/main/resources/application.properties) với các giá trị mặc định `weightReaction = 1.0`, `weightComment = 2.0`, `weightShare = 1.5`, `gravityAlpha = 1.5`, `rankedWindowDays = 30`.
+  - Repository & Service & Controller: [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) (`findLatestFeed`, `findRankedPostIds`, `countRankedPosts`), [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java), [SocialPostController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/SocialPostController.java).
+  - API & Nghiệp vụ:
+    - `GET /api/v1/social/feed?page=0&size=10&sort=RANKED&authorUserId=`: mặc định `sort = RANKED` khi bỏ qua/rỗng, hỗ trợ `RANKED | LATEST`, giá trị khác trả `400 INVALID_FEED_SORT`; hỗ trợ optional `authorUserId` cho cả hai chế độ.
+    - `RANKED` chỉ lấy bài `PUBLISHED`, `deleted_at IS NULL`, `created_at` trong cửa sổ 30 ngày gần nhất, sắp xếp theo công thức `(1 + w_r*R + w_c*C + w_s*S) / (max(0, ageHours) + 2)^alpha DESC, created_at DESC, id DESC`; giữ nguyên batch hydration không N+1 (`author`, `media`, `products`, `reactionBreakdown`, `myReaction`).
+  - Tests: cập nhật [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java) & [SocialPostMediaIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostMediaIntegrationTest.java), bổ sung [SocialRankedFeedIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialRankedFeedIntegrationTest.java).
+- **Kiểm thử & build**:
+  - `SocialRankedFeedIntegrationTest`: `Tests run: 2, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Nhóm Social (`*Social*`): `Tests run: 28, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 333, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
+- **Trạng thái**: Chưa commit/push, chờ review độc lập.

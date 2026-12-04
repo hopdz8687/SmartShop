@@ -21,6 +21,7 @@ import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.social.config.SocialFeedProperties;
 import com.smartshop.modules.social.dto.CreateSocialPostRequest;
 import com.smartshop.modules.social.dto.SocialPostMediaItem;
 import com.smartshop.modules.social.dto.SocialPostProductItem;
@@ -77,6 +78,7 @@ public class SocialPostService {
     private final ProductRepository productRepository;
     private final ProductVariantRepository productVariantRepository;
     private final ProductImageRepository productImageRepository;
+    private final SocialFeedProperties socialFeedProperties;
 
     public SocialPostService(
         SocialPostRepository socialPostRepository,
@@ -89,7 +91,8 @@ public class SocialPostService {
         ProductService productService,
         ProductRepository productRepository,
         ProductVariantRepository productVariantRepository,
-        ProductImageRepository productImageRepository
+        ProductImageRepository productImageRepository,
+        SocialFeedProperties socialFeedProperties
     ) {
         this.socialPostRepository = socialPostRepository;
         this.socialPostProductRepository = socialPostProductRepository;
@@ -102,6 +105,7 @@ public class SocialPostService {
         this.productRepository = productRepository;
         this.productVariantRepository = productVariantRepository;
         this.productImageRepository = productImageRepository;
+        this.socialFeedProperties = socialFeedProperties;
     }
 
     @Transactional
@@ -260,30 +264,80 @@ public class SocialPostService {
 
     @Transactional(readOnly = true)
     public Page<SocialPostResponse> getPublicFeed(Integer page, Integer size, String sort) {
-        return getPublicFeed(page, size, sort, null);
+        return getPublicFeed(page, size, sort, null, null);
     }
 
     @Transactional(readOnly = true)
     public Page<SocialPostResponse> getPublicFeed(Integer page, Integer size, String sort, Long viewerUserId) {
+        return getPublicFeed(page, size, sort, null, viewerUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SocialPostResponse> getPublicFeed(
+        Integer page,
+        Integer size,
+        String sort,
+        Long authorUserId,
+        Long viewerUserId
+    ) {
         String effectiveSort = (sort == null || sort.isBlank())
-            ? "LATEST"
+            ? "RANKED"
             : sort.trim().toUpperCase(Locale.ROOT);
-        if (!"LATEST".equals(effectiveSort)) {
+        if (!"RANKED".equals(effectiveSort) && !"LATEST".equals(effectiveSort)) {
             throw new BusinessException(
                 HttpStatus.BAD_REQUEST,
-                "UNSUPPORTED_FEED_SORT",
-                "Only LATEST sort is supported in SOCIAL-01"
+                "INVALID_FEED_SORT",
+                "Feed sort must be RANKED or LATEST"
             );
         }
 
         int effectivePage = resolvePage(page);
         int effectiveSize = resolveBoundedSize(size);
-        Page<SocialPost> postPage = socialPostRepository.findByStatusOrderByCreatedAtDescIdDesc(
-            SocialPostStatus.PUBLISHED,
-            PageRequest.of(effectivePage, effectiveSize)
+        PageRequest pageable = PageRequest.of(effectivePage, effectiveSize);
+
+        if ("LATEST".equals(effectiveSort)) {
+            Page<SocialPost> postPage = socialPostRepository.findLatestFeed(
+                SocialPostStatus.PUBLISHED,
+                authorUserId,
+                pageable
+            );
+            List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent(), viewerUserId);
+            return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
+        }
+
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        LocalDateTime cutoff = now.minusDays(socialFeedProperties.getRankedWindowDays());
+        long offset = (long) effectivePage * effectiveSize;
+
+        List<Long> rankedIds = socialPostRepository.findRankedPostIds(
+            cutoff,
+            now,
+            authorUserId,
+            socialFeedProperties.getWeightReaction(),
+            socialFeedProperties.getWeightComment(),
+            socialFeedProperties.getWeightShare(),
+            socialFeedProperties.getGravityAlpha(),
+            effectiveSize,
+            offset
         );
-        List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent(), viewerUserId);
-        return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
+        long total = socialPostRepository.countRankedPosts(cutoff, authorUserId);
+        if (rankedIds.isEmpty()) {
+            return new PageImpl<>(List.of(), pageable, total);
+        }
+
+        Map<Long, SocialPost> postsById = new HashMap<>(rankedIds.size());
+        for (SocialPost post : socialPostRepository.findAllWithAuthorByIdIn(rankedIds)) {
+            postsById.put(post.getId(), post);
+        }
+        List<SocialPost> orderedPosts = new ArrayList<>(rankedIds.size());
+        for (Long id : rankedIds) {
+            SocialPost post = postsById.get(id);
+            if (post != null) {
+                orderedPosts.add(post);
+            }
+        }
+        List<SocialPostResponse> hydrated = hydratePosts(orderedPosts, viewerUserId);
+        return new PageImpl<>(hydrated, pageable, total);
     }
 
     @Transactional(readOnly = true)

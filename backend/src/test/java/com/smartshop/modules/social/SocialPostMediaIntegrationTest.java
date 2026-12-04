@@ -362,7 +362,7 @@ class SocialPostMediaIntegrationTest {
             .andExpect(jsonPath("$.data.media.length()").value(5))
             .andExpect(jsonPath("$.data.media[0].url").isNotEmpty());
 
-        mockMvc.perform(get("/api/v1/social/feed?page=0&size=10"))
+        mockMvc.perform(get("/api/v1/social/feed?page=0&size=10&sort=LATEST"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[0].media.length()").value(5));
 

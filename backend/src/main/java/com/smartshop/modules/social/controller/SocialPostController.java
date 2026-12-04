@@ -68,10 +68,11 @@ public class SocialPostController {
         @RequestParam(value = "page", required = false) Integer page,
         @RequestParam(value = "size", required = false) Integer size,
         @RequestParam(value = "sort", required = false) String sort,
+        @RequestParam(value = "authorUserId", required = false) Long authorUserId,
         @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
-        Page<SocialPostResponse> feed = socialPostService.getPublicFeed(page, size, sort, viewerUserId);
+        Page<SocialPostResponse> feed = socialPostService.getPublicFeed(page, size, sort, authorUserId, viewerUserId);
         return ResponseEntity.ok(ApiResponse.ok("Social feed retrieved", feed));
     }
 
