@@ -11,6 +11,7 @@ export const MEDIA_PURPOSES = [
   'RETURN_EVIDENCE',
   'VIDEO_SHOPPING',
   'CHAT_MEDIA',
+  'SOCIAL_POST',
 ]
 
 const IMAGE_ONLY_PURPOSES = new Set([
@@ -28,6 +29,7 @@ const VIDEO_SUPPORTED_PURPOSES = new Set([
   'RETURN_EVIDENCE',
   'VIDEO_SHOPPING',
   'CHAT_MEDIA',
+  'SOCIAL_POST',
 ])
 
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp'])

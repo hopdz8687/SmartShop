@@ -2,10 +2,12 @@ import {
   Banknote,
   Clapperboard,
   ClipboardCheck,
+  FileText,
   Film,
   FolderTree,
   MapPin,
   MessageSquare,
+  Newspaper,
   Package,
   Plus,
   ReceiptText,
@@ -15,6 +17,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Sparkles,
+  SquarePen,
   Star,
   Store,
   Ticket,
@@ -30,6 +33,13 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
       label: 'Khám phá',
       items: [
         { to: '/products', label: 'Sản phẩm', icon: ShoppingBag },
+        { to: '/feed', label: 'Bảng tin', icon: Newspaper },
+        ...(isCustomer || isSeller || isAdmin
+          ? [
+              { to: '/feed/me', label: 'Bài viết của tôi', icon: FileText },
+              { to: '/feed/create', label: 'Đăng bài viết', icon: SquarePen },
+            ]
+          : []),
         { to: '/videos', label: 'Video', icon: Clapperboard },
         ...(isCustomer || isSeller
           ? [
@@ -94,6 +104,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
         { to: '/admin/vouchers', label: 'Voucher', icon: Ticket },
         { to: '/admin/returns', label: 'Đổi trả', icon: RotateCcw },
         { to: '/admin/reviews', label: 'Kiểm duyệt đánh giá', icon: ShieldAlert },
+        { to: '/admin/social', label: 'Kiểm duyệt Social', icon: ShieldAlert },
       ],
     })
   }

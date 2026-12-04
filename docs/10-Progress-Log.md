@@ -2540,3 +2540,5 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 333, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Trạng thái**: Chưa commit/push, chờ review độc lập.
+
+### TASK: SOCIAL-FE-02 – Foundation, API Client, Validation & Routing

@@ -28,6 +28,13 @@ import { VideoFeedPage } from '@/features/video/pages/VideoFeedPage'
 import { VideoDetailPage } from '@/features/video/pages/VideoDetailPage'
 import { MyVideosPage } from '@/features/video/pages/MyVideosPage'
 import { VideoCreatePage } from '@/features/video/pages/VideoCreatePage'
+import {
+  AdminSocialModerationPage,
+  MySocialPostsPage,
+  SocialFeedPage,
+  SocialPostDetailPage,
+  SocialPostFormPage,
+} from '@/features/social/pages/SocialRoutePlaceholders'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'
 import { AdminVouchersPage } from '@/features/voucher/pages/AdminVouchersPage'
 import { CustomerReturnsPage } from '@/features/returns/pages/CustomerReturnsPage'
@@ -48,6 +55,8 @@ export function AppRouter() {
       <Routes>
         <Route path="/videos" element={<VideoFeedPage />} />
         <Route path="/videos/:videoId" element={<VideoDetailPage />} />
+        <Route path="/feed" element={<SocialFeedPage />} />
+        <Route path="/feed/posts/:postId" element={<SocialPostDetailPage />} />
 
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
@@ -65,6 +74,9 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER', 'ADMIN']} />}>
           <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/feed/me" element={<MySocialPostsPage />} />
+          <Route path="/feed/create" element={<SocialPostFormPage />} />
+          <Route path="/feed/posts/:postId/edit" element={<SocialPostFormPage />} />
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['CUSTOMER', 'SELLER']} />}>
@@ -106,6 +118,7 @@ export function AppRouter() {
           <Route path="/admin/returns" element={<AdminReturnsPage />} />
           <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />
           <Route path="/admin/reviews" element={<AdminReviewModerationPage />} />
+          <Route path="/admin/social" element={<AdminSocialModerationPage />} />
           <Route
             path="/admin/seller-applications"
             element={<AdminSellerApplicationsPage />}
