@@ -75,3 +75,84 @@ export function useSendMessageMutation(conversationId) {
     },
   })
 }
+
+export function useDeleteMessageForMeMutation(conversationId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (messageId) => chatApi.deleteMessageForMe(conversationId, messageId),
+    onSuccess: (_, messageId) => {
+      if (conversationId) {
+        queryClient.setQueryData(conversationMessagesQueryKey(conversationId), (old) => {
+          const content = old?.data?.content
+          if (!Array.isArray(content)) return old
+          return {
+            ...old,
+            data: {
+              ...old.data,
+              content: content.filter((m) => m.id !== messageId),
+            },
+          }
+        })
+        queryClient.invalidateQueries({
+          queryKey: conversationMessagesQueryKey(conversationId),
+        })
+      }
+      queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+    },
+  })
+}
+
+export function useRecallMessageMutation(conversationId) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (messageId) => chatApi.recallMessage(conversationId, messageId),
+    onSuccess: (res) => {
+      const updated = res?.data
+      if (conversationId) {
+        if (updated?.id) {
+          queryClient.setQueryData(conversationMessagesQueryKey(conversationId), (old) => {
+            const content = old?.data?.content
+            if (!Array.isArray(content)) return old
+            return {
+              ...old,
+              data: {
+                ...old.data,
+                content: content.map((m) => (m.id === updated.id ? updated : m)),
+              },
+            }
+          })
+        }
+        queryClient.invalidateQueries({
+          queryKey: conversationMessagesQueryKey(conversationId),
+        })
+      }
+      queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+    },
+  })
+}
+
+export function useDeleteConversationMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (conversationId) => chatApi.deleteConversation(conversationId),
+    onSuccess: (_, conversationId) => {
+      if (conversationId) {
+        queryClient.removeQueries({
+          queryKey: conversationMessagesQueryKey(conversationId),
+        })
+        queryClient.setQueriesData({ queryKey: CONVERSATIONS_QUERY_KEY }, (old) => {
+          const content = old?.data?.content
+          if (!Array.isArray(content)) return old
+          return {
+            ...old,
+            data: {
+              ...old.data,
+              content: content.filter((c) => String(c.id) !== String(conversationId)),
+            },
+          }
+        })
+      }
+      queryClient.invalidateQueries({ queryKey: CONVERSATIONS_QUERY_KEY })
+    },
+  })
+}

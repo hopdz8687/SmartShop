@@ -54,4 +54,19 @@ export const chatApi = {
     const res = await apiClient.post(`/conversations/${conversationId}/messages`, body)
     return res.data
   },
+
+  async deleteMessageForMe(conversationId, messageId) {
+    const res = await apiClient.delete(`/conversations/${conversationId}/messages/${messageId}`)
+    return res.data
+  },
+
+  async recallMessage(conversationId, messageId) {
+    const res = await apiClient.post(`/conversations/${conversationId}/messages/${messageId}/recall`)
+    return res.data
+  },
+
+  async deleteConversation(conversationId) {
+    const res = await apiClient.delete(`/conversations/${conversationId}`)
+    return res.data
+  },
 }

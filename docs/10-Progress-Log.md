@@ -2295,3 +2295,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 297, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
   - Lưu ý: `StorageProvider` được mock trong integration test (chưa test trực tiếp R2 bucket thật). Chưa triển khai Frontend MSG-04C.
+
+### MSG-04C – Frontend: Message Delete / Recall / Conversation Delete (04/12/2026)
+- **Trạng thái**: Đã triển khai – đang chờ xác nhận UI/nghiệm thu (chưa commit/push; chưa chạy browser E2E).
+- **Thay đổi Frontend**:
+  - [chatApi.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/api/chatApi.js) & [useChat.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/hooks/useChat.js): tích hợp `DELETE /conversations/{conversationId}/messages/{messageId}`, `POST /conversations/{conversationId}/messages/{messageId}/recall`, và `DELETE /conversations/{conversationId}` cùng các mutation hook (`useDeleteMessageForMeMutation`, `useRecallMessageMutation`, `useDeleteConversationMutation`) đồng bộ cache `conversationMessagesQueryKey` và `CONVERSATIONS_QUERY_KEY`.
+  - [messageActions.js](file:///c:/Projects/SmartShop/frontend/src/features/chat/utils/messageActions.js): helper `canRecallMessage` (không giới hạn thời gian, cấm `SYSTEM`, chỉ người gửi và khớp danh tính), `applyDeleteMessageForMeToList`, `applyRecalledMessageToList`.
+  - [ChatConfirmDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatConfirmDialog.jsx) (tạo mới): dialog xác nhận có loading state, disable khi pending, hiển thị lỗi và đóng bằng `Escape`/backdrop.
+  - [ChatThread.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/components/ChatThread.jsx) & [MessagesPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/chat/pages/MessagesPage.jsx):
+    - Menu thao tác trên từng tin nhắn (`Xóa ở phía tôi`, `Thu hồi` khi `canRecallMessage` đúng), dễ chạm trên Mobile và hover/focus trên Desktop.
+    - Tombstone UI khi `msg.recalled === true` (*"Tin nhắn đã được thu hồi"*), không render `msg.content` hay `<ChatMessageMedia />`.
+    - Nút `Xóa hội thoại` trên header `ChatThread`, đồng bộ xóa khỏi `olderMessages` / cache và gọi `onConversationDeleted` để bỏ `conversationId` khỏi URL và quay về danh sách.
+- **Kiểm tra**:
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): PASS (0 errors, 4 warnings có sẵn ở file khác).
+  - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.94s).
+  - Node unit check `messageActions.js`: `MESSAGE_ACTIONS_UNIT_PASSED`.
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp (live browser testing trên Desktop/Mobile).

@@ -4,24 +4,37 @@ import { motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowLeft,
+  Ban,
   ChevronUp,
   ImagePlus,
   Loader2,
   MessageSquare,
+  MoreVertical,
+  RotateCcw,
   Send,
   Store,
+  Trash2,
   User,
 } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { chatApi } from '@/features/chat/api/chatApi'
+import { ChatConfirmDialog } from '@/features/chat/components/ChatConfirmDialog'
 import { ChatMediaPreviewStrip } from '@/features/chat/components/ChatMediaPreviewStrip'
 import { ChatMessageMedia } from '@/features/chat/components/ChatMessageMedia'
 import {
   useConversationMessagesQuery,
+  useDeleteConversationMutation,
+  useDeleteMessageForMeMutation,
+  useRecallMessageMutation,
   useSendMessageMutation,
 } from '@/features/chat/hooks/useChat'
+import {
+  applyDeleteMessageForMeToList,
+  applyRecalledMessageToList,
+  canRecallMessage,
+} from '@/features/chat/utils/messageActions'
 import { resolveParticipantDisplay } from '@/features/chat/utils/participantDisplay'
 import {
   CHAT_MEDIA_MAX_FILES,
@@ -96,7 +109,12 @@ function ParticipantAvatar({ url, alt, isStore, sizeClass = 'size-9', iconClass 
   )
 }
 
-export function ChatThread({ conversation, currentUserId, onBackMobile }) {
+export function ChatThread({
+  conversation,
+  currentUserId,
+  onBackMobile,
+  onConversationDeleted,
+}) {
   const conversationId = conversation?.id
   const [draft, setDraft] = useState('')
   const [sendError, setSendError] = useState(null)
@@ -104,6 +122,9 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
   const [olderMessages, setOlderMessages] = useState([])
   const [nextOlderPage, setNextOlderPage] = useState(1)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [openMenuMessageId, setOpenMenuMessageId] = useState(null)
+  const [confirmState, setConfirmState] = useState(null)
+  const [confirmError, setConfirmError] = useState(null)
 
   const fileInputRef = useRef(null)
   const scrollContainerRef = useRef(null)
@@ -113,6 +134,9 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
 
   const messagesQuery = useConversationMessagesQuery(conversationId, { size: 30 })
   const sendMutation = useSendMessageMutation(conversationId)
+  const deleteMessageMutation = useDeleteMessageForMeMutation(conversationId)
+  const recallMessageMutation = useRecallMessageMutation(conversationId)
+  const deleteConversationMutation = useDeleteConversationMutation()
   const mediaUpload = useMediaUpload({
     purpose: 'CHAT_MEDIA',
     maxFiles: 5,
@@ -253,6 +277,90 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
     )
   }
 
+  useEffect(() => {
+    if (openMenuMessageId === null) return undefined
+    const handlePointerDown = () => {
+      setOpenMenuMessageId(null)
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpenMenuMessageId(null)
+      }
+    }
+    document.addEventListener('click', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('click', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [openMenuMessageId])
+
+  const isActionPending =
+    deleteMessageMutation.isPending ||
+    recallMessageMutation.isPending ||
+    deleteConversationMutation.isPending
+
+  const openConfirmDialog = (type, message = null) => {
+    setOpenMenuMessageId(null)
+    setConfirmError(null)
+    setConfirmState({ type, message })
+  }
+
+  const closeConfirmDialog = () => {
+    if (isActionPending) return
+    setConfirmState(null)
+    setConfirmError(null)
+  }
+
+  const handleConfirmAction = () => {
+    if (!confirmState || isActionPending || !conversationId) return
+    setConfirmError(null)
+
+    if (confirmState.type === 'delete-for-me' && confirmState.message) {
+      const targetId = confirmState.message.id
+      deleteMessageMutation.mutate(targetId, {
+        onSuccess: () => {
+          setOlderMessages((prev) => applyDeleteMessageForMeToList(prev, targetId))
+          setConfirmState(null)
+        },
+        onError: (err) => {
+          setConfirmError(err?.message || 'Không thể xóa tin nhắn. Vui lòng thử lại.')
+        },
+      })
+      return
+    }
+
+    if (confirmState.type === 'recall' && confirmState.message) {
+      const targetId = confirmState.message.id
+      recallMessageMutation.mutate(targetId, {
+        onSuccess: (res) => {
+          const updated = res?.data
+          if (updated?.id) {
+            setOlderMessages((prev) => applyRecalledMessageToList(prev, updated))
+          }
+          setConfirmState(null)
+        },
+        onError: (err) => {
+          setConfirmError(err?.message || 'Không thể thu hồi tin nhắn. Vui lòng thử lại.')
+        },
+      })
+      return
+    }
+
+    if (confirmState.type === 'delete-conversation') {
+      deleteConversationMutation.mutate(conversationId, {
+        onSuccess: () => {
+          setOlderMessages([])
+          setConfirmState(null)
+          onConversationDeleted?.(conversationId)
+        },
+        onError: (err) => {
+          setConfirmError(err?.message || 'Không thể xóa cuộc trò chuyện. Vui lòng thử lại.')
+        },
+      })
+    }
+  }
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
@@ -368,6 +476,20 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
             )}
           </div>
         </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={isActionPending}
+          onClick={() => openConfirmDialog('delete-conversation')}
+          aria-label="Xóa cuộc trò chuyện"
+          title="Xóa cuộc trò chuyện ở phía bạn"
+          className="h-8 shrink-0 cursor-pointer gap-1.5 px-2.5 text-xs text-muted-foreground hover:bg-red-50 hover:text-destructive"
+        >
+          <Trash2 className="size-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Xóa hội thoại</span>
+        </Button>
       </div>
 
       {/* Message Viewport */}
@@ -443,6 +565,9 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
             ) : (
               mergedMessages.map((msg, idx) => {
                 const isOwn = msg.senderId === currentUserId
+                const isRecalled = Boolean(msg.recalled)
+                const allowRecall = canRecallMessage(msg, currentUserId, myIdentityType)
+                const isMenuOpen = openMenuMessageId === msg.id
                 const currentDateKey = getDateKey(msg.createdAt)
                 const prevDateKey =
                   idx > 0 ? getDateKey(mergedMessages[idx - 1].createdAt) : null
@@ -462,7 +587,7 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.16 }}
-                      className={`flex ${
+                      className={`group flex ${
                         isOwn ? 'flex-col items-end' : 'items-end gap-2'
                       }`}
                     >
@@ -487,29 +612,105 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
                           iconClass="size-3.5"
                         />
                       )}
-                      <div className={`flex max-w-[80%] flex-col sm:max-w-[70%] ${isOwn ? 'items-end' : 'items-start'}`}>
+                      <div className={`flex max-w-[85%] flex-col sm:max-w-[72%] ${isOwn ? 'items-end' : 'items-start'}`}>
                         {!isOwn && (
                           <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
                             {msg.senderDisplayName ||
                               (isStoreCounterparty ? counterpartyName : msg.senderName)}
                           </span>
                         )}
+
                         <div
-                          className={`w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
-                            isOwn
-                              ? 'rounded-br-sm bg-primary text-primary-foreground'
-                              : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
+                          className={`flex items-center gap-1.5 ${
+                            isOwn ? 'flex-row-reverse' : 'flex-row'
                           }`}
                         >
-                          {Array.isArray(msg.media) && msg.media.length > 0 && (
-                            <div className={msg.content ? 'mb-2' : ''}>
-                              <ChatMessageMedia media={msg.media} isOwn={isOwn} />
+                          {isRecalled ? (
+                            <div
+                              className={`rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
+                                isOwn
+                                  ? 'rounded-br-sm border-border/70 bg-muted/60 text-muted-foreground'
+                                  : 'rounded-bl-sm border-border/70 bg-muted/40 text-muted-foreground'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                <Ban className="size-3.5 shrink-0" aria-hidden="true" />
+                                Tin nhắn đã được thu hồi
+                              </span>
+                            </div>
+                          ) : (
+                            <div
+                              className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
+                                isOwn
+                                  ? 'rounded-br-sm bg-primary text-primary-foreground'
+                                  : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
+                              }`}
+                            >
+                              {Array.isArray(msg.media) && msg.media.length > 0 && (
+                                <div className={msg.content ? 'mb-2' : ''}>
+                                  <ChatMessageMedia media={msg.media} isOwn={isOwn} />
+                                </div>
+                              )}
+                              {msg.content && (
+                                <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                              )}
                             </div>
                           )}
-                          {msg.content && (
-                            <p className="whitespace-pre-wrap break-words">{msg.content}</p>
-                          )}
+
+                          <div
+                            className="relative shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              aria-label="Thao tác tin nhắn"
+                              aria-expanded={isMenuOpen}
+                              aria-haspopup="menu"
+                              disabled={isActionPending}
+                              onClick={() =>
+                                setOpenMenuMessageId((prev) => (prev === msg.id ? null : msg.id))
+                              }
+                              className={`flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 ${
+                                isMenuOpen
+                                  ? 'bg-muted text-foreground opacity-100'
+                                  : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
+                              }`}
+                            >
+                              <MoreVertical className="size-3.5" aria-hidden="true" />
+                            </button>
+
+                            {isMenuOpen && (
+                              <div
+                                role="menu"
+                                className={`absolute bottom-full z-30 mb-1 min-w-[156px] rounded-xl border border-border bg-card p-1 shadow-lg ${
+                                  isOwn ? 'right-0' : 'left-0'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => openConfirmDialog('delete-for-me', msg)}
+                                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                >
+                                  <Trash2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                                  Xóa ở phía tôi
+                                </button>
+                                {allowRecall && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => openConfirmDialog('recall', msg)}
+                                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-destructive transition-colors hover:bg-red-50"
+                                  >
+                                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                                    Thu hồi
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
+
                         <span className="mt-1 px-1 text-[10px] text-muted-foreground tabular-nums">
                           {formatMessageTime(msg.createdAt)}
                         </span>
@@ -626,6 +827,35 @@ export function ChatThread({ conversation, currentUserId, onBackMobile }) {
           </>
         )}
       </div>
+      <ChatConfirmDialog
+        open={Boolean(confirmState)}
+        title={
+          confirmState?.type === 'recall'
+            ? 'Thu hồi tin nhắn?'
+            : confirmState?.type === 'delete-conversation'
+              ? 'Xóa cuộc trò chuyện?'
+              : 'Xóa tin nhắn ở phía bạn?'
+        }
+        description={
+          confirmState?.type === 'recall'
+            ? 'Tin nhắn này sẽ được thu hồi với cả hai bên và không thể khôi phục nội dung hoặc tệp đính kèm.'
+            : confirmState?.type === 'delete-conversation'
+              ? 'Cuộc trò chuyện sẽ bị xóa khỏi danh sách của bạn. Lịch sử trò chuyện phía tài khoản người đối thoại không bị ảnh hưởng.'
+              : 'Tin nhắn này sẽ chỉ bị ẩn khỏi lịch sử trò chuyện của bạn. Người đối thoại vẫn có thể xem bình thường.'
+        }
+        confirmLabel={
+          confirmState?.type === 'recall'
+            ? 'Thu hồi'
+            : confirmState?.type === 'delete-conversation'
+              ? 'Xóa cuộc trò chuyện'
+              : 'Xóa ở phía tôi'
+        }
+        confirmVariant={confirmState?.type === 'delete-for-me' ? 'default' : 'destructive'}
+        isPending={isActionPending}
+        errorMessage={confirmError}
+        onConfirm={handleConfirmAction}
+        onCancel={closeConfirmDialog}
+      />
     </div>
   )
 }

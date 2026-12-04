@@ -74,6 +74,13 @@ export function MessagesPage() {
     setSearchParams({})
   }
 
+  const handleConversationDeleted = (deletedId) => {
+    if (openedConversation && String(openedConversation.id) === String(deletedId)) {
+      setOpenedConversation(null)
+    }
+    setSearchParams({})
+  }
+
   return (
     <AppShell>
       <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
@@ -112,6 +119,7 @@ export function MessagesPage() {
               conversation={activeConversation}
               currentUserId={user?.id}
               onBackMobile={handleBackMobile}
+              onConversationDeleted={handleConversationDeleted}
             />
           </div>
         </div>
