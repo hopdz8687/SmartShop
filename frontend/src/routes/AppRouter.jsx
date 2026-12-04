@@ -28,11 +28,11 @@ import { VideoFeedPage } from '@/features/video/pages/VideoFeedPage'
 import { VideoDetailPage } from '@/features/video/pages/VideoDetailPage'
 import { MyVideosPage } from '@/features/video/pages/MyVideosPage'
 import { VideoCreatePage } from '@/features/video/pages/VideoCreatePage'
+import { SocialFeedPage } from '@/features/social/pages/SocialFeedPage'
+import { SocialPostDetailPage } from '@/features/social/pages/SocialPostDetailPage'
+import { MySocialPostsPage } from '@/features/social/pages/MySocialPostsPage'
 import {
   AdminSocialModerationPage,
-  MySocialPostsPage,
-  SocialFeedPage,
-  SocialPostDetailPage,
   SocialPostFormPage,
 } from '@/features/social/pages/SocialRoutePlaceholders'
 import { SellerVouchersPage } from '@/features/voucher/pages/SellerVouchersPage'

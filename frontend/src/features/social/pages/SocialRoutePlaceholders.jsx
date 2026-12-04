@@ -13,33 +13,6 @@ function SocialPlaceholderView({ title, description }) {
   )
 }
 
-export function SocialFeedPage() {
-  return (
-    <SocialPlaceholderView
-      title="Bảng tin SmartShop"
-      description="Giao diện Social Feed đang được triển khai ở giai đoạn tiếp theo."
-    />
-  )
-}
-
-export function SocialPostDetailPage() {
-  return (
-    <SocialPlaceholderView
-      title="Chi tiết bài viết"
-      description="Giao diện chi tiết bài viết Social Feed đang được triển khai ở giai đoạn tiếp theo."
-    />
-  )
-}
-
-export function MySocialPostsPage() {
-  return (
-    <SocialPlaceholderView
-      title="Bài viết của tôi"
-      description="Giao diện quản lý bài viết cá nhân đang được triển khai ở giai đoạn tiếp theo."
-    />
-  )
-}
-
 export function SocialPostFormPage() {
   return (
     <SocialPlaceholderView
