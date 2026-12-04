@@ -4,8 +4,11 @@ import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.chat.dto.ChatTargetResponse;
 import com.smartshop.modules.chat.dto.ConversationResponse;
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
+import com.smartshop.modules.chat.dto.MarkReadRequest;
+import com.smartshop.modules.chat.dto.MarkReadResponse;
 import com.smartshop.modules.chat.dto.MessageResponse;
 import com.smartshop.modules.chat.dto.SendMessageRequest;
+import com.smartshop.modules.chat.dto.UnreadCountResponse;
 import com.smartshop.modules.chat.entity.ChatIdentityType;
 import com.smartshop.modules.chat.service.ChatService;
 import com.smartshop.security.CustomUserDetails;
@@ -46,6 +49,14 @@ public class ConversationController {
             currentUser.getUserId(), pageable
         );
         return ResponseEntity.ok(ApiResponse.ok("Conversations retrieved", page));
+    }
+
+    @GetMapping("/unread-count")
+    public ResponseEntity<ApiResponse<UnreadCountResponse>> getTotalUnreadCount(
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        UnreadCountResponse response = chatService.getTotalUnreadCount(currentUser.getUserId());
+        return ResponseEntity.ok(ApiResponse.ok("Total unread count retrieved", response));
     }
 
     @GetMapping("/targets")
@@ -137,5 +148,19 @@ public class ConversationController {
     ) {
         chatService.deleteConversation(currentUser.getUserId(), conversationId);
         return ResponseEntity.ok(ApiResponse.ok("Conversation deleted", null));
+    }
+
+    @PostMapping("/{conversationId}/read")
+    public ResponseEntity<ApiResponse<MarkReadResponse>> markConversationAsRead(
+        @PathVariable Long conversationId,
+        @RequestBody(required = false) MarkReadRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        MarkReadResponse response = chatService.markConversationAsRead(
+            currentUser.getUserId(),
+            conversationId,
+            request
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Messages marked as read", response));
     }
 }

@@ -6,8 +6,11 @@ import com.smartshop.modules.chat.dto.ChatMediaItemDto;
 import com.smartshop.modules.chat.dto.ChatTargetResponse;
 import com.smartshop.modules.chat.dto.ConversationResponse;
 import com.smartshop.modules.chat.dto.CreateConversationRequest;
+import com.smartshop.modules.chat.dto.MarkReadRequest;
+import com.smartshop.modules.chat.dto.MarkReadResponse;
 import com.smartshop.modules.chat.dto.MessageResponse;
 import com.smartshop.modules.chat.dto.SendMessageRequest;
+import com.smartshop.modules.chat.dto.UnreadCountResponse;
 import com.smartshop.modules.chat.entity.ChatIdentityType;
 import com.smartshop.modules.chat.entity.Conversation;
 import com.smartshop.modules.chat.entity.ConversationParticipant;
@@ -234,17 +237,77 @@ public class ChatService {
             .collect(Collectors.groupingBy(p -> p.getConversation().getId()));
 
         Map<Long, Message> latestMap = findLatestMessageMap(userId, ids);
+        Map<Long, Long> unreadCountMap = findUnreadCountMap(userId, ids);
 
         List<ConversationResponse> content = ids.stream()
             .map(id -> ConversationResponse.from(
                 convMap.get(id),
                 participantsByConv.getOrDefault(id, List.of()),
                 userId,
-                latestMap.get(id)
+                latestMap.get(id),
+                unreadCountMap.getOrDefault(id, 0L)
             ))
             .toList();
 
         return new PageImpl<>(content, effectivePageable, idPage.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public UnreadCountResponse getTotalUnreadCount(Long userId) {
+        long total = messageRepository.countTotalUnreadByUserId(userId);
+        return UnreadCountResponse.builder()
+            .totalUnreadCount(total)
+            .build();
+    }
+
+    @Transactional
+    public MarkReadResponse markConversationAsRead(
+        Long userId,
+        Long conversationId,
+        MarkReadRequest request
+    ) {
+        findConversationOrThrow(conversationId);
+        ConversationParticipant actorParticipant = requireMemberParticipant(conversationId, userId);
+
+        if (actorParticipant.getDeletedAt() != null) {
+            return MarkReadResponse.builder()
+                .conversationId(conversationId)
+                .markedCount(0)
+                .readAt(null)
+                .build();
+        }
+
+        Long maxMessageId = request != null ? request.getLastReadMessageId() : null;
+        if (maxMessageId != null) {
+            Message targetMessage = messageRepository.findById(maxMessageId)
+                .orElseThrow(() -> new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found"));
+            if (!targetMessage.getConversation().getId().equals(conversationId)) {
+                throw new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found");
+            }
+            if (actorParticipant.getClearedBeforeMessageId() != null
+                && maxMessageId <= actorParticipant.getClearedBeforeMessageId()) {
+                return MarkReadResponse.builder()
+                    .conversationId(conversationId)
+                    .markedCount(0)
+                    .readAt(null)
+                    .build();
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        int markedCount = messageRepository.markConversationMessagesAsRead(
+            conversationId,
+            userId,
+            now,
+            maxMessageId,
+            actorParticipant.getClearedBeforeMessageId()
+        );
+
+        return MarkReadResponse.builder()
+            .conversationId(conversationId)
+            .markedCount(markedCount)
+            .readAt(markedCount > 0 ? now : null)
+            .build();
     }
 
     @Transactional(readOnly = true)
@@ -901,6 +964,19 @@ public class ChatService {
         return messageRepository.findLatestVisibleByConversationIdIn(userId, conversationIds)
             .stream()
             .collect(Collectors.toMap(m -> m.getConversation().getId(), m -> m, (a, b) -> a));
+    }
+
+    private Map<Long, Long> findUnreadCountMap(Long userId, List<Long> conversationIds) {
+        if (conversationIds == null || conversationIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : messageRepository.countUnreadByConversationIdIn(userId, conversationIds)) {
+            Long convId = (Long) row[0];
+            Long count = ((Number) row[1]).longValue();
+            counts.put(convId, count);
+        }
+        return counts;
     }
 
     private Map<Long, List<String>> loadRolesByUserIds(List<Long> userIds) {

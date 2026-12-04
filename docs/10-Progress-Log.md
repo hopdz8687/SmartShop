@@ -2311,3 +2311,19 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - `npm.cmd --prefix frontend run build` (`vite build`): PASS (built in 1.94s).
   - Node unit check `messageActions.js`: `MESSAGE_ACTIONS_UNIT_PASSED`.
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp (live browser testing trên Desktop/Mobile).
+
+### MSG-05B – Backend & Database: Read / Unread & Read Receipt (04/12/2026)
+- **Trạng thái**: Hoàn thành – chờ nghiệm thu (chưa commit/push).
+- **Database Migration**:
+  - [V13__add_chat_read_unread_index.sql](file:///c:/Projects/SmartShop/backend/src/main/resources/db/migration/V13__add_chat_read_unread_index.sql): bổ sung composite index `idx_messages_conv_read_sender (conversation_id, read_at, sender_id, id)` trên `messages`, tái sử dụng `messages.read_at` sẵn có từ `V1`, không thêm bảng/cột mới.
+- **Backend API & Logic**:
+  - [MarkReadRequest.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/MarkReadRequest.java), [MarkReadResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/MarkReadResponse.java), [UnreadCountResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/UnreadCountResponse.java), [ConversationResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/ConversationResponse.java) (`unreadCount`), [MessageResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/dto/MessageResponse.java) (`readAt`, `read`).
+  - [MessageRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/repository/MessageRepository.java):
+    - `countUnreadByConversationIdIn`: batch `GROUP BY` tránh N+1, loại trừ tin của mình, `SYSTEM`, `recalled_at IS NOT NULL`, `message_user_deletions`, `<= cleared_before_message_id`, và hội thoại đã xóa (`cp.deleted_at IS NOT NULL`).
+    - `countTotalUnreadByUserId`: tổng unread trên toàn bộ hội thoại hợp lệ (không phụ thuộc phân trang).
+    - `markConversationMessagesAsRead`: native SQL `UPDATE messages m LEFT JOIN message_user_deletions mud ... SET m.read_at = :readAt` tương thích MariaDB 10.4.32, idempotent, không tự mark tin của mình và hỗ trợ `lastReadMessageId`.
+  - [ChatService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/service/ChatService.java) & [ConversationController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/chat/controller/ConversationController.java): triển khai `GET /api/v1/conversations/unread-count` và `POST /api/v1/conversations/{conversationId}/read`.
+- **Kiểm thử**:
+  - [ChatReadUnreadIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/chat/ChatReadUnreadIntegrationTest.java) + `ChatDeleteRecallIntegrationTest` + `ChatMediaIntegrationTest` + `ChatIntegrationTest` + `MediaAccessUrlIntegrationTest`: `Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`.
+  - Toàn bộ backend test suite: `Tests run: 302, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`. Chưa triển khai Frontend MSG-05C.

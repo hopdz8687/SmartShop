@@ -26,6 +26,8 @@ public class MessageResponse {
     private MessageType messageType;
     private boolean recalled;
     private LocalDateTime recalledAt;
+    private LocalDateTime readAt;
+    private boolean read;
     @Builder.Default
     private List<ChatMediaItemDto> media = List.of();
     private LocalDateTime createdAt;
@@ -46,6 +48,7 @@ public class MessageResponse {
             : message.getSender().getAvatarUrl();
 
         boolean isRecalled = message.getRecalledAt() != null;
+        LocalDateTime effectiveReadAt = isRecalled ? null : message.getReadAt();
 
         return MessageResponse.builder()
             .id(message.getId())
@@ -61,6 +64,8 @@ public class MessageResponse {
             .messageType(message.getMessageType())
             .recalled(isRecalled)
             .recalledAt(message.getRecalledAt())
+            .readAt(effectiveReadAt)
+            .read(effectiveReadAt != null)
             .media(isRecalled ? List.of() : (media != null ? media : List.of()))
             .createdAt(message.getCreatedAt())
             .build();

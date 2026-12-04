@@ -27,6 +27,7 @@ public class ConversationResponse {
     private ConversationStatus status;
     private String lastMessageContent;
     private LocalDateTime lastMessageAt;
+    private long unreadCount;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -35,6 +36,16 @@ public class ConversationResponse {
         List<ConversationParticipant> participants,
         Long currentUserId,
         Message lastMessage
+    ) {
+        return from(conversation, participants, currentUserId, lastMessage, 0L);
+    }
+
+    public static ConversationResponse from(
+        Conversation conversation,
+        List<ConversationParticipant> participants,
+        Long currentUserId,
+        Message lastMessage,
+        long unreadCount
     ) {
         ConversationParticipant myPart = null;
         ConversationParticipant otherPart = null;
@@ -95,6 +106,7 @@ public class ConversationResponse {
             .status(conversation.getStatus())
             .lastMessageContent(resolveLastMessagePreview(lastMessage))
             .lastMessageAt(lastMessage != null ? lastMessage.getCreatedAt() : null)
+            .unreadCount(Math.max(0L, unreadCount))
             .createdAt(conversation.getCreatedAt())
             .updatedAt(conversation.getUpdatedAt())
             .build();
