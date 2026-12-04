@@ -178,7 +178,7 @@ public class SocialCommentService {
             );
         }
 
-        List<SocialComment> nodesToDelete = collectVisibleSubtreeForDelete(target);
+        List<SocialComment> nodesToDelete = collectSubtreeForDelete(target);
         LocalDateTime now = LocalDateTime.now(APP_ZONE);
 
         int visibleDeletedCount = 0;
@@ -312,35 +312,22 @@ public class SocialCommentService {
         return new PageImpl<>(content, childPage.getPageable(), childPage.getTotalElements());
     }
 
-    private List<SocialComment> collectVisibleSubtreeForDelete(SocialComment target) {
-        if (target.getStatus() != SocialCommentStatus.VISIBLE) {
-            return List.of(target);
-        }
-
+    private List<SocialComment> collectSubtreeForDelete(SocialComment target) {
         Long effectiveRootId = target.getRootCommentId() != null ? target.getRootCommentId() : target.getId();
-        List<SocialComment> visibleInRoot = socialCommentRepository
-            .lockByRootCommentIdAndStatusOrderByIdAsc(effectiveRootId, SocialCommentStatus.VISIBLE.name());
-
-        if (target.getParentCommentId() == null) {
-            List<SocialComment> all = new ArrayList<>(1 + visibleInRoot.size());
-            all.add(target);
-            for (SocialComment node : visibleInRoot) {
-                if (!node.getId().equals(target.getId())) {
-                    all.add(node);
-                }
-            }
-            return all;
-        }
+        List<SocialComment> allInRoot = socialCommentRepository.lockByRootCommentIdOrderByIdAsc(effectiveRootId);
 
         Map<Long, List<SocialComment>> childrenByParent = new HashMap<>();
-        for (SocialComment candidate : visibleInRoot) {
+        for (SocialComment candidate : allInRoot) {
             childrenByParent
                 .computeIfAbsent(candidate.getParentCommentId(), ignored -> new ArrayList<>())
                 .add(candidate);
         }
 
-        List<SocialComment> subtree = new ArrayList<>();
-        subtree.add(target);
+        List<SocialComment> nodesToTransition = new ArrayList<>();
+        if (target.getStatus() != SocialCommentStatus.DELETED) {
+            nodesToTransition.add(target);
+        }
+
         Deque<Long> queue = new ArrayDeque<>();
         queue.add(target.getId());
 
@@ -349,13 +336,17 @@ public class SocialCommentService {
             List<SocialComment> directChildren = childrenByParent.get(currentParentId);
             if (directChildren != null) {
                 for (SocialComment child : directChildren) {
-                    subtree.add(child);
-                    queue.add(child.getId());
+                    if (!child.getId().equals(target.getId())) {
+                        if (child.getStatus() != SocialCommentStatus.DELETED) {
+                            nodesToTransition.add(child);
+                        }
+                        queue.add(child.getId());
+                    }
                 }
             }
         }
 
-        return subtree;
+        return nodesToTransition;
     }
 
     private Map<Long, Long> loadDirectReplyCounts(Collection<Long> parentIds) {

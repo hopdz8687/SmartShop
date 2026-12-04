@@ -75,11 +75,10 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
     );
 
     @Query(
-        value = "SELECT * FROM social_comments WHERE root_comment_id = :rootCommentId AND status = :status ORDER BY id ASC FOR UPDATE",
+        value = "SELECT * FROM social_comments WHERE root_comment_id = :rootCommentId ORDER BY id ASC FOR UPDATE",
         nativeQuery = true
     )
-    List<SocialComment> lockByRootCommentIdAndStatusOrderByIdAsc(
-        @Param("rootCommentId") Long rootCommentId,
-        @Param("status") String status
+    List<SocialComment> lockByRootCommentIdOrderByIdAsc(
+        @Param("rootCommentId") Long rootCommentId
     );
 }

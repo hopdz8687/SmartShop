@@ -65,6 +65,7 @@ class SocialCommentIntegrationTest {
 
     private MockMvc mockMvc;
     private final List<Long> createdPostIds = new ArrayList<>();
+    private final List<Long> createdModLogIds = new ArrayList<>();
     private final List<Long> createdUserIds = new ArrayList<>();
 
     @BeforeEach
@@ -84,6 +85,10 @@ class SocialCommentIntegrationTest {
                 );
                 jdbcTemplate.update("DELETE FROM social_comments WHERE post_id = ?", postId);
             }
+            for (Long modLogId : createdModLogIds) {
+                jdbcTemplate.update("DELETE FROM social_moderation_logs WHERE id = ?", modLogId);
+            }
+            createdModLogIds.clear();
             socialPostRepository.deleteAllById(createdPostIds);
             createdPostIds.clear();
         }
@@ -129,6 +134,19 @@ class SocialCommentIntegrationTest {
             .build());
         createdPostIds.add(post.getId());
         return post;
+    }
+
+    private Long createModerationLog(Long targetCommentId, Long targetAuthorId, Long actorUserId) {
+        jdbcTemplate.update(
+            "INSERT INTO social_moderation_logs (target_type, target_id, target_author_user_id, actor_user_id, action, status_before, status_after, reason) " +
+                "VALUES ('COMMENT', ?, ?, ?, 'HIDE', 'VISIBLE', 'HIDDEN', 'Test moderation hide')",
+            targetCommentId,
+            targetAuthorId,
+            actorUserId
+        );
+        Long id = jdbcTemplate.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        createdModLogIds.add(id);
+        return id;
     }
 
     private Long extractCommentId(MvcResult result) throws Exception {
@@ -550,5 +568,195 @@ class SocialCommentIntegrationTest {
         assertThat(socialPostRepository.findById(post.getId())).get()
             .extracting(SocialPost::getCommentCount)
             .isEqualTo(0);
+    }
+
+    @Test
+    void deleteSubtreeThroughHiddenIntermediateNodes() throws Exception {
+        User author = createUser("CUSTOMER", "Tree Owner");
+        User other = createUser("CUSTOMER", "Descendant Author");
+        String authorToken = tokenFor(author, "CUSTOMER");
+
+        SocialPost post = createPost(author, SocialPostStatus.PUBLISHED);
+
+        // Scenario 1: Delete root containing HIDDEN intermediate node, VISIBLE descendants, and already-DELETED node
+        Long rootId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Root visible\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        Long modLog1 = createModerationLog(rootId, other.getId(), author.getId());
+        SocialComment hiddenMid = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootId)
+            .parentCommentId(rootId)
+            .depth(1)
+            .authorUser(other)
+            .content("Hidden intermediate")
+            .status(SocialCommentStatus.HIDDEN)
+            .hiddenByLogId(modLog1)
+            .build());
+
+        SocialComment visibleLeaf1 = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootId)
+            .parentCommentId(hiddenMid.getId())
+            .depth(2)
+            .authorUser(other)
+            .content("Visible under hidden")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+
+        SocialComment visibleLeaf2 = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootId)
+            .parentCommentId(visibleLeaf1.getId())
+            .depth(3)
+            .authorUser(author)
+            .content("Deep visible under hidden")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+
+        LocalDateTime priorDeletedAt = LocalDateTime.now().minusDays(1);
+        SocialComment alreadyDeleted = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootId)
+            .parentCommentId(hiddenMid.getId())
+            .depth(2)
+            .authorUser(other)
+            .content("Already deleted")
+            .status(SocialCommentStatus.DELETED)
+            .deletedAt(priorDeletedAt)
+            .build());
+
+        // Reflect the 3 VISIBLE nodes in post.commentCount (root + visibleLeaf1 + visibleLeaf2)
+        SocialPost postReloaded = socialPostRepository.findById(post.getId()).orElseThrow();
+        postReloaded.setCommentCount(3);
+        socialPostRepository.saveAndFlush(postReloaded);
+
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}", rootId)
+                .header("Authorization", authorToken))
+            .andExpect(status().isOk());
+
+        for (Long id : List.of(rootId, hiddenMid.getId(), visibleLeaf1.getId(), visibleLeaf2.getId())) {
+            SocialComment node = socialCommentRepository.findById(id).orElseThrow();
+            assertThat(node.getStatus()).isEqualTo(SocialCommentStatus.DELETED);
+            assertThat(node.getHiddenByLogId()).isNull();
+            assertThat(node.getDeletedAt()).isNotNull();
+        }
+        SocialComment alreadyDeletedReloaded = socialCommentRepository.findById(alreadyDeleted.getId()).orElseThrow();
+        assertThat(alreadyDeletedReloaded.getStatus()).isEqualTo(SocialCommentStatus.DELETED);
+        assertThat(socialPostRepository.findById(post.getId())).get()
+            .extracting(SocialPost::getCommentCount)
+            .isEqualTo(0);
+
+        // Repeated deletion does not decrement again
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}", rootId)
+                .header("Authorization", authorToken))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("COMMENT_NOT_FOUND"));
+        assertThat(socialPostRepository.findById(post.getId())).get()
+            .extracting(SocialPost::getCommentCount)
+            .isEqualTo(0);
+
+        // Scenario 2: Delete middle-level comment whose subtree has HIDDEN intermediate node & VISIBLE descendants
+        Long root2Id = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Root 2\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        Long midTargetId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parentCommentId\":" + root2Id + ",\"content\":\"Mid target\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        Long siblingId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parentCommentId\":" + root2Id + ",\"content\":\"Sibling\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        Long modLog2 = createModerationLog(midTargetId, other.getId(), author.getId());
+        SocialComment hiddenMid2 = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(root2Id)
+            .parentCommentId(midTargetId)
+            .depth(2)
+            .authorUser(other)
+            .content("Mid hidden")
+            .status(SocialCommentStatus.HIDDEN)
+            .hiddenByLogId(modLog2)
+            .build());
+
+        SocialComment deepVisible = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(root2Id)
+            .parentCommentId(hiddenMid2.getId())
+            .depth(3)
+            .authorUser(other)
+            .content("Deep visible")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+
+        SocialComment deeperVisible = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(root2Id)
+            .parentCommentId(deepVisible.getId())
+            .depth(4)
+            .authorUser(author)
+            .content("Deeper visible")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+
+        socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(root2Id)
+            .parentCommentId(hiddenMid2.getId())
+            .depth(3)
+            .authorUser(other)
+            .content("Already deleted 2")
+            .status(SocialCommentStatus.DELETED)
+            .deletedAt(priorDeletedAt)
+            .build());
+
+        // 5 VISIBLE nodes: root2, midTarget, sibling, deepVisible, deeperVisible
+        SocialPost postReloaded2 = socialPostRepository.findById(post.getId()).orElseThrow();
+        postReloaded2.setCommentCount(5);
+        socialPostRepository.saveAndFlush(postReloaded2);
+
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}", midTargetId)
+                .header("Authorization", authorToken))
+            .andExpect(status().isOk());
+
+        for (Long id : List.of(midTargetId, hiddenMid2.getId(), deepVisible.getId(), deeperVisible.getId())) {
+            SocialComment node = socialCommentRepository.findById(id).orElseThrow();
+            assertThat(node.getStatus()).isEqualTo(SocialCommentStatus.DELETED);
+            assertThat(node.getHiddenByLogId()).isNull();
+            assertThat(node.getDeletedAt()).isNotNull();
+        }
+        assertThat(socialCommentRepository.findById(root2Id)).get()
+            .extracting(SocialComment::getStatus)
+            .isEqualTo(SocialCommentStatus.VISIBLE);
+        assertThat(socialCommentRepository.findById(siblingId)).get()
+            .extracting(SocialComment::getStatus)
+            .isEqualTo(SocialCommentStatus.VISIBLE);
+        assertThat(socialPostRepository.findById(post.getId())).get()
+            .extracting(SocialPost::getCommentCount)
+            .isEqualTo(2);
+
+        // Repeated delete on midTargetId does not decrement again
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}", midTargetId)
+                .header("Authorization", authorToken))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("COMMENT_NOT_FOUND"));
+        assertThat(socialPostRepository.findById(post.getId())).get()
+            .extracting(SocialPost::getCommentCount)
+            .isEqualTo(2);
     }
 }

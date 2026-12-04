@@ -2452,3 +2452,14 @@ Mỗi lần cập nhật phải ghi ngày, thay đổi thực tế, file/module 
   - Toàn bộ backend test suite: `Tests run: 319, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
   - `mvnw package -DskipTests`: `BUILD SUCCESS`.
 - **Vấn đề còn tồn tại**: Chưa triển khai Product Tagging/`RANKED` Feed, Share, Report/Moderation, Frontend. Chưa `commit`/`push`.
+
+### SOCIAL-04 – Review Fix: Delete Nested Comment Tree Through HIDDEN Nodes (04/12/2026)
+- **Phạm vi đã sửa**:
+  - [SocialCommentRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialCommentRepository.java): thay `lockByRootCommentIdAndStatusOrderByIdAsc` bằng `lockByRootCommentIdOrderByIdAsc` (`SELECT * FROM social_comments WHERE root_comment_id = :rootCommentId ORDER BY id ASC FOR UPDATE`) để khóa toàn bộ cây theo thứ tự xác định `id ASC` mà không lọc mất node `HIDDEN` trước khi dựng cây.
+  - [SocialCommentService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialCommentService.java): thay `collectVisibleSubtreeForDelete` bằng `collectSubtreeForDelete` duyệt BFS qua mọi node trung gian kể cả `HIDDEN`/`DELETED`, chỉ gom các node chưa `DELETED` để chuyển sang `DELETED`, xóa `hidden_by_log_id = null`, gán `deleted_at = now`, và chỉ trừ `comment_count` theo số node thực sự chuyển từ `VISIBLE -> DELETED`.
+  - [SocialCommentIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialCommentIntegrationTest.java): bổ sung `deleteSubtreeThroughHiddenIntermediateNodes` kiểm thử xóa root và middle-level comment có node `HIDDEN` trung gian, hậu duệ `VISIBLE`, node `DELETED` có sẵn, kiểm tra `hidden_by_log_id = null`, `deleted_at != null`, `comment_count` chính xác và xóa lặp lại không trừ trùng.
+- **Kiểm thử & build**:
+  - `SocialCommentIntegrationTest`: `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Nhóm Social (`*Social*`): `Tests run: 15, Failures: 0, Errors: 0, Skipped: 0` — `BUILD SUCCESS`.
+  - Toàn bộ backend test suite: `Tests run: 320, Failures: 0, Errors: 0, Skipped: 1` (1 test skip có sẵn trong repo) — `BUILD SUCCESS`.
+  - `mvnw package -DskipTests`: `BUILD SUCCESS`.
