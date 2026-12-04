@@ -104,6 +104,9 @@ public class ConversationResponse {
         if (lastMessage == null) {
             return null;
         }
+        if (lastMessage.getRecalledAt() != null) {
+            return "[Tin nhắn đã được thu hồi]";
+        }
         String content = lastMessage.getContent();
         if (content != null && !content.isBlank()) {
             return content;

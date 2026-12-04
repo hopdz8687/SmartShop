@@ -34,7 +34,8 @@ import java.time.LocalDateTime;
     },
     indexes = {
         @Index(name = "idx_conv_participants_user", columnList = "user_id,conversation_id"),
-        @Index(name = "idx_conv_participants_store", columnList = "store_id,conversation_id")
+        @Index(name = "idx_conv_participants_store", columnList = "store_id,conversation_id"),
+        @Index(name = "idx_conv_part_user_deleted", columnList = "user_id,deleted_at,conversation_id")
     }
 )
 @Getter
@@ -80,6 +81,12 @@ public class ConversationParticipant {
 
     @Column(name = "participant_key", nullable = false, length = 64)
     private String participantKey;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
+    @Column(name = "cleared_before_message_id")
+    private Long clearedBeforeMessageId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

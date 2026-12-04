@@ -18,6 +18,9 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @EntityGraph(attributePaths = {"customer", "store", "store.user"})
     Optional<Conversation> findWithParticipantsById(Long id);
 
+    @Query(value = "SELECT * FROM conversations WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Conversation> lockByIdForUpdate(@Param("id") Long id);
+
     Optional<Conversation> findByParticipantPairKey(String participantPairKey);
 
     List<Conversation> findByIdIn(List<Long> ids);

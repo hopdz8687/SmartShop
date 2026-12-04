@@ -5,6 +5,7 @@ import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.chat.entity.Message;
 import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
+import com.smartshop.modules.chat.repository.MessageUserDeletionRepository;
 import com.smartshop.modules.media.config.MediaR2Properties;
 import com.smartshop.modules.media.dto.MediaAccessUrlResponse;
 import com.smartshop.modules.media.dto.ReturnEvidenceMediaResponse;
@@ -42,6 +43,7 @@ public class MediaAccessService {
     private final ReturnRequestRepository returnRequestRepository;
     private final MessageRepository messageRepository;
     private final ConversationParticipantRepository conversationParticipantRepository;
+    private final MessageUserDeletionRepository messageUserDeletionRepository;
     private final StorageProvider storageProvider;
     private final MediaR2Properties r2Properties;
     private final TransactionTemplate readOnlyTxTemplate;
@@ -54,6 +56,7 @@ public class MediaAccessService {
         ReturnRequestRepository returnRequestRepository,
         MessageRepository messageRepository,
         ConversationParticipantRepository conversationParticipantRepository,
+        MessageUserDeletionRepository messageUserDeletionRepository,
         StorageProvider storageProvider,
         MediaR2Properties r2Properties,
         PlatformTransactionManager transactionManager
@@ -64,6 +67,7 @@ public class MediaAccessService {
             returnRequestRepository,
             messageRepository,
             conversationParticipantRepository,
+            messageUserDeletionRepository,
             storageProvider,
             r2Properties,
             createReadOnlyTemplate(transactionManager),
@@ -77,6 +81,7 @@ public class MediaAccessService {
         ReturnRequestRepository returnRequestRepository,
         MessageRepository messageRepository,
         ConversationParticipantRepository conversationParticipantRepository,
+        MessageUserDeletionRepository messageUserDeletionRepository,
         StorageProvider storageProvider,
         MediaR2Properties r2Properties,
         TransactionTemplate readOnlyTxTemplate,
@@ -87,6 +92,7 @@ public class MediaAccessService {
         this.returnRequestRepository = returnRequestRepository;
         this.messageRepository = messageRepository;
         this.conversationParticipantRepository = conversationParticipantRepository;
+        this.messageUserDeletionRepository = messageUserDeletionRepository;
         this.storageProvider = storageProvider;
         this.r2Properties = r2Properties;
         this.readOnlyTxTemplate = readOnlyTxTemplate;
@@ -318,8 +324,16 @@ public class MediaAccessService {
         Message message = messageRepository.findById(messageId)
             .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
 
+        if (message.getRecalledAt() != null) {
+            throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+        }
+
         Long conversationId = message.getConversation().getId();
-        if (!conversationParticipantRepository.existsActiveMember(conversationId, actorUserId)) {
+        if (!conversationParticipantRepository.existsActiveVisibleMember(conversationId, actorUserId)) {
+            throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
+        }
+
+        if (messageUserDeletionRepository.existsByMessageIdAndUserId(messageId, actorUserId)) {
             throw new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found");
         }
 

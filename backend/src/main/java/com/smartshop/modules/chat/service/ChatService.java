@@ -15,9 +15,11 @@ import com.smartshop.modules.chat.entity.ConversationStatus;
 import com.smartshop.modules.chat.entity.Message;
 import com.smartshop.modules.chat.entity.MessageSenderIdentityType;
 import com.smartshop.modules.chat.entity.MessageType;
+import com.smartshop.modules.chat.entity.MessageUserDeletion;
 import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.ConversationRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
+import com.smartshop.modules.chat.repository.MessageUserDeletionRepository;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.entity.MediaLink;
@@ -91,6 +93,7 @@ public class ChatService {
     private final UserRoleRepository userRoleRepository;
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
+    private final MessageUserDeletionRepository messageUserDeletionRepository;
     private final TransactionTemplate requiresNewWriteTx;
     private final TransactionTemplate readOnlyTx;
 
@@ -103,6 +106,7 @@ public class ChatService {
         UserRoleRepository userRoleRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
+        MessageUserDeletionRepository messageUserDeletionRepository,
         PlatformTransactionManager transactionManager
     ) {
         this.conversationRepository = conversationRepository;
@@ -113,6 +117,7 @@ public class ChatService {
         this.userRoleRepository = userRoleRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
+        this.messageUserDeletionRepository = messageUserDeletionRepository;
 
         this.requiresNewWriteTx = new TransactionTemplate(transactionManager);
         this.requiresNewWriteTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -138,7 +143,7 @@ public class ChatService {
 
         ConversationOpenResult preCheck = readOnlyTx.execute(status -> {
             ResolvedIdentities identities = resolveAndValidateIdentities(actorUserId, actorRoles, spec);
-            return findExistingByPairKey(identities.pairKey(), actorUserId).orElse(null);
+            return findExistingByPairKey(identities.pairKey(), actorUserId, false).orElse(null);
         });
 
         if (preCheck != null) {
@@ -149,7 +154,7 @@ public class ChatService {
         try {
             return requiresNewWriteTx.execute(status -> {
                 ResolvedIdentities identities = resolveAndValidateIdentities(actorUserId, actorRoles, spec);
-                Optional<ConversationOpenResult> existing = findExistingByPairKey(identities.pairKey(), actorUserId);
+                Optional<ConversationOpenResult> existing = findExistingByPairKey(identities.pairKey(), actorUserId, true);
                 if (existing.isPresent()) {
                     return existing.get();
                 }
@@ -201,7 +206,7 @@ public class ChatService {
             pairKeyForCatch = readOnlyTx.execute(status ->
                 resolveAndValidateIdentities(actorUserId, actorRoles, spec).pairKey()
             );
-            return readOnlyTx.execute(status -> findExistingByPairKey(pairKeyForCatch, actorUserId))
+            return requiresNewWriteTx.execute(status -> findExistingByPairKey(pairKeyForCatch, actorUserId, true))
                 .orElseThrow(() -> ex);
         }
     }
@@ -227,7 +232,7 @@ public class ChatService {
             .stream()
             .collect(Collectors.groupingBy(p -> p.getConversation().getId()));
 
-        Map<Long, Message> latestMap = findLatestMessageMap(ids);
+        Map<Long, Message> latestMap = findLatestMessageMap(userId, ids);
 
         List<ConversationResponse> content = ids.stream()
             .map(id -> ConversationResponse.from(
@@ -248,35 +253,48 @@ public class ChatService {
         Pageable pageable
     ) {
         findConversationOrThrow(conversationId);
-        requireMemberParticipant(conversationId, userId);
+        ConversationParticipant actorParticipant = requireMemberParticipant(conversationId, userId);
 
         Pageable effectivePageable = pageable.getSort().isUnsorted()
             ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.ASC, "createdAt", "id"))
             : pageable;
 
-        Page<Message> messagePage = messageRepository.findWithSenderByConversationId(conversationId, effectivePageable);
+        Page<Message> messagePage = messageRepository.findVisibleWithSenderByConversationId(
+            conversationId,
+            userId,
+            actorParticipant.getClearedBeforeMessageId(),
+            effectivePageable
+        );
         if (messagePage.isEmpty()) {
             return messagePage.map(MessageResponse::from);
         }
 
-        List<Long> messageIds = messagePage.getContent().stream().map(Message::getId).toList();
-        Map<Long, List<ChatMediaItemDto>> mediaByMessageId = mediaLinkRepository
-            .findEntityMediaLinksByEntityIds(
-                MediaEntityType.MESSAGE,
-                messageIds,
-                MediaVisibility.PRIVATE,
-                MediaPurpose.CHAT_MEDIA,
-                MediaStatus.ATTACHED
-            )
-            .stream()
-            .collect(Collectors.groupingBy(
-                MediaLink::getEntityId,
-                Collectors.mapping(ChatMediaItemDto::from, Collectors.toList())
-            ));
+        List<Long> nonRecalledMessageIds = messagePage.getContent().stream()
+            .filter(msg -> msg.getRecalledAt() == null)
+            .map(Message::getId)
+            .toList();
+
+        Map<Long, List<ChatMediaItemDto>> mediaByMessageId = nonRecalledMessageIds.isEmpty()
+            ? Map.of()
+            : mediaLinkRepository
+                .findEntityMediaLinksByEntityIds(
+                    MediaEntityType.MESSAGE,
+                    nonRecalledMessageIds,
+                    MediaVisibility.PRIVATE,
+                    MediaPurpose.CHAT_MEDIA,
+                    MediaStatus.ATTACHED
+                )
+                .stream()
+                .collect(Collectors.groupingBy(
+                    MediaLink::getEntityId,
+                    Collectors.mapping(ChatMediaItemDto::from, Collectors.toList())
+                ));
 
         return messagePage.map(msg -> MessageResponse.from(
             msg,
-            mediaByMessageId.getOrDefault(msg.getId(), List.of())
+            msg.getRecalledAt() != null
+                ? List.of()
+                : mediaByMessageId.getOrDefault(msg.getId(), List.of())
         ));
     }
 
@@ -306,8 +324,11 @@ public class ChatService {
             );
         }
 
-        Conversation conversation = findConversationOrThrow(conversationId);
-        ConversationParticipant senderParticipant = requireMemberParticipant(conversationId, userId);
+        Conversation conversation = conversationRepository.lockByIdForUpdate(conversationId)
+            .orElseThrow(() -> new ResourceNotFoundException("CONVERSATION_NOT_FOUND", "Conversation not found"));
+        List<ConversationParticipant> lockedParticipants = participantRepository
+            .lockByConversationIdOrderBySlotAsc(conversationId);
+        ConversationParticipant senderParticipant = validateMemberFromParticipants(lockedParticipants, userId);
 
         if (conversation.getStatus() != ConversationStatus.OPEN) {
             throw new BusinessException(
@@ -338,6 +359,18 @@ public class ChatService {
                     "Your store must be active to send messages with store identity"
                 );
             }
+        }
+
+        // Reactivate any participant who previously deleted this conversation, keeping clearedBeforeMessageId intact
+        List<ConversationParticipant> reactivated = new ArrayList<>();
+        for (ConversationParticipant p : lockedParticipants) {
+            if (p.getDeletedAt() != null) {
+                p.setDeletedAt(null);
+                reactivated.add(p);
+            }
+        }
+        if (!reactivated.isEmpty()) {
+            participantRepository.saveAllAndFlush(reactivated);
         }
 
         Message message = Message.builder()
@@ -383,6 +416,145 @@ public class ChatService {
 
         conversationRepository.touchUpdatedAt(conversationId, LocalDateTime.now());
         return MessageResponse.from(saved, mediaDtos);
+    }
+
+    @Transactional
+    public void deleteMessageForMe(Long userId, Long conversationId, Long messageId) {
+        findConversationOrThrow(conversationId);
+        ConversationParticipant actorParticipant = requireMemberParticipant(conversationId, userId);
+
+        Message message = messageRepository.findById(messageId)
+            .orElseThrow(() -> new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found"));
+
+        if (!message.getConversation().getId().equals(conversationId)
+            || (actorParticipant.getClearedBeforeMessageId() != null
+                && message.getId() <= actorParticipant.getClearedBeforeMessageId())) {
+            throw new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found");
+        }
+
+        if (messageUserDeletionRepository.existsByMessageIdAndUserId(messageId, userId)) {
+            return;
+        }
+
+        User actor = userRepository.findById(userId)
+            .filter(u -> u.getDeletedAt() == null && u.getStatus() == UserStatus.ACTIVE)
+            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "Active user not found"));
+
+        try {
+            messageUserDeletionRepository.saveAndFlush(MessageUserDeletion.builder()
+                .message(message)
+                .user(actor)
+                .build());
+        } catch (DataIntegrityViolationException ignored) {
+            // Concurrent duplicate delete-for-me is idempotent
+        }
+    }
+
+    @Transactional
+    public MessageResponse recallMessage(Long userId, Long conversationId, Long messageId) {
+        conversationRepository.lockByIdForUpdate(conversationId)
+            .orElseThrow(() -> new ResourceNotFoundException("CONVERSATION_NOT_FOUND", "Conversation not found"));
+
+        List<ConversationParticipant> lockedParticipants = participantRepository
+            .lockByConversationIdOrderBySlotAsc(conversationId);
+        ConversationParticipant actorParticipant = validateMemberFromParticipants(lockedParticipants, userId);
+
+        Message message = messageRepository.lockByIdForUpdate(messageId)
+            .orElseThrow(() -> new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found"));
+
+        if (!message.getConversation().getId().equals(conversationId)
+            || (actorParticipant.getClearedBeforeMessageId() != null
+                && message.getId() <= actorParticipant.getClearedBeforeMessageId())) {
+            throw new ResourceNotFoundException("MESSAGE_NOT_FOUND", "Message not found");
+        }
+
+        if (message.getMessageType() == MessageType.SYSTEM) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "CANNOT_RECALL_SYSTEM_MESSAGE",
+                "System messages cannot be recalled"
+            );
+        }
+
+        if (!message.getSender().getId().equals(userId)) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "Only the original sender can recall this message"
+            );
+        }
+
+        boolean senderIsStore = message.getSenderIdentityType() == MessageSenderIdentityType.STORE;
+        boolean actorIsStore = actorParticipant.getIdentityType() == ChatIdentityType.STORE;
+        if (senderIsStore != actorIsStore) {
+            throw new BusinessException(
+                HttpStatus.FORBIDDEN,
+                "ACCESS_DENIED",
+                "Sender identity does not match your participant identity in this conversation"
+            );
+        }
+        if (senderIsStore) {
+            Long msgStoreId = message.getSenderStore() != null ? message.getSenderStore().getId() : null;
+            Long partStoreId = actorParticipant.getStore() != null ? actorParticipant.getStore().getId() : null;
+            if (msgStoreId == null || !msgStoreId.equals(partStoreId)) {
+                throw new BusinessException(
+                    HttpStatus.FORBIDDEN,
+                    "ACCESS_DENIED",
+                    "Store identity does not match message sender store"
+                );
+            }
+        }
+
+        if (message.getRecalledAt() != null) {
+            return MessageResponse.from(message);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        message.setRecalledAt(now);
+        message.setRecalledByUser(actorParticipant.getUser());
+        message.setContent(null);
+        Message saved = messageRepository.saveAndFlush(message);
+
+        List<MediaLink> links = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.MESSAGE,
+            messageId
+        );
+        if (!links.isEmpty()) {
+            List<Long> mediaIds = links.stream()
+                .map(link -> link.getMedia().getId())
+                .toList();
+            mediaLinkService.detachMedia(userId, MediaEntityType.MESSAGE, messageId, mediaIds);
+        }
+
+        MessageResponse response = MessageResponse.from(saved);
+        conversationRepository.touchUpdatedAt(conversationId, now);
+        return response;
+    }
+
+    @Transactional
+    public void deleteConversation(Long userId, Long conversationId) {
+        conversationRepository.lockByIdForUpdate(conversationId)
+            .orElseThrow(() -> new ResourceNotFoundException("CONVERSATION_NOT_FOUND", "Conversation not found"));
+
+        List<ConversationParticipant> lockedParticipants = participantRepository
+            .lockByConversationIdOrderBySlotAsc(conversationId);
+        ConversationParticipant actorParticipant = validateMemberFromParticipants(lockedParticipants, userId);
+
+        if (actorParticipant.getDeletedAt() == null) {
+            Long maxMessageId = messageRepository.findMaxIdByConversationId(conversationId).orElse(null);
+            actorParticipant.setDeletedAt(LocalDateTime.now());
+            actorParticipant.setClearedBeforeMessageId(maxMessageId);
+            participantRepository.saveAndFlush(actorParticipant);
+        }
+
+        boolean bothDeleted = lockedParticipants.stream().allMatch(p -> p.getDeletedAt() != null);
+        if (bothDeleted) {
+            List<Long> mediaMessageIds = mediaLinkRepository.findChatMediaMessageIdsByConversationId(conversationId);
+            if (!mediaMessageIds.isEmpty()) {
+                messageRepository.lockAllByIdInOrderByIdAsc(mediaMessageIds);
+                mediaLinkService.detachAllMediaForConversationCleanup(mediaMessageIds);
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -612,16 +784,29 @@ public class ChatService {
         );
     }
 
-    private Optional<ConversationOpenResult> findExistingByPairKey(String pairKey, Long actorUserId) {
+    private Optional<ConversationOpenResult> findExistingByPairKey(
+        String pairKey,
+        Long actorUserId,
+        boolean reactivateIfDeleted
+    ) {
         return conversationRepository.findByParticipantPairKey(pairKey)
-            .map(conv -> {
+            .flatMap(conv -> {
                 List<ConversationParticipant> participants = participantRepository
                     .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conv.getId());
-                Message lastMsg = findLatestMessageMap(List.of(conv.getId())).get(conv.getId());
-                return new ConversationOpenResult(
+                for (ConversationParticipant p : participants) {
+                    if (p.getUser().getId().equals(actorUserId) && p.getDeletedAt() != null) {
+                        if (!reactivateIfDeleted) {
+                            return Optional.empty();
+                        }
+                        p.setDeletedAt(null);
+                        participantRepository.saveAndFlush(p);
+                    }
+                }
+                Message lastMsg = findLatestMessageMap(actorUserId, List.of(conv.getId())).get(conv.getId());
+                return Optional.of(new ConversationOpenResult(
                     ConversationResponse.from(conv, participants, actorUserId, lastMsg),
                     false
-                );
+                ));
             });
     }
 
@@ -657,7 +842,13 @@ public class ChatService {
     private ConversationParticipant requireMemberParticipant(Long conversationId, Long userId) {
         List<ConversationParticipant> participants = participantRepository
             .findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(conversationId);
+        return validateMemberFromParticipants(participants, userId);
+    }
 
+    private ConversationParticipant validateMemberFromParticipants(
+        List<ConversationParticipant> participants,
+        Long userId
+    ) {
         if (participants.size() != 2) {
             throw new BusinessException(
                 HttpStatus.CONFLICT,
@@ -689,11 +880,11 @@ public class ChatService {
         );
     }
 
-    private Map<Long, Message> findLatestMessageMap(List<Long> conversationIds) {
+    private Map<Long, Message> findLatestMessageMap(Long userId, List<Long> conversationIds) {
         if (conversationIds == null || conversationIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        return messageRepository.findLatestByConversationIdIn(conversationIds)
+        return messageRepository.findLatestVisibleByConversationIdIn(userId, conversationIds)
             .stream()
             .collect(Collectors.toMap(m -> m.getConversation().getId(), m -> m, (a, b) -> a));
     }

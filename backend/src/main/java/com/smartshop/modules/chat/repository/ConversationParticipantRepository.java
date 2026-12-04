@@ -15,6 +15,12 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
     @EntityGraph(attributePaths = {"user", "store"})
     List<ConversationParticipant> findWithIdentitiesByConversationIdOrderByParticipantSlotAsc(Long conversationId);
 
+    @Query(
+        value = "SELECT * FROM conversation_participants WHERE conversation_id = :conversationId ORDER BY participant_slot ASC FOR UPDATE",
+        nativeQuery = true
+    )
+    List<ConversationParticipant> lockByConversationIdOrderBySlotAsc(@Param("conversationId") Long conversationId);
+
     @EntityGraph(attributePaths = {"user", "store"})
     List<ConversationParticipant> findWithIdentitiesByConversationIdInOrderByConversationIdAscParticipantSlotAsc(
         List<Long> conversationIds
@@ -27,6 +33,7 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
             JOIN ConversationParticipant cp ON cp.conversation.id = c.id
             LEFT JOIN cp.store s
             WHERE cp.user.id = :userId
+              AND cp.deletedAt IS NULL
               AND (cp.identityType = com.smartshop.modules.chat.entity.ChatIdentityType.USER
                    OR (s IS NOT NULL AND s.deletedAt IS NULL))
             ORDER BY c.updatedAt DESC, c.id DESC
@@ -37,6 +44,7 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
             JOIN ConversationParticipant cp ON cp.conversation.id = c.id
             LEFT JOIN cp.store s
             WHERE cp.user.id = :userId
+              AND cp.deletedAt IS NULL
               AND (cp.identityType = com.smartshop.modules.chat.entity.ChatIdentityType.USER
                    OR (s IS NOT NULL AND s.deletedAt IS NULL))
             """
@@ -53,6 +61,21 @@ public interface ConversationParticipantRepository extends JpaRepository<Convers
                OR (s IS NOT NULL AND s.deletedAt IS NULL))
         """)
     boolean existsActiveMember(
+        @Param("conversationId") Long conversationId,
+        @Param("userId") Long userId
+    );
+
+    @Query("""
+        SELECT COUNT(cp) > 0
+        FROM ConversationParticipant cp
+        LEFT JOIN cp.store s
+        WHERE cp.conversation.id = :conversationId
+          AND cp.user.id = :userId
+          AND cp.deletedAt IS NULL
+          AND (cp.identityType = com.smartshop.modules.chat.entity.ChatIdentityType.USER
+               OR (s IS NOT NULL AND s.deletedAt IS NULL))
+        """)
+    boolean existsActiveVisibleMember(
         @Param("conversationId") Long conversationId,
         @Param("userId") Long userId
     );

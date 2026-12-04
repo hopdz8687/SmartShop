@@ -28,6 +28,18 @@ public interface MediaLinkRepository extends JpaRepository<MediaLink, Long> {
 
     List<MediaLink> findByMediaIdAndEntityType(Long mediaId, MediaEntityType entityType);
 
+    List<MediaLink> findByEntityTypeAndEntityIdIn(MediaEntityType entityType, Collection<Long> entityIds);
+
+    @Query("""
+        SELECT DISTINCT ml.entityId FROM MediaLink ml
+        WHERE ml.entityType = com.smartshop.modules.media.entity.MediaEntityType.MESSAGE
+          AND ml.entityId IN (
+              SELECT m.id FROM Message m WHERE m.conversation.id = :conversationId
+          )
+        ORDER BY ml.entityId ASC
+        """)
+    List<Long> findChatMediaMessageIdsByConversationId(@Param("conversationId") Long conversationId);
+
     long countByEntityTypeAndEntityId(MediaEntityType entityType, Long entityId);
 
     @Query("""

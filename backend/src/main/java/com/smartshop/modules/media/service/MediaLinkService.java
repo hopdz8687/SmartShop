@@ -280,6 +280,41 @@ public class MediaLinkService {
         mediaLinkRepository.deleteAllInBatch(targetLinks);
         mediaLinkRepository.flush();
 
+        enqueueDeleteOrRetainDetachedMedia(lockedMedia);
+    }
+
+    /**
+     * Internal cleanup path for conversation deletion when both participants have deleted.
+     * Caller MUST have verified dual deletion and locked Conversation, Participants, and Messages in ascending order.
+     */
+    @Transactional
+    public void detachAllMediaForConversationCleanup(List<Long> sortedMessageIds) {
+        if (sortedMessageIds == null || sortedMessageIds.isEmpty()) {
+            return;
+        }
+
+        List<MediaLink> links = mediaLinkRepository.findByEntityTypeAndEntityIdIn(
+            MediaEntityType.MESSAGE,
+            sortedMessageIds
+        );
+        if (links.isEmpty()) {
+            return;
+        }
+
+        List<Long> sortedMediaIds = links.stream()
+            .map(link -> link.getMedia().getId())
+            .distinct()
+            .sorted()
+            .toList();
+
+        List<MediaFile> lockedMedia = mediaFileRepository.findAllByIdInForUpdateOrderByIdAsc(sortedMediaIds);
+        mediaLinkRepository.deleteAllInBatch(links);
+        mediaLinkRepository.flush();
+
+        enqueueDeleteOrRetainDetachedMedia(lockedMedia);
+    }
+
+    private void enqueueDeleteOrRetainDetachedMedia(List<MediaFile> lockedMedia) {
         LocalDateTime now = LocalDateTime.now(clock);
         List<MediaDeleteOutbox> outboxEntries = new ArrayList<>();
 

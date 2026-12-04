@@ -29,7 +29,8 @@ import java.time.LocalDateTime;
     name = "messages",
     indexes = {
         @Index(name = "idx_messages_conversation_created", columnList = "conversation_id,created_at"),
-        @Index(name = "idx_messages_sender", columnList = "sender_id")
+        @Index(name = "idx_messages_sender", columnList = "sender_id"),
+        @Index(name = "idx_messages_conv_recalled", columnList = "conversation_id,recalled_at")
     }
 )
 @Getter
@@ -81,6 +82,16 @@ public class Message {
 
     @Column(name = "read_at")
     private LocalDateTime readAt;
+
+    @Column(name = "recalled_at")
+    private LocalDateTime recalledAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+        name = "recalled_by_user_id",
+        foreignKey = @ForeignKey(name = "fk_messages_recalled_by")
+    )
+    private User recalledByUser;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

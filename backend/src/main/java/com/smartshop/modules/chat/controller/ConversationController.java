@@ -16,6 +16,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -105,5 +106,36 @@ public class ConversationController {
         );
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.ok("Message sent", message));
+    }
+
+    @DeleteMapping("/{conversationId}/messages/{messageId}")
+    public ResponseEntity<ApiResponse<Void>> deleteMessageForMe(
+        @PathVariable Long conversationId,
+        @PathVariable Long messageId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        chatService.deleteMessageForMe(currentUser.getUserId(), conversationId, messageId);
+        return ResponseEntity.ok(ApiResponse.ok("Message deleted for current user", null));
+    }
+
+    @PostMapping("/{conversationId}/messages/{messageId}/recall")
+    public ResponseEntity<ApiResponse<MessageResponse>> recallMessage(
+        @PathVariable Long conversationId,
+        @PathVariable Long messageId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        MessageResponse recalled = chatService.recallMessage(
+            currentUser.getUserId(), conversationId, messageId
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Message recalled", recalled));
+    }
+
+    @DeleteMapping("/{conversationId}")
+    public ResponseEntity<ApiResponse<Void>> deleteConversation(
+        @PathVariable Long conversationId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        chatService.deleteConversation(currentUser.getUserId(), conversationId);
+        return ResponseEntity.ok(ApiResponse.ok("Conversation deleted", null));
     }
 }
