@@ -2,6 +2,10 @@ package com.smartshop.modules.video.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -39,6 +43,8 @@ public class VideoInteractionService {
     private final VideoLikeRepository videoLikeRepository;
     private final VideoCommentRepository videoCommentRepository;
     private final VideoCommentLikeRepository videoCommentLikeRepository;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final MediaLinkService mediaLinkService;
     private final UserRepository userRepository;
 
     public VideoInteractionService(
@@ -46,12 +52,16 @@ public class VideoInteractionService {
         VideoLikeRepository videoLikeRepository,
         VideoCommentRepository videoCommentRepository,
         VideoCommentLikeRepository videoCommentLikeRepository,
+        MediaLinkRepository mediaLinkRepository,
+        MediaLinkService mediaLinkService,
         UserRepository userRepository
     ) {
         this.videoRepository = videoRepository;
         this.videoLikeRepository = videoLikeRepository;
         this.videoCommentRepository = videoCommentRepository;
         this.videoCommentLikeRepository = videoCommentLikeRepository;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.mediaLinkService = mediaLinkService;
         this.userRepository = userRepository;
     }
 
@@ -152,6 +162,17 @@ public class VideoInteractionService {
                 "ACCESS_DENIED",
                 "You do not have permission to delete this comment"
             );
+        }
+
+        List<MediaLink> commentMediaLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.VIDEO_COMMENT,
+            commentId
+        );
+        if (!commentMediaLinks.isEmpty()) {
+            List<Long> mediaIds = commentMediaLinks.stream()
+                .map(link -> link.getMedia().getId())
+                .toList();
+            mediaLinkService.detachMedia(userId, MediaEntityType.VIDEO_COMMENT, commentId, mediaIds);
         }
 
         videoCommentLikeRepository.deleteByCommentIdIn(List.of(commentId));

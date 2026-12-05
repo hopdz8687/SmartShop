@@ -211,6 +211,11 @@ public class VideoService {
             mediaLinkService.detachMedia(actorUserId, MediaEntityType.VIDEO, videoId, mediaIds);
         }
 
+        List<Long> commentIds = videoCommentRepository.findIdsByVideoIdOrderByIdAsc(videoId);
+        if (!commentIds.isEmpty()) {
+            mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.VIDEO_COMMENT, commentIds);
+        }
+
         videoLikeRepository.deleteByVideoId(videoId);
         videoCommentLikeRepository.deleteByVideoId(videoId);
         videoCommentRepository.deleteRepliesByVideoId(videoId);

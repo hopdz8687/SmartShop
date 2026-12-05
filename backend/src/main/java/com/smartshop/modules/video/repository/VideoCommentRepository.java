@@ -21,6 +21,9 @@ public interface VideoCommentRepository extends JpaRepository<VideoComment, Long
     @EntityGraph(attributePaths = {"user"})
     Page<VideoComment> findByVideoIdOrderByCreatedAtAscIdAsc(Long videoId, Pageable pageable);
 
+    @Query("SELECT vc.id FROM VideoComment vc WHERE vc.video.id = :videoId ORDER BY vc.id ASC")
+    List<Long> findIdsByVideoIdOrderByIdAsc(@Param("videoId") Long videoId);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM VideoComment vc WHERE vc.video.id = :videoId AND vc.parentCommentId IS NOT NULL")
     int deleteRepliesByVideoId(@Param("videoId") Long videoId);

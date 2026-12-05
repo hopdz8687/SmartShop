@@ -49,6 +49,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -312,13 +313,34 @@ public class MediaLinkService {
      */
     @Transactional
     public void detachAllMediaForConversationCleanup(List<Long> sortedMessageIds) {
-        if (sortedMessageIds == null || sortedMessageIds.isEmpty()) {
+        detachAllMediaForCascadeCleanup(MediaEntityType.MESSAGE, sortedMessageIds);
+    }
+
+    /**
+     * Internal cascade cleanup path for parent entity deletion (e.g., Video deletion cleaning up VIDEO_COMMENT media).
+     * Caller MUST have authorized and locked the parent entity within the same transaction.
+     */
+    @Transactional
+    public void detachAllMediaForCascadeCleanup(MediaEntityType entityType, Collection<Long> entityIds) {
+        if (entityType == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "MEDIA_TARGET_REQUIRED", "Target entityType is required");
+        }
+        if (entityIds == null || entityIds.isEmpty()) {
+            return;
+        }
+
+        List<Long> sortedEntityIds = entityIds.stream()
+            .filter(id -> id != null)
+            .distinct()
+            .sorted()
+            .toList();
+        if (sortedEntityIds.isEmpty()) {
             return;
         }
 
         List<MediaLink> links = mediaLinkRepository.findByEntityTypeAndEntityIdIn(
-            MediaEntityType.MESSAGE,
-            sortedMessageIds
+            entityType,
+            sortedEntityIds
         );
         if (links.isEmpty()) {
             return;

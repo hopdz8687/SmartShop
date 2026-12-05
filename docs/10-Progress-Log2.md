@@ -397,3 +397,26 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,SocialCommentIntegrationTest"`: **`Tests run: 33, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: FIX SOCIAL-UPGRADE-01 – Video Comment Media Cleanup
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Bổ sung `MediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType entityType, Collection<Long> entityIds)` (tái sử dụng chung với `detachAllMediaForConversationCleanup`) để xóa batch `media_links`, lock `media_files` theo ID tăng dần, chỉ chuyển `PENDING_DELETE` + tạo `media_delete_outbox` khi không còn reference hợp lệ và bảo toàn `snapshotProtected` (`RETAINED`).
+  - Cập nhật `VideoInteractionService.deleteComment()`: trước khi xóa `video_comment_likes` và `VideoComment`, tìm và gọi `mediaLinkService.detachMedia(userId, MediaEntityType.VIDEO_COMMENT, commentId, mediaIds)` (giữ nguyên authorization theo tác giả comment và transaction).
+  - Cập nhật `VideoService.deleteVideo()`: sau khi đã lock & xác thực quyền chủ video và detach `VIDEO` media, thu thập toàn bộ `commentIds` (gồm root & replies) qua `VideoCommentRepository.findIdsByVideoIdOrderByIdAsc` và gọi `mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.VIDEO_COMMENT, commentIds)` (hỗ trợ comment media do nhiều tác giả khác nhau tải lên), sau đó mới xóa `video_likes`, `video_comment_likes`, replies, root comments và `Video`.
+  - Bổ sung integration tests trong `SocialUpgradeFoundationIntegrationTest`: xóa 1 comment có media, xóa video có nhiều comment/reply từ nhiều tác giả với media thường + `snapshotProtected` + media còn tham chiếu hợp lệ khác, và kiểm tra rollback transaction khi xóa thất bại.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java`
+  - `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentRepository.java`
+  - `backend/src/main/java/com/smartshop/modules/video/service/VideoInteractionService.java`
+  - `backend/src/main/java/com/smartshop/modules/video/service/VideoService.java`
+  - `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaValidationServiceTest"`: **`Tests run: 37, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
