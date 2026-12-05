@@ -35,9 +35,12 @@ export function SocialCommentComposer({
   const fileInputRef = useRef(null)
   const previewUrlsRef = useRef(new Map())
 
+  const isReplyMode = mode === 'reply'
+  const maxMediaFiles = isReplyMode ? 1 : 2
+
   const mediaUpload = useMediaUpload({
     purpose: 'SOCIAL_COMMENT',
-    maxFiles: 2,
+    maxFiles: maxMediaFiles,
   })
 
   const revokeAllPreviews = () => {
@@ -53,7 +56,6 @@ export function SocialCommentComposer({
     }
   }, [])
 
-  const isReplyMode = mode === 'reply'
   const trimmed = content.trim()
   const uploadedMediaIds = mediaUpload.items
     .filter((item) => item.status === 'success' && item.result?.mediaId)
@@ -101,34 +103,51 @@ export function SocialCommentComposer({
     setSlotError(null)
     mediaUpload.clearValidationError()
 
-    let hasImage = mediaUpload.items.some((item) => item.mediaType === 'IMAGE')
-    let hasVideo = mediaUpload.items.some((item) => item.mediaType === 'VIDEO')
     const acceptedFiles = []
     const rejectedMessages = []
 
-    for (const file of selectedFiles) {
-      const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/i.test(file.name)
-      const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)
-
-      if (isImage) {
-        if (hasImage) {
-          rejectedMessages.push('Mỗi bình luận chỉ được đính kèm tối đa 1 ảnh.')
-          continue
-        }
-        hasImage = true
-      } else if (isVideo) {
-        if (hasVideo) {
-          rejectedMessages.push('Mỗi bình luận chỉ được đính kèm tối đa 1 video.')
-          continue
-        }
-        hasVideo = true
+    if (isReplyMode) {
+      if (mediaUpload.items.length >= maxMediaFiles) {
+        setSlotError('Mỗi phản hồi chỉ được đính kèm tối đa 1 tệp (1 ảnh hoặc 1 video).')
+        return
       }
-
-      const key = getFilePreviewKey(file)
+      const chosenFile = selectedFiles[0]
+      const key = getFilePreviewKey(chosenFile)
       if (!previewUrlsRef.current.has(key)) {
-        previewUrlsRef.current.set(key, URL.createObjectURL(file))
+        previewUrlsRef.current.set(key, URL.createObjectURL(chosenFile))
       }
-      acceptedFiles.push(file)
+      acceptedFiles.push(chosenFile)
+      if (selectedFiles.length > 1) {
+        rejectedMessages.push('Mỗi phản hồi chỉ được đính kèm tối đa 1 tệp. Đã bỏ qua các tệp vượt giới hạn.')
+      }
+    } else {
+      let hasImage = mediaUpload.items.some((item) => item.mediaType === 'IMAGE')
+      let hasVideo = mediaUpload.items.some((item) => item.mediaType === 'VIDEO')
+
+      for (const file of selectedFiles) {
+        const isVideo = file.type.startsWith('video/') || /\.(mp4|webm)$/i.test(file.name)
+        const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name)
+
+        if (isImage) {
+          if (hasImage) {
+            rejectedMessages.push('Mỗi bình luận chỉ được đính kèm tối đa 1 ảnh.')
+            continue
+          }
+          hasImage = true
+        } else if (isVideo) {
+          if (hasVideo) {
+            rejectedMessages.push('Mỗi bình luận chỉ được đính kèm tối đa 1 video.')
+            continue
+          }
+          hasVideo = true
+        }
+
+        const key = getFilePreviewKey(file)
+        if (!previewUrlsRef.current.has(key)) {
+          previewUrlsRef.current.set(key, URL.createObjectURL(file))
+        }
+        acceptedFiles.push(file)
+      }
     }
 
     if (rejectedMessages.length > 0) {
@@ -321,7 +340,7 @@ export function SocialCommentComposer({
       <input
         ref={fileInputRef}
         type="file"
-        multiple
+        multiple={!isReplyMode}
         accept={getDefaultAcceptForPurpose('SOCIAL_COMMENT')}
         onChange={handleFileChange}
         className="hidden"
@@ -333,7 +352,7 @@ export function SocialCommentComposer({
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSubmitting || mediaUpload.isUploading || mediaUpload.items.length >= 2}
+            disabled={isSubmitting || mediaUpload.isUploading || mediaUpload.items.length >= maxMediaFiles}
             onClick={handleOpenFilePicker}
             className="h-8 cursor-pointer gap-1.5 text-xs"
           >

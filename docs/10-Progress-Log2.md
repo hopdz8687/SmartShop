@@ -799,3 +799,27 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng Social Comment Reactions & Media (upload thực tế lên R2, thao tác UI trực tiếp và reload trang).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-UPGRADE-05-FIX-2 – Limit Reply Comment Media to One File
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Cập nhật `frontend/src/features/social/components/SocialCommentComposer.jsx`:
+    - Cấu hình `maxMediaFiles = isReplyMode ? 1 : 2` và truyền `maxFiles: maxMediaFiles` vào `useMediaUpload({ purpose: 'SOCIAL_COMMENT', maxFiles: maxMediaFiles })`.
+    - Trong `handleFileChange`:
+      - Ở `mode="reply"`: từ chối mọi tệp mới nếu đã có 1 tệp (dù khác loại), và nếu người dùng chọn nhiều tệp cùng lúc thì chỉ nhận tệp đầu tiên kèm thông báo từ chối các tệp vượt giới hạn.
+      - Ở `mode="root"`: giữ nguyên giới hạn tối đa 1 ảnh + 1 video (tổng 2 tệp).
+    - Đặt `multiple={!isReplyMode}` trên `<input type="file">` và khóa nút chọn tệp khi `mediaUpload.items.length >= maxMediaFiles` (cho phép chọn lại sau khi gỡ tệp).
+    - Giữ nguyên cơ chế preview, remove, progress, retry tại chỗ (`retryItem(item.id)` không tạo thêm tệp), gửi media-only và xử lý lỗi hiện tại.
+- **File đã chỉnh sửa:**
+  - Chỉnh sửa: `frontend/src/features/social/components/SocialCommentComposer.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.11s`).
+  - `git diff --check -- frontend`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng upload/gửi/gỡ/retry trên composer phản hồi và bình luận chính.
+- **Trạng thái:** Awaiting owner review.
