@@ -49,20 +49,47 @@ export const videoApi = {
     return res.data
   },
 
-  async getComments(videoId, { page = 0, size = 20 } = {}) {
+  async getComments(videoId, { page = 0, size = 20, replyLimit = 2 } = {}) {
     const res = await apiClient.get(`/videos/${videoId}/comments`, {
+      params: { page, size, replyLimit },
+    })
+    return res.data
+  },
+
+  async getCommentReplies(videoId, commentId, { page = 0, size = 10 } = {}) {
+    const res = await apiClient.get(`/videos/${videoId}/comments/${commentId}/replies`, {
       params: { page, size },
     })
     return res.data
   },
 
-  async createComment(videoId, content) {
-    const res = await apiClient.post(`/videos/${videoId}/comments`, { content })
+  async createComment(videoId, payloadOrContent) {
+    const payload =
+      typeof payloadOrContent === 'string'
+        ? { content: payloadOrContent }
+        : {
+            content: payloadOrContent?.content ?? '',
+            ...(payloadOrContent?.parentCommentId != null
+              ? { parentCommentId: payloadOrContent.parentCommentId }
+              : {}),
+            ...(payloadOrContent?.mediaId != null ? { mediaId: payloadOrContent.mediaId } : {}),
+          }
+    const res = await apiClient.post(`/videos/${videoId}/comments`, payload)
     return res.data
   },
 
   async deleteComment(videoId, commentId) {
     const res = await apiClient.delete(`/videos/${videoId}/comments/${commentId}`)
+    return res.data
+  },
+
+  async likeComment(videoId, commentId) {
+    const res = await apiClient.post(`/videos/${videoId}/comments/${commentId}/likes`)
+    return res.data
+  },
+
+  async unlikeComment(videoId, commentId) {
+    const res = await apiClient.delete(`/videos/${videoId}/comments/${commentId}/likes`)
     return res.data
   },
 }

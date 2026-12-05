@@ -1,29 +1,33 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ChevronLeft,
   ChevronRight,
+  Film,
+  ImagePlus,
   Loader2,
   LogIn,
   MessageCircle,
   RefreshCw,
   Send,
-  Trash2,
   X,
 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useMediaUpload } from '@/features/media/hooks/useMediaUpload'
+import {
+  formatMediaFileSize,
+  getDefaultAcceptForPurpose,
+} from '@/features/media/utils/mediaValidation'
+import { VideoCommentItem } from '@/features/video/components/VideoCommentItem'
 import {
   useCreateCommentMutation,
   useDeleteCommentMutation,
+  useToggleVideoCommentLikeMutation,
   useVideoCommentsQuery,
 } from '@/features/video/hooks/useVideos'
-import {
-  formatCompactCount,
-  formatRelativeTime,
-  getPublisherInitials,
-} from '@/features/video/utils/videoFormatters'
+import { formatCompactCount } from '@/features/video/utils/videoFormatters'
 import { useAuth } from '@/hooks/useAuth'
 
 const MAX_COMMENT_LENGTH = 1000
@@ -35,12 +39,27 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
   const [page, setPage] = useState(0)
   const [content, setContent] = useState('')
+  const [replyTarget, setReplyTarget] = useState(null)
   const [submitError, setSubmitError] = useState(null)
   const [deletingCommentId, setDeletingCommentId] = useState(null)
+  const [likingCommentId, setLikingCommentId] = useState(null)
+  const fileInputRef = useRef(null)
+  const textareaRef = useRef(null)
 
-  const commentsQuery = useVideoCommentsQuery(videoId, { page, size: 20, enabled: Boolean(videoId) })
+  const commentsQuery = useVideoCommentsQuery(videoId, {
+    page,
+    size: 20,
+    replyLimit: 2,
+    enabled: Boolean(videoId),
+  })
   const createMutation = useCreateCommentMutation(videoId)
   const deleteMutation = useDeleteCommentMutation(videoId)
+  const likeMutation = useToggleVideoCommentLikeMutation(videoId)
+  const mediaUpload = useMediaUpload({ purpose: 'VIDEO_COMMENT', maxFiles: 1 })
+
+  const activeMediaItem = mediaUpload.items[0] || null
+  const uploadedMediaId =
+    activeMediaItem?.status === 'success' ? activeMediaItem.result?.id ?? null : null
 
   const commentsPage = commentsQuery.data
   const comments = commentsPage?.content ?? []
@@ -49,11 +68,54 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
   const canComment = isAuthenticated && (user?.roles?.includes('CUSTOMER') || user?.roles?.includes('SELLER'))
 
+  const handleSelectReply = (comment) => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: location } })
+      return
+    }
+    setReplyTarget({
+      id: comment.id,
+      authorName: comment.author?.fullName || 'Người dùng SmartShop',
+    })
+    setSubmitError(null)
+    textareaRef.current?.focus()
+  }
+
+  const handleFileChange = (event) => {
+    const fileList = event.target.files
+    if (!fileList || fileList.length === 0) return
+    const selectedFile = fileList[0]
+    event.target.value = ''
+    mediaUpload.reset()
+    mediaUpload.uploadFiles([selectedFile])
+  }
+
+  const handleToggleLike = async (comment) => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: location } })
+      return
+    }
+    if (!comment?.id || String(likingCommentId) === String(comment.id)) return
+    setLikingCommentId(comment.id)
+    try {
+      await likeMutation.mutateAsync({
+        commentId: comment.id,
+        currentlyLiked: Boolean(comment.likedByMe),
+      })
+    } finally {
+      setLikingCommentId(null)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     const trimmed = content.trim()
-    if (!trimmed) {
-      setSubmitError('Vui lòng nhập nội dung bình luận.')
+    if (!trimmed && !uploadedMediaId) {
+      setSubmitError('Vui lòng nhập nội dung hoặc đính kèm 1 ảnh/video.')
+      return
+    }
+    if (mediaUpload.isUploading) {
+      setSubmitError('Vui lòng chờ tệp phương tiện tải lên hoàn tất.')
       return
     }
     if (trimmed.length > MAX_COMMENT_LENGTH) {
@@ -62,17 +124,31 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
     }
     setSubmitError(null)
     try {
-      await createMutation.mutateAsync(trimmed)
+      await createMutation.mutateAsync({
+        content: trimmed,
+        parentCommentId: replyTarget?.id ?? null,
+        mediaId: uploadedMediaId,
+      })
       setContent('')
+      setReplyTarget(null)
+      mediaUpload.reset()
     } catch (err) {
       setSubmitError(err?.message || 'Không thể gửi bình luận. Vui lòng thử lại.')
     }
   }
 
-  const handleDelete = async (commentId) => {
+  const handleDelete = async (comment) => {
+    const commentId = comment?.id
+    if (!commentId) return
+    const deletedCount =
+      comment.parentCommentId == null ? 1 + Number(comment.replyCount ?? 0) : 1
     setDeletingCommentId(commentId)
     try {
-      await deleteMutation.mutateAsync(commentId)
+      await deleteMutation.mutateAsync({
+        commentId,
+        parentCommentId: comment.parentCommentId ?? null,
+        deletedCount,
+      })
     } finally {
       setDeletingCommentId(null)
     }
@@ -145,56 +221,19 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
           </div>
         ) : (
           <ul className="space-y-4">
-            {comments.map((comment) => {
-              const isOwnComment = user?.id != null && comment.author?.id === user.id
-              return (
-                <li key={comment.id} className="group flex items-start gap-2.5">
-                  {comment.author?.avatarUrl ? (
-                    <img
-                      src={comment.author.avatarUrl}
-                      alt={comment.author.fullName || 'Người dùng'}
-                      className="size-8 shrink-0 rounded-full border border-border object-cover"
-                    />
-                  ) : (
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold text-secondary-foreground">
-                      {getPublisherInitials(comment.author?.fullName)}
-                    </span>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-foreground">
-                        {comment.author?.fullName || 'Người dùng SmartShop'}
-                      </span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
-                        {formatRelativeTime(comment.createdAt)}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 break-words whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
-                      {comment.content}
-                    </p>
-                  </div>
-
-                  {isOwnComment && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Xóa bình luận"
-                      disabled={deletingCommentId === comment.id}
-                      onClick={() => handleDelete(comment.id)}
-                      className="size-8 shrink-0 rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      {deletingCommentId === comment.id ? (
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      )}
-                    </Button>
-                  )}
-                </li>
-              )
-            })}
+            {comments.map((comment) => (
+              <VideoCommentItem
+                key={comment.id}
+                videoId={videoId}
+                comment={comment}
+                currentUserId={user?.id ?? null}
+                likingCommentId={likingCommentId}
+                deletingCommentId={deletingCommentId}
+                onToggleLike={handleToggleLike}
+                onReply={handleSelectReply}
+                onDelete={handleDelete}
+              />
+            ))}
           </ul>
         )}
 
@@ -248,20 +287,128 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
             Tài khoản hiện tại không hỗ trợ bình luận.
           </p>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-1.5">
+          <form onSubmit={handleSubmit} className="space-y-2">
+            {replyTarget && (
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
+                <span className="truncate">
+                  Đang trả lời <strong className="font-semibold">{replyTarget.authorName}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReplyTarget(null)}
+                  aria-label="Hủy trả lời"
+                  className="cursor-pointer rounded-full p-0.5 hover:bg-primary/15"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {mediaUpload.validationError && (
+              <p role="alert" className="text-xs text-destructive">
+                {mediaUpload.validationError}
+              </p>
+            )}
+
+            {activeMediaItem && (
+              <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-2">
+                {activeMediaItem.mediaType === 'IMAGE' && activeMediaItem.previewUrl ? (
+                  <img
+                    src={activeMediaItem.previewUrl}
+                    alt={activeMediaItem.fileName}
+                    className="size-11 shrink-0 rounded-lg border border-border bg-background object-contain"
+                  />
+                ) : (
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+                    <Film className="size-5" aria-hidden="true" />
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium text-foreground">
+                    {activeMediaItem.fileName}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {formatMediaFileSize(activeMediaItem.fileSize)}
+                    {activeMediaItem.status === 'uploading' && ` · ${activeMediaItem.progress}%`}
+                  </p>
+                  {activeMediaItem.status === 'uploading' && (
+                    <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full bg-primary transition-all"
+                        style={{ width: `${activeMediaItem.progress}%` }}
+                      />
+                    </div>
+                  )}
+                  {activeMediaItem.status === 'error' && (
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-destructive">
+                      <span className="truncate">{activeMediaItem.error}</span>
+                      <button
+                        type="button"
+                        onClick={() => mediaUpload.retryItem(activeMediaItem.localId)}
+                        className="shrink-0 cursor-pointer font-semibold underline"
+                      >
+                        Thử lại
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Gỡ tệp đính kèm"
+                  disabled={activeMediaItem.status === 'uploading'}
+                  onClick={() => mediaUpload.removeItem(activeMediaItem.localId)}
+                  className="size-7 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-destructive"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+
             {submitError && (
               <p role="alert" className="text-xs text-destructive">
                 {submitError}
               </p>
             )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={getDefaultAcceptForPurpose('VIDEO_COMMENT')}
+              onChange={handleFileChange}
+              className="hidden"
+            />
+
             <div className="flex items-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Đính kèm 1 ảnh hoặc 1 video"
+                disabled={mediaUpload.isUploading || createMutation.isPending}
+                onClick={() => fileInputRef.current?.click()}
+                className="size-10 shrink-0 cursor-pointer rounded-xl"
+              >
+                <ImagePlus className="size-4" aria-hidden="true" />
+              </Button>
               <div className="relative flex-1">
                 <textarea
+                  ref={textareaRef}
                   rows={1}
                   value={content}
                   maxLength={MAX_COMMENT_LENGTH}
-                  onChange={(e) => setContent(e.target.value)}
-                  placeholder="Viết bình luận..."
+                  onChange={(e) => {
+                    setContent(e.target.value)
+                    if (submitError) setSubmitError(null)
+                  }}
+                  placeholder={
+                    replyTarget
+                      ? `Trả lời ${replyTarget.authorName}...`
+                      : 'Viết bình luận...'
+                  }
                   aria-label="Nội dung bình luận"
                   className="max-h-24 min-h-[40px] w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
@@ -270,7 +417,11 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                 type="submit"
                 size="icon"
                 aria-label="Gửi bình luận"
-                disabled={createMutation.isPending || !content.trim()}
+                disabled={
+                  createMutation.isPending ||
+                  mediaUpload.isUploading ||
+                  (!content.trim() && !uploadedMediaId)
+                }
                 className="size-10 shrink-0 cursor-pointer rounded-xl"
               >
                 {createMutation.isPending ? (
@@ -280,8 +431,9 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                 )}
               </Button>
             </div>
-            <div className="flex justify-end">
-              <span className="text-[11px] text-muted-foreground tabular-nums">
+            <div className="flex justify-between text-[11px] text-muted-foreground">
+              <span>Tối đa 1 ảnh hoặc 1 video</span>
+              <span className="tabular-nums">
                 {content.length}/{MAX_COMMENT_LENGTH}
               </span>
             </div>

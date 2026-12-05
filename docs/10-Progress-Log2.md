@@ -691,3 +691,36 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng xóa bài đăng và Social Comments UI; frontend hiện chưa hỗ trợ hiển thị media đính kèm hay reaction trên từng bình luận Social do `SocialCommentNodeResponse` ở backend hiện tại chưa trả các trường này.
 - **Trạng thái:** Awaiting owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-06 – Video Reels Frontend Upgrade
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Mở rộng `MEDIA_PURPOSES` và `VIDEO_SUPPORTED_PURPOSES` trong `frontend/src/features/media/utils/mediaValidation.js` thêm purpose `VIDEO_COMMENT` (hỗ trợ tối đa 1 ảnh JPG/PNG/WebP <= 5MB hoặc 1 video MP4/WebM <= 50MB).
+  - Cập nhật `frontend/src/features/video/api/videoApi.js`:
+    - `getComments(videoId, { page, size, replyLimit })`
+    - `getCommentReplies(videoId, commentId, { page, size })`
+    - `createComment(videoId, { content, parentCommentId, mediaId })`
+    - `likeComment(videoId, commentId)` & `unlikeComment(videoId, commentId)`
+  - Cập nhật `frontend/src/features/video/hooks/useVideos.js`:
+    - Bổ sung `videoKeys.commentRepliesGroup` / `videoKeys.commentReplies`, `useVideoCommentRepliesInfiniteQuery`, `patchVideoCommentInCaches`, và `useToggleVideoCommentLikeMutation` (optimistic update + rollback trên cache bình luận gốc và danh sách phản hồi).
+    - Cập nhật `useCreateCommentMutation` (hỗ trợ `{ content, parentCommentId, mediaId }` và invalidate cache replies) và `useDeleteCommentMutation` (hỗ trợ `{ commentId, parentCommentId, deletedCount }` để trừ chính xác `commentCount` và làm mới replies).
+  - Tạo mới `frontend/src/features/video/components/VideoCommentItem.jsx`: hiển thị bình luận gốc (`depth === 0`), media đính kèm (ảnh/video), nút ❤️ Like/Unlike, nút `"Trả lời"` (chỉ ở bình luận gốc, không cho phép reply-to-reply), nút xóa cho chủ bình luận, danh sách phản hồi trực tiếp 1 cấp (`ml-8 border-l-2 pl-3`), và lazy `"Xem X phản hồi"` / `"Xem thêm phản hồi"` / `"Thu gọn"` kèm trạng thái loading/error/retry.
+  - Cập nhật `frontend/src/features/video/components/VideoCommentsPanel.jsx`: tích hợp luồng reply banner + focus input, đính kèm tối đa 1 media qua `useMediaUpload({ purpose: 'VIDEO_COMMENT', maxFiles: 1 })`, preview media trước khi gửi kèm nút xóa/retry upload, và ❤️ Like bình luận (điều hướng guest tới `/login`), giữ nguyên layout responsive desktop (`380px` aside) và mobile (`72dvh` bottom sheet).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/video/components/VideoCommentItem.jsx`
+  - Chỉnh sửa: `frontend/src/features/media/utils/mediaValidation.js`
+  - Chỉnh sửa: `frontend/src/features/video/api/videoApi.js`
+  - Chỉnh sửa: `frontend/src/features/video/hooks/useVideos.js`
+  - Chỉnh sửa: `frontend/src/features/video/components/VideoCommentsPanel.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác, không có warning trong các file vừa sửa).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.00s`).
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng bình luận/phản hồi/like/media trên Video Reels.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
