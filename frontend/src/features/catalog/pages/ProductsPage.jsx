@@ -261,13 +261,13 @@ export function ProductsPage() {
                   to={`/products/${product.id}`}
                   className="group block rounded-xl border border-border/80 bg-card shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-t-xl bg-muted/50">
+                  <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-xl bg-muted/30 p-2">
                     {product.primaryImageUrl ? (
                       <img
                         src={product.primaryImageUrl}
                         alt={product.name}
                         loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">

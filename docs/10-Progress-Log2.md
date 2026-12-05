@@ -823,3 +823,27 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng upload/gửi/gỡ/retry trên composer phản hồi và bình luận chính.
 - **Trạng thái:** Awaiting owner review.
+
+---
+
+### TASK: UI-FIX – Product Image & Message Wrapping
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nguyên nhân và cách sửa:**
+  - **Product Listing (`frontend/src/features/catalog/pages/ProductsPage.jsx`):**
+    - Nguyên nhân: Thẻ ảnh sản phẩm trong lưới dùng `object-cover`, khiến ảnh có tỷ lệ khác nhau (điện thoại, laptop, phụ kiện) bị cắt mất phần viền.
+    - Cách sửa: Đổi ảnh sang `object-contain`, căn giữa theo cả chiều ngang và chiều dọc trong khung đồng nhất `flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-xl bg-muted/30 p-2`, giữ nguyên bố cục lưới, kích thước card và responsive.
+  - **Messages (`frontend/src/features/chat/components/ChatThread.jsx`):**
+    - Nguyên nhân: Bubble tin nhắn dùng `max-w-[calc(100%-2.25rem)]` bên trong flex row nằm trong cột `flex-col items-end/items-start` kết hợp `[overflow-wrap:anywhere]`, làm `100%` bị tính theo độ rộng co gọn và `min-content` co về từng ký tự, khiến tin nhắn ngắn (`hello`, `ok`) bị xuống nhiều dòng bất thường.
+    - Cách sửa: Chuyển flex row bọc bubble + nút thao tác sang `w-fit min-w-0 max-w-full`, thay `max-w-[calc(100%-2.25rem)]` trên bubble (cả tin nhắn thường và tin nhắn đã thu hồi) bằng `w-fit min-w-[2.5rem] max-w-full`, và bỏ `[overflow-wrap:anywhere]` để giữ `whitespace-pre-wrap break-words` (hiển thị tin nhắn ngắn trên 1 dòng, vẫn tự xuống dòng với câu dài/nhiều dòng/URL dài).
+- **Files đã thay đổi:**
+  - Chỉnh sửa: `frontend/src/features/catalog/pages/ProductsPage.jsx`
+  - Chỉnh sửa: `frontend/src/features/chat/components/ChatThread.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kết quả kiểm thử:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.19s`).
+  - `git diff --check -- frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa kiểm thử trực quan trên trình duyệt live với dữ liệu ảnh đa tỷ lệ và các tin nhắn thực tế trên desktop/mobile.
+- **Trạng thái:** Awaiting owner review.

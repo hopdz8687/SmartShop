@@ -698,13 +698,13 @@ export function ChatThread({
                         )}
 
                         <div
-                          className={`flex min-w-0 max-w-full items-center gap-1.5 ${
+                          className={`flex w-fit min-w-0 max-w-full items-center gap-1.5 ${
                             isOwn ? 'flex-row-reverse' : 'flex-row'
                           }`}
                         >
                           {isRecalled ? (
                             <div
-                              className={`min-w-0 max-w-[calc(100%-2.25rem)] rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
+                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
                                 isOwn
                                   ? 'rounded-br-sm border-border/70 bg-muted/60 text-muted-foreground'
                                   : 'rounded-bl-sm border-border/70 bg-muted/40 text-muted-foreground'
@@ -717,7 +717,7 @@ export function ChatThread({
                             </div>
                           ) : (
                             <div
-                              className={`min-w-0 max-w-[calc(100%-2.25rem)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
+                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
                                 isOwn
                                   ? 'rounded-br-sm bg-primary text-primary-foreground'
                                   : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
@@ -729,7 +729,7 @@ export function ChatThread({
                                 </div>
                               )}
                               {msg.content && (
-                                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                                <p className="whitespace-pre-wrap break-words">
                                   {msg.content}
                                 </p>
                               )}
