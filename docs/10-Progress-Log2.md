@@ -168,3 +168,26 @@
 - **Kiểm tra đã thực hiện:**
   - Đối chiếu đường dẫn, DTO/API contract và chạy `git diff --check -- docs/`; không sửa code ứng dụng, không sửa Backend/Database, không sửa `docs/10-Progress-Log.md`, không commit/push.
 - **Trạng thái:** Analysis completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-06.5 – Implement Post Reporting Integration
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Mở rộng menu `MoreHorizontal` trong `frontend/src/features/social/components/SocialPostHeader.jsx` để hiển thị nút `Báo cáo bài viết` cho người dùng đã đăng nhập và không phải owner (`isAuthenticated && !isOwner && onReportPost`), hỗ trợ `role="menu"` / `role="menuitem"` và đóng menu bằng `Escape`, giữ nguyên `Chỉnh sửa bài viết` cho owner và ẩn hoàn toàn menu với Guest.
+  - Cập nhật `frontend/src/features/social/components/SocialPostCard.jsx` nhận prop tùy chọn `onReportPost` và truyền `isAuthenticated` + `onReportPost` xuống `SocialPostHeader`.
+  - Tích hợp `handleReportPost` và một `<SocialReportDialog />` duy nhất ở cấp trang tại `frontend/src/features/social/pages/SocialFeedPage.jsx`, và dùng chung `reportTarget` + `<SocialReportDialog />` hiện có cho cả `POST` và `COMMENT` tại `frontend/src/features/social/pages/SocialPostDetailPage.jsx`. Không thêm báo cáo vào `MySocialPostsPage.jsx`.
+- **File đã thay đổi:**
+  - `frontend/src/features/social/components/SocialPostHeader.jsx`
+  - `frontend/src/features/social/components/SocialPostCard.jsx`
+  - `frontend/src/features/social/pages/SocialFeedPage.jsx`
+  - `frontend/src/features/social/pages/SocialPostDetailPage.jsx`
+  - `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 9 tình huống thủ công (Guest, Owner, Non-owner trên Feed & Detail, `DUPLICATE_REPORT`, `POST_NOT_FOUND`, và chuyển đổi giữa báo cáo POST/COMMENT trên cùng trang).
+- **Trạng thái:** Implementation completed – awaiting project owner review.

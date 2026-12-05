@@ -20,6 +20,7 @@ export function SocialPostCard({
   onReact,
   onShare,
   onCommentClick,
+  onReportPost,
 }) {
   const [expanded, setExpanded] = useState(expandContentByDefault)
   const shouldReduceMotion = useReducedMotion()
@@ -46,7 +47,9 @@ export function SocialPostCard({
         post={post}
         showStatusBadge={showStatusBadge}
         isOwner={isOwner}
+        isAuthenticated={isAuthenticated}
         onAuthorClick={onAuthorClick}
+        onReportPost={onReportPost}
       />
 
       {content && (

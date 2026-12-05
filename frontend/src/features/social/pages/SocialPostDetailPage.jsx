@@ -79,6 +79,16 @@ export function SocialPostDetailPage() {
     scrollToCommentsSection,
   ])
 
+  const handleReportPost = useCallback((post) => {
+    if (!post?.id) return
+    setReportTarget({
+      targetType: 'POST',
+      targetId: post.id,
+      authorName: post.author?.fullName || 'Người dùng SmartShop',
+      contentPreview: post.content || '',
+    })
+  }, [])
+
   const handleReportComment = useCallback((comment) => {
     if (!comment?.id) return
     setReportTarget({
@@ -153,6 +163,7 @@ export function SocialPostDetailPage() {
               onReact={(vars) => reactionMutation.mutateAsync(vars)}
               onShare={(vars) => shareMutation.mutateAsync(vars)}
               onCommentClick={scrollToCommentsSection}
+              onReportPost={handleReportPost}
             />
 
             <SocialCommentsSection

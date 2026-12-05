@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SocialEmptyState } from '@/features/social/components/SocialEmptyState'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
+import { SocialReportDialog } from '@/features/social/components/SocialReportDialog'
 import {
   flattenSocialFeedPages,
   useShareSocialPostMutation,
@@ -46,6 +47,7 @@ export function SocialFeedPage() {
     authorUserIdParam && /^\d+$/.test(authorUserIdParam) ? Number(authorUserIdParam) : null
 
   const [guestPromptAction, setGuestPromptAction] = useState(null)
+  const [reportTarget, setReportTarget] = useState(null)
 
   const feedQuery = useSocialFeedInfiniteQuery({
     sort,
@@ -83,6 +85,16 @@ export function SocialFeedPage() {
 
   const handleReact = (vars) => reactionMutation.mutateAsync(vars)
   const handleShare = (vars) => shareMutation.mutateAsync(vars)
+
+  const handleReportPost = useCallback((post) => {
+    if (!post?.id) return
+    setReportTarget({
+      targetType: 'POST',
+      targetId: post.id,
+      authorName: post.author?.fullName || 'Người dùng SmartShop',
+      contentPreview: post.content || '',
+    })
+  }, [])
 
   const reactingPostId = reactionMutation.isPending ? reactionMutation.variables?.postId : null
   const sharingPostId = shareMutation.isPending ? shareMutation.variables?.postId : null
@@ -215,6 +227,7 @@ export function SocialFeedPage() {
                     onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
                     onReact={handleReact}
                     onShare={handleShare}
+                    onReportPost={handleReportPost}
                   />
                 ))}
 
@@ -284,6 +297,12 @@ export function SocialFeedPage() {
         open={Boolean(guestPromptAction)}
         actionLabel={guestPromptAction || 'tương tác với bài viết'}
         onClose={() => setGuestPromptAction(null)}
+      />
+
+      <SocialReportDialog
+        open={Boolean(reportTarget)}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
       />
     </AppShell>
   )
