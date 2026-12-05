@@ -153,3 +153,18 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho luồng báo cáo bình luận.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-06.4 – Audit Post Reporting & Prepare Implementation Plan
+
+- **Ngày thực hiện:** 2026-12-05
+- **Tóm tắt khảo sát:**
+  - Đã kiểm tra Backend (`SocialInteractionController.java`, `SocialModerationService.java`, `CreateSocialReportRequest.java`, `SocialReportReasonCode.java`, `SocialReportResponse.java`, `SocialReport.java`, `SecurityConfig.java`, `SocialModerationIntegrationTest.java`) và xác nhận `POST /api/v1/social/reports` hỗ trợ đầy đủ `targetType: "POST"` (`201 Created`, role `CUSTOMER`/`SELLER`/`ADMIN`, 6 `SocialReportReasonCode`, `reasonDetail` tùy chọn tối đa 1.000 ký tự, `400 CANNOT_REPORT_OWN_CONTENT`, `409 DUPLICATE_REPORT`, `404 POST_NOT_FOUND` nếu bài viết không tồn tại/ẩn/xóa).
+  - Đã kiểm tra Frontend (`SocialPostCard.jsx`, `SocialPostHeader.jsx`, `SocialFeedPage.jsx`, `SocialPostDetailPage.jsx`, `MySocialPostsPage.jsx`, `SocialReportDialog.jsx`, `useSocialComments.js`, `socialApi.js`, `socialFormatters.js`).
+  - Xác nhận `SocialReportDialog.jsx` và `useCreateSocialReportMutation()` có thể tái sử dụng nguyên vẹn không cần sửa; `SocialPostHeader.jsx` đã có menu `MoreHorizontal` (`Tùy chọn bài viết`) phù hợp để mở rộng nút `Báo cáo bài viết` cho non-owner đã đăng nhập; `SocialFeedPage` và `SocialPostDetailPage` chỉ cần giữ một `SocialReportDialog` ở cấp trang (trong đó `SocialPostDetailPage` dùng chung cho cả Post và Comment), còn `MySocialPostsPage` không mở tính năng báo cáo.
+- **Tài liệu đã tạo:**
+  - `docs/27-Social-Post-Reporting-Frontend-Implementation-Plan.md`
+- **Kiểm tra đã thực hiện:**
+  - Đối chiếu đường dẫn, DTO/API contract và chạy `git diff --check -- docs/`; không sửa code ứng dụng, không sửa Backend/Database, không sửa `docs/10-Progress-Log.md`, không commit/push.
+- **Trạng thái:** Analysis completed – awaiting project owner review.
