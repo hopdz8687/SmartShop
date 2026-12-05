@@ -191,3 +191,23 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 9 tình huống thủ công (Guest, Owner, Non-owner trên Feed & Detail, `DUPLICATE_REPORT`, `POST_NOT_FOUND`, và chuyển đổi giữa báo cáo POST/COMMENT trên cùng trang).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.1 – Audit Admin Social Moderation APIs & Frontend Architecture
+
+- **Ngày thực hiện:** 2026-12-05
+- **Mục tiêu & phạm vi audit:**
+  - Khảo sát mã nguồn Backend (`AdminSocialModerationController.java`, `SocialModerationService.java`, `SocialReportRepository.java`, `SocialModerationLogRepository.java`, các DTO/entity/enum liên quan, `SecurityConfig.java`, `SocialModerationIntegrationTest.java`) cho 5 API Admin Social Moderation.
+  - Khảo sát mã nguồn Frontend (`adminSocialApi.js`, `socialFormatters.js`, `AppRouter.jsx`, `navigationConfig.js`, `SocialRoutePlaceholders.jsx`, và các pattern giao diện từ `features/review/`).
+- **Kết quả xác minh chính:**
+  - Tất cả 5 endpoint Admin (`/api/v1/admin/social/reports`, `/reports/{id}/handle`, `/posts/{id}/moderate`, `/comments/{id}/moderate`, `/moderation-logs`) đều yêu cầu role `ADMIN` (`@PreAuthorize("hasRole('ADMIN')")`) và đã được kiểm thử trong `SocialModerationIntegrationTest.java`.
+  - Xác minh chi tiết nghiệp vụ: `RESOLVE_HIDE` và `HIDE` trên `COMMENT` ẩn toàn bộ subtree `VISIBLE`, gắn `hiddenByLogId` và trừ `post.commentCount`; `RESTORE` trên `COMMENT` kiểm tra toàn bộ ancestor phải `VISIBLE` (`ANCESTOR_COMMENT_NOT_VISIBLE`) và chỉ khôi phục đúng batch cùng `hiddenByLogId`; `DISMISS` giữ nguyên trạng thái nội dung và ghi log `DISMISS_REPORT`.
+  - `adminSocialApi.js` và `socialFormatters.js` đã sẵn sàng đầy đủ method, label và error mapping; `/admin/social` đã được cấu hình trong `AppRouter.jsx` và `navigationConfig.js` (hiện trỏ placeholder).
+- **Tài liệu đã tạo:**
+  - `docs/28-Social-Admin-Moderation-Frontend-Implementation-Plan.md`
+- **Kiểm tra đã thực hiện:**
+  - Chạy `git diff --check -- docs/28-Social-Admin-Moderation-Frontend-Implementation-Plan.md docs/10-Progress-Log2.md` (exit code 0); xác nhận không sửa code ứng dụng, không sửa `docs/10-Progress-Log.md`, không commit/push.
+- **Hạn chế / điểm lưu ý:**
+  - Backend chưa có endpoint liệt kê toàn bộ bài viết/bình luận cho Admin ngoài `GET /reports` và `GET /moderation-logs`, nên kiểm duyệt trực tiếp (`HIDE`/`RESTORE`) trên UI gắn với đối tượng từ danh sách báo cáo/log (hoặc tra cứu nhanh theo ID).
+- **Trạng thái:** Analysis completed – awaiting project owner review.
