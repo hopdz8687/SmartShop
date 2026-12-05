@@ -234,3 +234,20 @@
 - **Hạn chế / chưa kiểm thử:**
   - Chưa chạy unit test tự động cho hooks (frontend chưa có test runner) và chưa kiểm thử runtime trên trình duyệt vì UI Admin thuộc `SOCIAL-FE-07.3`–`07.7`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.3 – Admin Social Report List, Filters, Pagination & Cards
+
+- **Ngày thực hiện:** 2026-12-05
+- **Components & Page đã tạo:**
+  - `frontend/src/features/social/components/AdminSocialReportCard.jsx`: Hiển thị đầy đủ `AdminSocialReportResponse` (Report ID, `POST`/`COMMENT`, Target ID, `reporterName`, `createdAt`, `reasonCode` qua `SOCIAL_REPORT_REASON_LABELS`, `reasonDetail`, `status` qua `SOCIAL_REPORT_STATUS_LABELS`, thông tin xử lý nếu không phải `PENDING`), và xử lý đủ 4 trạng thái `targetPreview` (`null`, `contentPreview == null`, `deleted == true`, `targetStatus` qua `SOCIAL_POST_STATUS_LABELS` / `SOCIAL_COMMENT_STATUS_LABELS`). Toàn bộ nội dung render plain text, chưa gắn nút action giả.
+  - `frontend/src/features/social/components/AdminSocialPagination.jsx`: Phân trang tái sử dụng (`page` 0-based hiển thị 1-based, nút `Trang trước`/`Trang sau`, tổng số báo cáo, chặn biên `0..totalPages-1`, xử lý `totalPages === 0`).
+  - `frontend/src/features/social/pages/AdminSocialModerationPage.jsx`: Trang quản trị độc lập dùng `AppShell`, tiêu đề `Kiểm duyệt Social`, 2 tab (`Báo cáo` và placeholder `Nhật ký kiểm duyệt`), bộ lọc trạng thái (`Tất cả`, `PENDING` mặc định, `RESOLVED_HIDDEN`, `DISMISSED`) reset `page = 0` khi đổi, `useAdminSocialReportsQuery({ status, page, size: 20 })`, skeleton loading, error alert với `mapSocialErrorMessage()` + nút `Thử lại`, và empty state riêng theo từng filter.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Hạn chế / chưa kiểm thử:**
+  - Chưa nối route `/admin/social` (thuộc `SOCIAL-FE-07.7`), chưa triển khai dialog xử lý báo cáo (`07.4`), kiểm duyệt trực tiếp (`07.5`) hay tab nhật ký kiểm duyệt (`07.6`), và chưa chạy kiểm thử runtime trên trình duyệt.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
