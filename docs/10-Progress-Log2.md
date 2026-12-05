@@ -94,3 +94,20 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 24 kịch bản điều hướng, bình luận nhiều cấp và bảo mật XSS.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-06.1 – Audit Comment Reporting API & Frontend Architecture
+
+- **Ngày thực hiện:** 2026-12-05
+- **Tóm tắt khảo sát:**
+  - Đã kiểm tra trực tiếp mã nguồn Backend (`SocialInteractionController.java`, `SocialModerationService.java`, `CreateSocialReportRequest.java`, `SocialReportReasonCode.java`, `SocialReportResponse.java`, `SocialReport.java`, `SecurityConfig.java`, `SocialModerationIntegrationTest.java`) cho endpoint `POST /api/v1/social/reports` (`targetType: "COMMENT"`).
+  - Xác nhận Backend cho phép role `CUSTOMER`/`SELLER`/`ADMIN` (`201 Created`, `SocialReportResponse`), hỗ trợ 6 `SocialReportReasonCode` (`SPAM`, `FALSE_ADVERTISING`, `SCAM`, `OFFENSIVE`, `IP_VIOLATION`, `OTHER`), `reasonDetail` tùy chọn tối đa 1.000 ký tự (kể cả khi chọn `OTHER`), chống tự báo cáo (`400 CANNOT_REPORT_OWN_CONTENT`), chống trùng lặp (`409 DUPLICATE_REPORT`), và trả `404 COMMENT_NOT_FOUND` nếu comment/bài viết bị ẩn/xóa hoặc không tồn tại.
+  - Đã kiểm tra mã nguồn Frontend (`socialApi.js`, `socialFormatters.js`, `SocialCommentNode.jsx`, `SocialCommentsSection.jsx`, `SocialPostDetailPage.jsx`, `ReviewReportDialog.jsx`, `SocialDeleteCommentDialog.jsx`): `socialApi.createReport()`, `SOCIAL_REPORT_REASON_LABELS`, error mappings và nút `Báo cáo` trên `SocialCommentNode` (chỉ hiện khi `isAuthenticated && !isOwner && onReportComment`) đã sẵn sàng.
+- **Tài liệu đã tạo:**
+  - `docs/26-Social-Comment-Reporting-Frontend-Implementation-Plan.md`
+- **Kiểm tra đã thực hiện:**
+  - Đối chiếu đường dẫn file, contract API và chạy `git diff --check -- docs/`; không thay đổi mã nguồn triển khai, không chạy lint/build, không sửa `docs/10-Progress-Log.md`, không commit/push.
+- **Điểm cần chủ dự án xác nhận:**
+  - Xác nhận giữ `reasonDetail` không bắt buộc kể cả khi chọn `OTHER` (khớp Backend) và hiển thị thông báo xác nhận ngay trong dialog kèm nút `Đóng` sau khi gửi thành công.
+- **Trạng thái:** Analysis completed – awaiting project owner review.
