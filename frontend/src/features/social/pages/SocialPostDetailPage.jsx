@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { SocialCommentsSection } from '@/features/social/components/SocialCommentsSection'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
+import { SocialReportDialog } from '@/features/social/components/SocialReportDialog'
 import {
   useShareSocialPostMutation,
   useSocialPostDetailQuery,
@@ -24,6 +25,7 @@ export function SocialPostDetailPage() {
   const shouldReduceMotion = useReducedMotion()
   const { isAuthenticated, user } = useAuth()
   const [guestPromptAction, setGuestPromptAction] = useState(null)
+  const [reportTarget, setReportTarget] = useState(null)
   const composerInputRef = useRef(null)
   const handledNavigationKeyRef = useRef(null)
 
@@ -76,6 +78,16 @@ export function SocialPostDetailPage() {
     navigate,
     scrollToCommentsSection,
   ])
+
+  const handleReportComment = useCallback((comment) => {
+    if (!comment?.id) return
+    setReportTarget({
+      targetType: 'COMMENT',
+      targetId: comment.id,
+      authorName: comment.author?.fullName || 'Người dùng SmartShop',
+      contentPreview: comment.content || '',
+    })
+  }, [])
 
   const isNotFound =
     detailQuery.isError &&
@@ -149,6 +161,7 @@ export function SocialPostDetailPage() {
               isAuthenticated={isAuthenticated}
               currentUserId={user?.id ?? user?.userId ?? null}
               onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
+              onReportComment={handleReportComment}
               composerInputRef={composerInputRef}
             />
           </div>
@@ -159,6 +172,12 @@ export function SocialPostDetailPage() {
         open={Boolean(guestPromptAction)}
         actionLabel={guestPromptAction || 'tương tác với bài viết'}
         onClose={() => setGuestPromptAction(null)}
+      />
+
+      <SocialReportDialog
+        open={Boolean(reportTarget)}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
       />
     </AppShell>
   )

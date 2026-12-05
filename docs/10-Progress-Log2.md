@@ -136,3 +136,20 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa tích hợp vào `SocialPostDetailPage.jsx` (thuộc phạm vi `SOCIAL-FE-06.3`) và chưa chạy kiểm thử runtime trên trình duyệt với backend live.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-06.3 – Integrate Comment Reporting
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tích hợp `SocialReportDialog` vào `frontend/src/features/social/pages/SocialPostDetailPage.jsx` với state `reportTarget` ở cấp trang và callback `handleReportComment(comment)` truyền xuống `SocialCommentsSection` (qua đó hoạt động cho cả comment gốc và mọi cấp reply đệ quy).
+  - Giữ nguyên quyền hiển thị nút Báo cáo (chỉ người dùng đã đăng nhập trên bình luận của người khác), hành vi Guest/comment/điều hướng và không thêm báo cáo bài viết.
+- **File đã chỉnh sửa:**
+  - `frontend/src/features/social/pages/SocialPostDetailPage.jsx`
+  - `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện:**
+  - Chạy `npm.cmd --prefix frontend run lint`, `npm.cmd --prefix frontend run build`, `git diff --check`.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho luồng báo cáo bình luận.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
