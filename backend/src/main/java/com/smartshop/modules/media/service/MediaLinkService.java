@@ -25,8 +25,11 @@ import com.smartshop.modules.review.entity.ProductReview;
 import com.smartshop.modules.review.entity.StoreReview;
 import com.smartshop.modules.review.repository.ProductReviewRepository;
 import com.smartshop.modules.review.repository.StoreReviewRepository;
+import com.smartshop.modules.social.entity.SocialComment;
+import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostStatus;
+import com.smartshop.modules.social.repository.SocialCommentRepository;
 import com.smartshop.modules.social.repository.SocialPostRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -34,6 +37,8 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.video.entity.Video;
+import com.smartshop.modules.video.entity.VideoComment;
+import com.smartshop.modules.video.repository.VideoCommentRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -69,6 +74,8 @@ public class MediaLinkService {
     private final MessageRepository messageRepository;
     private final ConversationParticipantRepository conversationParticipantRepository;
     private final SocialPostRepository socialPostRepository;
+    private final SocialCommentRepository socialCommentRepository;
+    private final VideoCommentRepository videoCommentRepository;
     private final Clock clock;
 
     @Autowired
@@ -85,7 +92,9 @@ public class MediaLinkService {
         VideoRepository videoRepository,
         MessageRepository messageRepository,
         ConversationParticipantRepository conversationParticipantRepository,
-        SocialPostRepository socialPostRepository
+        SocialPostRepository socialPostRepository,
+        SocialCommentRepository socialCommentRepository,
+        VideoCommentRepository videoCommentRepository
     ) {
         this(
             mediaFileRepository,
@@ -101,6 +110,8 @@ public class MediaLinkService {
             messageRepository,
             conversationParticipantRepository,
             socialPostRepository,
+            socialCommentRepository,
+            videoCommentRepository,
             Clock.system(APP_ZONE)
         );
     }
@@ -119,6 +130,8 @@ public class MediaLinkService {
         MessageRepository messageRepository,
         ConversationParticipantRepository conversationParticipantRepository,
         SocialPostRepository socialPostRepository,
+        SocialCommentRepository socialCommentRepository,
+        VideoCommentRepository videoCommentRepository,
         Clock clock
     ) {
         this.mediaFileRepository = mediaFileRepository;
@@ -134,6 +147,8 @@ public class MediaLinkService {
         this.messageRepository = messageRepository;
         this.conversationParticipantRepository = conversationParticipantRepository;
         this.socialPostRepository = socialPostRepository;
+        this.socialCommentRepository = socialCommentRepository;
+        this.videoCommentRepository = videoCommentRepository;
         this.clock = clock;
     }
 
@@ -444,6 +459,21 @@ public class MediaLinkService {
                     throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's post media");
                 }
             }
+            case SOCIAL_COMMENT -> {
+                SocialComment comment = socialCommentRepository.lockByIdForUpdate(entityId)
+                    .filter(c -> c.getStatus() != SocialCommentStatus.DELETED)
+                    .orElseThrow(() -> new ResourceNotFoundException("COMMENT_NOT_FOUND", "Social comment not found"));
+                if (!comment.getAuthorUser().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's comment media");
+                }
+            }
+            case VIDEO_COMMENT -> {
+                VideoComment comment = videoCommentRepository.lockByIdForUpdate(entityId)
+                    .orElseThrow(() -> new ResourceNotFoundException("VIDEO_COMMENT_NOT_FOUND", "Video comment not found"));
+                if (!comment.getUser().getId().equals(actorUserId)) {
+                    throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Cannot modify another user's video comment media");
+                }
+            }
         }
     }
 
@@ -458,6 +488,8 @@ public class MediaLinkService {
             case VIDEO -> purpose == MediaPurpose.VIDEO_SHOPPING;
             case MESSAGE -> purpose == MediaPurpose.CHAT_MEDIA;
             case SOCIAL_POST -> purpose == MediaPurpose.SOCIAL_POST;
+            case SOCIAL_COMMENT -> purpose == MediaPurpose.SOCIAL_COMMENT;
+            case VIDEO_COMMENT -> purpose == MediaPurpose.VIDEO_COMMENT;
         };
     }
 
@@ -477,6 +509,19 @@ public class MediaLinkService {
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
                     "Exceeded total media attachment limit for " + entityType + ": max 5"
+                );
+            }
+        } else if (entityType == MediaEntityType.SOCIAL_COMMENT || entityType == MediaEntityType.VIDEO_COMMENT) {
+            int totalIncoming = incomingCounts.values().stream()
+                .flatMap(m -> m.values().stream())
+                .mapToInt(Integer::intValue)
+                .sum();
+            long existingTotal = mediaLinkRepository.countByEntityTypeAndEntityId(entityType, entityId);
+            if (existingTotal + totalIncoming > 1) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
+                    "Exceeded total media attachment limit for " + entityType + ": max 1"
                 );
             }
         }
@@ -509,6 +554,7 @@ public class MediaLinkService {
             case USER_AVATAR, STORE_LOGO, STORE_COVER -> mediaType == MediaType.IMAGE ? 1 : 0;
             case PRODUCT_IMAGE -> mediaType == MediaType.IMAGE ? 10 : 0;
             case PRODUCT_REVIEW, STORE_REVIEW, RETURN_EVIDENCE, CHAT_MEDIA, SOCIAL_POST -> mediaType == MediaType.IMAGE ? 5 : 1;
+            case SOCIAL_COMMENT, VIDEO_COMMENT -> (mediaType == MediaType.IMAGE || mediaType == MediaType.VIDEO) ? 1 : 0;
             case VIDEO_SHOPPING -> mediaType == MediaType.VIDEO ? 1 : 0;
         };
     }

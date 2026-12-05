@@ -10,5 +10,7 @@ public enum MediaPurpose {
     RETURN_EVIDENCE,
     VIDEO_SHOPPING,
     CHAT_MEDIA,
-    SOCIAL_POST
+    SOCIAL_POST,
+    SOCIAL_COMMENT,
+    VIDEO_COMMENT
 }

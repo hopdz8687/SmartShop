@@ -28,7 +28,9 @@ import java.time.ZoneId;
     name = "video_comments",
     indexes = {
         @Index(name = "idx_video_comments_video_created_id", columnList = "video_id,created_at,id"),
-        @Index(name = "idx_video_comments_user", columnList = "user_id")
+        @Index(name = "idx_video_comments_user", columnList = "user_id"),
+        @Index(name = "idx_video_comments_roots", columnList = "video_id,parent_comment_id,created_at,id"),
+        @Index(name = "idx_video_comments_parent", columnList = "parent_comment_id,created_at,id")
     }
 )
 @Getter
@@ -59,6 +61,13 @@ public class VideoComment {
         foreignKey = @ForeignKey(name = "fk_video_comments_user")
     )
     private User user;
+
+    @Column(name = "parent_comment_id")
+    private Long parentCommentId;
+
+    @Column(name = "depth", nullable = false)
+    @Builder.Default
+    private int depth = 0;
 
     @Column(name = "content", nullable = false, length = 1000)
     private String content;

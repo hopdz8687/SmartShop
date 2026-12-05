@@ -338,3 +338,37 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 9 kịch bản bàn giao Project Owner (phân quyền ADMIN/CUSTOMER/SELLER/Guest, điều hướng menu, lọc/phân trang Reports, `RESOLVE_HIDE`/`DISMISS`, Direct Moderation `HIDE`/`RESTORE` POST & COMMENT, lọc/phân trang Logs, loading/error/empty/dialog).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-01 – Database & Media Foundation
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo Flyway migration `backend/src/main/resources/db/migration/V15__add_social_upgrade_foundation.sql`:
+    - Tạo bảng `social_comment_reactions` (FK `social_comments`, `users`; `UNIQUE KEY uk_social_comment_reaction_comment_user (comment_id, user_id)`; index theo `(comment_id, reaction_type)` và `(user_id)`).
+    - Tạo bảng `video_comment_likes` (FK `video_comments`, `users`; `UNIQUE KEY uk_video_comment_likes_comment_user (comment_id, user_id)`; index theo `(user_id)`).
+    - Mở rộng `video_comments` thêm `parent_comment_id` (`NULL`) và `depth` (`NOT NULL DEFAULT 0`), FK `fk_video_comments_parent`, `chk_video_comments_depth CHECK (depth IN (0, 1))`, cùng 2 index `idx_video_comments_roots` và `idx_video_comments_parent` (bảo toàn dữ liệu cũ).
+  - Cập nhật Media Foundation (`modules/media`):
+    - Bổ sung `SOCIAL_COMMENT` và `VIDEO_COMMENT` vào `MediaEntityType` và `MediaPurpose`.
+    - Cập nhật `MediaValidationService` cho phép `IMAGE` hoặc `VIDEO` với `MediaVisibility.PUBLIC` cho 2 purpose mới.
+    - Cập nhật `MediaLinkService` kiểm tra lock & quyền sở hữu tác giả trên `SocialComment` (`status != DELETED`) và `VideoComment`, map purpose tương thích và ép giới hạn tối đa **1 media** (1 ảnh hoặc 1 video, không cho phép đồng thời cả 2) cho `SOCIAL_COMMENT` và `VIDEO_COMMENT`.
+  - Bổ sung JPA entities & repositories: `SocialCommentReaction`, `SocialCommentReactionRepository`, `VideoCommentLike`, `VideoCommentLikeRepository`, và cập nhật `VideoComment` (`parentCommentId`, `depth`).
+  - Bổ sung integration test `SocialUpgradeFoundationIntegrationTest` kiểm tra V15 constraints, single-level video reply, unique reactions/likes, media validation và attach/detach outbox cho `SOCIAL_COMMENT` / `VIDEO_COMMENT`.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/resources/db/migration/V15__add_social_upgrade_foundation.sql`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/social/entity/SocialCommentReaction.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/social/repository/SocialCommentReactionRepository.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/video/entity/VideoCommentLike.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentLikeRepository.java`
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/media/entity/MediaEntityType.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/media/entity/MediaPurpose.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/media/service/MediaValidationService.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/entity/VideoComment.java`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,VideoPersistenceIntegrationTest,SocialCommentIntegrationTest"` (chạy trên MariaDB thực tế với Flyway V15): `Tests run: 26, Failures: 0, Errors: 0, Skipped: 0` (BUILD SUCCESS).
+- **Trạng thái:** Implementation completed – awaiting project owner review.

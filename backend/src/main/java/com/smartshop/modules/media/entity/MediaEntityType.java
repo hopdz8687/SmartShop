@@ -9,5 +9,7 @@ public enum MediaEntityType {
     RETURN_REQUEST,
     VIDEO,
     MESSAGE,
-    SOCIAL_POST
+    SOCIAL_POST,
+    SOCIAL_COMMENT,
+    VIDEO_COMMENT
 }
