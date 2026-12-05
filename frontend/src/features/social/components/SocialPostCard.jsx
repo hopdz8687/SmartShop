@@ -21,6 +21,7 @@ export function SocialPostCard({
   onShare,
   onCommentClick,
   onReportPost,
+  onDeletePost,
 }) {
   const [expanded, setExpanded] = useState(expandContentByDefault)
   const shouldReduceMotion = useReducedMotion()
@@ -50,6 +51,7 @@ export function SocialPostCard({
         isAuthenticated={isAuthenticated}
         onAuthorClick={onAuthorClick}
         onReportPost={onReportPost}
+        onDeletePost={onDeletePost}
       />
 
       {content && (

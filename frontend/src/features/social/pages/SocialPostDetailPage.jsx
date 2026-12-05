@@ -6,10 +6,12 @@ import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { SocialCommentsSection } from '@/features/social/components/SocialCommentsSection'
+import { SocialDeletePostDialog } from '@/features/social/components/SocialDeletePostDialog'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
 import { SocialReportDialog } from '@/features/social/components/SocialReportDialog'
 import {
+  useDeleteSocialPostMutation,
   useShareSocialPostMutation,
   useSocialPostDetailQuery,
   useToggleSocialReactionMutation,
@@ -26,12 +28,15 @@ export function SocialPostDetailPage() {
   const { isAuthenticated, user } = useAuth()
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
   const composerInputRef = useRef(null)
   const handledNavigationKeyRef = useRef(null)
 
   const detailQuery = useSocialPostDetailQuery(postId)
   const reactionMutation = useToggleSocialReactionMutation()
   const shareMutation = useShareSocialPostMutation()
+  const deleteMutation = useDeleteSocialPostMutation()
 
   const scrollToCommentsSection = useCallback(() => {
     const section = document.getElementById('social-comments-section')
@@ -99,6 +104,26 @@ export function SocialPostDetailPage() {
     })
   }, [])
 
+  const handleRequestDeletePost = useCallback((post) => {
+    if (!post?.id) return
+    setDeleteError(null)
+    setDeleteTarget(post)
+  }, [])
+
+  const handleConfirmDeletePost = useCallback(async () => {
+    if (!deleteTarget?.id) return
+    setDeleteError(null)
+    try {
+      await deleteMutation.mutateAsync(deleteTarget.id)
+      setDeleteTarget(null)
+      navigate('/feed', { replace: true })
+    } catch (err) {
+      setDeleteError(
+        mapSocialErrorMessage(err, 'Không thể xóa bài viết. Vui lòng thử lại.'),
+      )
+    }
+  }, [deleteMutation, deleteTarget, navigate])
+
   const isNotFound =
     detailQuery.isError &&
     (detailQuery.error?.status === 404 || detailQuery.error?.errorCode === 'POST_NOT_FOUND')
@@ -164,6 +189,7 @@ export function SocialPostDetailPage() {
               onShare={(vars) => shareMutation.mutateAsync(vars)}
               onCommentClick={scrollToCommentsSection}
               onReportPost={handleReportPost}
+              onDeletePost={handleRequestDeletePost}
             />
 
             <SocialCommentsSection
@@ -189,6 +215,19 @@ export function SocialPostDetailPage() {
         open={Boolean(reportTarget)}
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+      />
+
+      <SocialDeletePostDialog
+        open={Boolean(deleteTarget)}
+        isDeleting={deleteMutation.isPending}
+        errorMessage={deleteError}
+        onConfirm={handleConfirmDeletePost}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
       />
     </AppShell>
   )

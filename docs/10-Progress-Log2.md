@@ -661,3 +661,33 @@
     - Tổng: **`Tests run: 25, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### :TASK SOCIAL-UPGRADE-05 – Social Comments UI & Post Delete Action
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Rà soát Social Comments UI (`SocialCommentsSection`, `SocialCommentNode`, `SocialCommentComposer`, `SocialDeleteCommentDialog`): đã hoàn thiện đầy đủ cây bình luận/phản hồi, composer, sửa/xóa inline + dialog, loading/empty/error/load more và responsive theo API hiện tại; không cần sửa đổi trùng lặp.
+  - Bổ sung chức năng Xóa bài đăng Social cho chủ bài viết (`isOwner`):
+    - Thêm `useDeleteSocialPostMutation()` và `removePostFromInfiniteCaches(...)` trong `frontend/src/features/social/hooks/useSocialFeed.js` để xóa bài viết khỏi cache `feeds`, `myPostsList`, xóa cache `detail`/`editable-post` và invalidate danh sách.
+    - Tạo `frontend/src/features/social/components/SocialDeletePostDialog.jsx` (hộp thoại xác nhận xóa bài viết, hỗ trợ `Escape`, trạng thái `isDeleting`, hiển thị lỗi).
+    - Cập nhật `SocialPostHeader.jsx` và `SocialPostCard.jsx` để hiển thị nút `Xóa bài viết` (`Trash2`, chỉ hiện với chủ bài đăng khi có `onDeletePost`).
+    - Tích hợp `SocialDeletePostDialog` và thông báo thành công vào `SocialFeedPage.jsx`, `MySocialPostsPage.jsx`, và `SocialPostDetailPage.jsx` (điều hướng về `/feed` sau khi xóa ở trang chi tiết).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/social/components/SocialDeletePostDialog.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/hooks/useSocialFeed.js`
+  - Chỉnh sửa: `frontend/src/features/social/components/SocialPostHeader.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/components/SocialPostCard.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/SocialFeedPage.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/MySocialPostsPage.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/SocialPostDetailPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing, không có warning mới).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.00s`).
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng xóa bài đăng và Social Comments UI; frontend hiện chưa hỗ trợ hiển thị media đính kèm hay reaction trên từng bình luận Social do `SocialCommentNodeResponse` ở backend hiện tại chưa trả các trường này.
+- **Trạng thái:** Awaiting owner review.

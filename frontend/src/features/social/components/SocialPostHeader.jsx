@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { EyeOff, Flag, MoreHorizontal, Pencil } from 'lucide-react'
+import { EyeOff, Flag, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { formatRelativeTime } from '@/features/social/utils/socialFormatters'
@@ -20,10 +20,12 @@ export function SocialPostHeader({
   isAuthenticated = false,
   onAuthorClick,
   onReportPost,
+  onDeletePost,
 }) {
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
+  const canDelete = Boolean(isOwner && typeof onDeletePost === 'function')
   const canReport = Boolean(isAuthenticated && !isOwner && typeof onReportPost === 'function')
   const showOptionsMenu = isOwner || canReport
 
@@ -174,6 +176,20 @@ export function SocialPostHeader({
                     <Pencil className="size-4 text-muted-foreground" aria-hidden="true" />
                     Chỉnh sửa bài viết
                   </Link>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      onDeletePost(post)
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                    Xóa bài viết
+                  </button>
                 )}
                 {canReport && (
                   <button

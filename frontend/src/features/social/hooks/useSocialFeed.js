@@ -364,3 +364,42 @@ export function useUpdateSocialPostMutation() {
     },
   })
 }
+
+function removePostFromInfiniteCaches(queryClient, queryKeyPrefix, targetPostId) {
+  queryClient.setQueriesData({ queryKey: queryKeyPrefix }, (oldData) => {
+    if (!oldData?.pages?.length) return oldData
+    let changed = false
+    const nextPages = oldData.pages.map((page) => {
+      const content = page?.content || []
+      const filtered = content.filter((item) => String(item.id) !== targetPostId)
+      if (filtered.length === content.length) return page
+      changed = true
+      return {
+        ...page,
+        content: filtered,
+        totalElements:
+          typeof page.totalElements === 'number'
+            ? Math.max(0, page.totalElements - (content.length - filtered.length))
+            : page.totalElements,
+      }
+    })
+    return changed ? { ...oldData, pages: nextPages } : oldData
+  })
+}
+
+export function useDeleteSocialPostMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (postId) => socialApi.deletePost(postId),
+    onSuccess: (_response, postId) => {
+      const targetId = String(postId)
+      removePostFromInfiniteCaches(queryClient, socialKeys.feeds(), targetId)
+      removePostFromInfiniteCaches(queryClient, socialKeys.myPostsList(), targetId)
+      queryClient.removeQueries({ queryKey: socialKeys.detail(postId), exact: true })
+      queryClient.removeQueries({ queryKey: ['social', 'editable-post', targetId] })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.myPostsList() })
+    },
+  })
+}

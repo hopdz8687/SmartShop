@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertCircle, Loader2, PenSquare, RefreshCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, PenSquare, RefreshCw, X } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { SocialDeletePostDialog } from '@/features/social/components/SocialDeletePostDialog'
 import { SocialEmptyState } from '@/features/social/components/SocialEmptyState'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
 import {
   flattenSocialFeedPages,
+  useDeleteSocialPostMutation,
   useMySocialPostsInfiniteQuery,
   useShareSocialPostMutation,
   useToggleSocialReactionMutation,
@@ -25,10 +27,14 @@ const STATUS_TABS = [
 export function MySocialPostsPage() {
   const { isAuthenticated, user } = useAuth()
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
+  const [deleteSuccessMessage, setDeleteSuccessMessage] = useState(null)
 
   const myPostsQuery = useMySocialPostsInfiniteQuery({ size: 20 })
   const reactionMutation = useToggleSocialReactionMutation()
   const shareMutation = useShareSocialPostMutation()
+  const deleteMutation = useDeleteSocialPostMutation()
 
   const allPosts = useMemo(
     () => flattenSocialFeedPages(myPostsQuery.data),
@@ -59,6 +65,26 @@ export function MySocialPostsPage() {
 
   const reactingPostId = reactionMutation.isPending ? reactionMutation.variables?.postId : null
   const sharingPostId = shareMutation.isPending ? shareMutation.variables?.postId : null
+
+  const handleRequestDeletePost = (post) => {
+    if (!post?.id) return
+    setDeleteError(null)
+    setDeleteTarget(post)
+  }
+
+  const handleConfirmDeletePost = async () => {
+    if (!deleteTarget?.id) return
+    setDeleteError(null)
+    try {
+      await deleteMutation.mutateAsync(deleteTarget.id)
+      setDeleteTarget(null)
+      setDeleteSuccessMessage('Đã xóa bài viết thành công.')
+    } catch (err) {
+      setDeleteError(
+        mapSocialErrorMessage(err, 'Không thể xóa bài viết. Vui lòng thử lại.'),
+      )
+    }
+  }
   const isScanningPages =
     statusFilter !== 'ALL' && filteredPosts.length === 0 && myPostsQuery.isFetchingNextPage
 
@@ -110,6 +136,23 @@ export function MySocialPostsPage() {
           </div>
         </div>
 
+        {deleteSuccessMessage && (
+          <Alert className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-900">
+            <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+            <AlertDescription className="flex items-center justify-between gap-2">
+              <span>{deleteSuccessMessage}</span>
+              <button
+                type="button"
+                onClick={() => setDeleteSuccessMessage(null)}
+                aria-label="Đóng thông báo"
+                className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {myPostsQuery.isLoading || isScanningPages ? (
           <SocialFeedSkeleton count={3} />
         ) : myPostsQuery.isError ? (
@@ -159,6 +202,7 @@ export function MySocialPostsPage() {
                 isSharing={String(sharingPostId) === String(post.id)}
                 onReact={(vars) => reactionMutation.mutateAsync(vars)}
                 onShare={(vars) => shareMutation.mutateAsync(vars)}
+                onDeletePost={handleRequestDeletePost}
               />
             ))}
 
@@ -189,6 +233,19 @@ export function MySocialPostsPage() {
           </div>
         )}
       </div>
+
+      <SocialDeletePostDialog
+        open={Boolean(deleteTarget)}
+        isDeleting={deleteMutation.isPending}
+        errorMessage={deleteError}
+        onConfirm={handleConfirmDeletePost}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
+      />
     </AppShell>
   )
 }

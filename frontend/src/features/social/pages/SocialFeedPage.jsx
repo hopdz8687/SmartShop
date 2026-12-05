@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
+  CheckCircle2,
   Clock,
   FileText,
   Flame,
@@ -17,12 +18,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { SocialDeletePostDialog } from '@/features/social/components/SocialDeletePostDialog'
 import { SocialEmptyState } from '@/features/social/components/SocialEmptyState'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
 import { SocialPostCard } from '@/features/social/components/SocialPostCard'
 import { SocialReportDialog } from '@/features/social/components/SocialReportDialog'
 import {
   flattenSocialFeedPages,
+  useDeleteSocialPostMutation,
   useShareSocialPostMutation,
   useSocialFeedInfiniteQuery,
   useToggleSocialReactionMutation,
@@ -48,6 +51,9 @@ export function SocialFeedPage() {
 
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [reportTarget, setReportTarget] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
+  const [deleteSuccessMessage, setDeleteSuccessMessage] = useState(null)
 
   const feedQuery = useSocialFeedInfiniteQuery({
     sort,
@@ -56,6 +62,7 @@ export function SocialFeedPage() {
   })
   const reactionMutation = useToggleSocialReactionMutation()
   const shareMutation = useShareSocialPostMutation()
+  const deleteMutation = useDeleteSocialPostMutation()
 
   const posts = useMemo(() => flattenSocialFeedPages(feedQuery.data), [feedQuery.data])
 
@@ -95,6 +102,26 @@ export function SocialFeedPage() {
       contentPreview: post.content || '',
     })
   }, [])
+
+  const handleRequestDeletePost = useCallback((post) => {
+    if (!post?.id) return
+    setDeleteError(null)
+    setDeleteTarget(post)
+  }, [])
+
+  const handleConfirmDeletePost = useCallback(async () => {
+    if (!deleteTarget?.id) return
+    setDeleteError(null)
+    try {
+      await deleteMutation.mutateAsync(deleteTarget.id)
+      setDeleteTarget(null)
+      setDeleteSuccessMessage('Đã xóa bài viết thành công.')
+    } catch (err) {
+      setDeleteError(
+        mapSocialErrorMessage(err, 'Không thể xóa bài viết. Vui lòng thử lại.'),
+      )
+    }
+  }, [deleteMutation, deleteTarget])
 
   const reactingPostId = reactionMutation.isPending ? reactionMutation.variables?.postId : null
   const sharingPostId = shareMutation.isPending ? shareMutation.variables?.postId : null
@@ -181,6 +208,23 @@ export function SocialFeedPage() {
               </div>
             </div>
 
+            {deleteSuccessMessage && (
+              <Alert className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-900">
+                <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                <AlertDescription className="flex items-center justify-between gap-2">
+                  <span>{deleteSuccessMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteSuccessMessage(null)}
+                    aria-label="Đóng thông báo"
+                    className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </AlertDescription>
+              </Alert>
+            )}
+
             {feedQuery.isLoading ? (
               <SocialFeedSkeleton count={3} />
             ) : feedQuery.isError ? (
@@ -228,6 +272,7 @@ export function SocialFeedPage() {
                     onReact={handleReact}
                     onShare={handleShare}
                     onReportPost={handleReportPost}
+                    onDeletePost={handleRequestDeletePost}
                   />
                 ))}
 
@@ -303,6 +348,19 @@ export function SocialFeedPage() {
         open={Boolean(reportTarget)}
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+      />
+
+      <SocialDeletePostDialog
+        open={Boolean(deleteTarget)}
+        isDeleting={deleteMutation.isPending}
+        errorMessage={deleteError}
+        onConfirm={handleConfirmDeletePost}
+        onClose={() => {
+          if (!deleteMutation.isPending) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
       />
     </AppShell>
   )
