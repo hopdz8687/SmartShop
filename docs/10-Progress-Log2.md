@@ -573,3 +573,31 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-03 – Soft Delete & Admin Safety
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai & rà soát:**
+  - Rà soát `SocialPostService.deletePost(...)` và `SocialModerationService.moderatePost(...)`:
+    - `SocialPostService.deletePost` đã thực thi đúng Soft Delete (`status = DELETED`, `deleted_at = now`), lock `FOR UPDATE`, kiểm tra `401 UNAUTHORIZED` / `403 ACCESS_DENIED` / `404 POST_NOT_FOUND`, detach `SOCIAL_POST` media qua `MediaLinkService.detachMedia(...)` trong cùng transaction trước khi chuyển trạng thái `DELETED`, bảo toàn `social_posts`, `social_comments`, `social_post_reactions`, `social_reports` (gồm `PENDING`) và `social_moderation_logs`, không gọi trực tiếp `StorageProvider`.
+    - `SocialModerationService.moderatePost` đã thực thi đúng `HIDE` (`PUBLISHED -> HIDDEN`, không detach media, không tạo outbox, ghi log `HIDE`), `RESTORE` (`HIDDEN -> PUBLISHED`, giữ nguyên media, ghi log `RESTORE`), và chặn `HIDE`/`RESTORE` trên bài viết `DELETED` (`409 POST_ALREADY_DELETED`), `POST_ALREADY_HIDDEN`, `POST_NOT_HIDDEN`.
+  - Cập nhật `docs/22-Social-Feed-Design-Review.md` (mục `REV-10`): đồng bộ quyết định đã chốt (Soft Delete vẫn detach media ngay qua `MediaLinkService.detachMedia` + `MediaDeleteOutbox` kể cả khi có report `PENDING`, đồng thời giữ nguyên `social_reports` & `social_moderation_logs`).
+  - Bổ sung integration tests trên MariaDB:
+    - `SocialPostMediaIntegrationTest.adminHideAndRestorePreserveMediaAndRejectDeletedPostModeration`
+    - `SocialPostMediaIntegrationTest.deletePostPreservesSharedMediaAndHistoricalCommentsReactionsReportsLogs`
+    - `SocialUpgradeFoundationIntegrationTest.deletePostRollsBackMediaDetachWhenStatusUpdateFails`
+- **File đã chỉnh sửa:**
+  - `docs/22-Social-Feed-Design-Review.md`
+  - `backend/src/test/java/com/smartshop/modules/social/SocialPostMediaIntegrationTest.java`
+  - `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialPostIntegrationTest,SocialPostMediaIntegrationTest,SocialModerationIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest,MediaLinkServiceIntegrationTest"`:
+    - Tổng: **`Tests run: 43, Failures: 3, Errors: 0, Skipped: 0`**.
+    - `SocialPostMediaIntegrationTest` (`6/6`), `SocialCommentIntegrationTest`, `SocialUpgradeFoundationIntegrationTest`, `MediaLinkServiceIntegrationTest` pass hoàn toàn.
+    - 3 failure trên `GET /api/v1/social/feed` (`503` thay vì `200`) thuộc `SocialModerationIntegrationTest.directPostAndFourLevelCommentModerationAndBatchRestore` (1) và `SocialPostIntegrationTest` (2) do DB dev `smartshop_dev` đang có 3 bài đăng dev (`id = 1, 2, 4`) gắn `ATTACHED` media trong khi môi trường test chạy với `app.media.r2.enabled=false` (`UnconfiguredStorageProvider`) và 2 class test đó không mock `StorageProvider`.
+  - `git diff --check -- backend docs/10-Progress-Log2.md docs/22-Social-Feed-Design-Review.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

@@ -72,9 +72,9 @@
 #### REV-10 (Medium) – Xung đột giữa Soft Delete bài viết (detach media) và Report đang `PENDING`
 - **Căn cứ**: `docs/20` mục 3.8 & mục 7 ("Không để thao tác xóa nội dung làm mất dữ liệu kiểm toán cần thiết"); `docs/21` mục D.3 & F.1.
 - **Vấn đề**: Nếu user xóa bài viết ngay sau khi bị report, `MediaLinkService.detachMedia(...)` sẽ đẩy toàn bộ media vào `media_delete_outbox` và xóa file vật lý trên R2, khiến ADMIN không còn xem được bằng chứng media khi xử lý report `PENDING`.
-- **Phương án đề xuất & lý do**:
-  - Nếu bài viết **không** có report `PENDING`: detach & xóa media qua `MediaLinkService.detachMedia` bình thường để tiết kiệm dung lượng R2.
-  - Nếu bài viết **đang có report `PENDING`**: cần chốt với người dùng xem có giữ `snapshot_protected = true` (hoặc tạm hoãn detach media cho tới khi ADMIN xử lý xong report) hay chấp nhận xóa media khi tác giả tự xóa bài.
+- **Quyết định đã chốt (LOCKED)**:
+  - Áp dụng **Soft Delete** (`status = 'DELETED'`, `deleted_at = now`) cho bài viết; không hard delete `social_posts`, `social_comments`, `social_reports` hoặc `social_moderation_logs`.
+  - Khi tác giả xóa bài viết (kể cả khi đang có report `PENDING`), vẫn gọi `MediaLinkService.detachMedia(...)` ngay trong cùng transaction để đưa media không còn tham chiếu hợp lệ vào `media_delete_outbox` và dọn trên Cloudflare R2, đồng thời bảo toàn nguyên vẹn `social_reports` (bao gồm report `PENDING`) và `social_moderation_logs` để phục vụ kiểm toán.
 
 #### REV-12 (Low) – Ràng buộc `author_store_id` theo `author_identity_type`
 - **Căn cứ**: `docs/21` mục D.2 bảng `social_posts` và `social_comments`.

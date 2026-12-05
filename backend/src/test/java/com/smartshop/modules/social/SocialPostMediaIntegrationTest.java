@@ -48,6 +48,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -121,6 +122,18 @@ class SocialPostMediaIntegrationTest {
             }
 
             if (!allPostIds.isEmpty()) {
+                for (Long postId : allPostIds) {
+                    jdbcTemplate.update(
+                        "DELETE FROM social_moderation_logs WHERE target_type = 'POST' AND target_id = ?",
+                        postId
+                    );
+                    jdbcTemplate.update("DELETE FROM social_post_reactions WHERE post_id = ?", postId);
+                    jdbcTemplate.update(
+                        "DELETE FROM social_comments WHERE post_id = ? AND parent_comment_id IS NOT NULL",
+                        postId
+                    );
+                    jdbcTemplate.update("DELETE FROM social_comments WHERE post_id = ?", postId);
+                }
                 List<MediaLink> links = mediaLinkRepository.findByEntityTypeAndEntityIdIn(
                     MediaEntityType.SOCIAL_POST,
                     allPostIds
@@ -510,5 +523,189 @@ class SocialPostMediaIntegrationTest {
             reportId
         );
         assertThat(remainingReports).isEqualTo(1);
+    }
+
+    @Test
+    void adminHideAndRestorePreserveMediaAndRejectDeletedPostModeration() throws Exception {
+        User author = createUser("CUSTOMER", "Post Author");
+        User admin = createUser("ADMIN", "Admin Moderator");
+        String tAuthor = tokenFor(author, "CUSTOMER");
+        String tAdmin = tokenFor(admin, "ADMIN");
+
+        Long imgId = uploadSocialImage(tAuthor);
+        MvcResult createRes = mockMvc.perform(post("/api/v1/social/posts")
+                .header("Authorization", "Bearer " + tAuthor)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Post with media for HIDE/RESTORE",
+                    "mediaIds", List.of(imgId)
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        Long postId = objectMapper.readTree(createRes.getResponse().getContentAsString()).path("data").path("id").asLong();
+        createdPostIds.add(postId);
+
+        // 1. Admin HIDE -> HIDDEN, media remains ATTACHED, no outbox
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + postId + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"HIDE\",\"reason\":\"Review media\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.action").value("HIDE"))
+            .andExpect(jsonPath("$.data.statusBefore").value("PUBLISHED"))
+            .andExpect(jsonPath("$.data.statusAfter").value("HIDDEN"));
+
+        assertThat(mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.SOCIAL_POST, postId)).hasSize(1);
+        assertThat(mediaFileRepository.findById(imgId).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(imgId)).isFalse();
+
+        // 2. Admin RESTORE -> PUBLISHED, media still ATTACHED, post returns to public feed
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + postId + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"RESTORE\",\"reason\":\"Cleared\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.action").value("RESTORE"))
+            .andExpect(jsonPath("$.data.statusBefore").value("HIDDEN"))
+            .andExpect(jsonPath("$.data.statusAfter").value("PUBLISHED"));
+
+        assertThat(mediaFileRepository.findById(imgId).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        mockMvc.perform(get("/api/v1/social/feed").param("size", "20"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(postId.intValue())));
+
+        // 3. Author soft deletes post -> DELETED + deletedAt + media detached & outbox created
+        mockMvc.perform(delete("/api/v1/social/posts/" + postId)
+                .header("Authorization", "Bearer " + tAuthor))
+            .andExpect(status().isOk());
+
+        SocialPost deletedPost = socialPostRepository.findById(postId).orElseThrow();
+        assertThat(deletedPost.getStatus()).isEqualTo(SocialPostStatus.DELETED);
+        assertThat(deletedPost.getDeletedAt()).isNotNull();
+        assertThat(mediaFileRepository.findById(imgId).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(imgId)).isTrue();
+
+        // 4. Admin cannot HIDE or RESTORE a DELETED post -> 409 POST_ALREADY_DELETED
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + postId + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"HIDE\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("POST_ALREADY_DELETED"));
+
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + postId + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"RESTORE\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("POST_ALREADY_DELETED"));
+    }
+
+    @Test
+    void deletePostPreservesSharedMediaAndHistoricalCommentsReactionsReportsLogs() throws Exception {
+        User author = createUser("CUSTOMER", "Author");
+        User otherUser = createUser("CUSTOMER", "Other User");
+        User admin = createUser("ADMIN", "Admin");
+        String tAuthor = tokenFor(author, "CUSTOMER");
+        String tOther = tokenFor(otherUser, "CUSTOMER");
+        String tAdmin = tokenFor(admin, "ADMIN");
+
+        Long soleMediaId = uploadSocialImage(tAuthor);
+        Long sharedMediaId = uploadSocialImage(tAuthor);
+
+        MvcResult post1Res = mockMvc.perform(post("/api/v1/social/posts")
+                .header("Authorization", "Bearer " + tAuthor)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Post 1 with sole and shared media",
+                    "mediaIds", List.of(soleMediaId, sharedMediaId)
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        Long post1Id = objectMapper.readTree(post1Res.getResponse().getContentAsString()).path("data").path("id").asLong();
+        createdPostIds.add(post1Id);
+
+        MvcResult post2Res = mockMvc.perform(post("/api/v1/social/posts")
+                .header("Authorization", "Bearer " + tAuthor)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "content", "Post 2 sharing reference"
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+        Long post2Id = objectMapper.readTree(post2Res.getResponse().getContentAsString()).path("data").path("id").asLong();
+        createdPostIds.add(post2Id);
+
+        // Add another valid MediaLink on sharedMediaId for post2
+        mediaLinkRepository.saveAndFlush(MediaLink.builder()
+            .media(mediaFileRepository.findById(sharedMediaId).orElseThrow())
+            .entityType(MediaEntityType.SOCIAL_POST)
+            .entityId(post2Id)
+            .displayOrder(0)
+            .build());
+
+        // Add reaction, comment, PENDING report, and moderation log on post1
+        mockMvc.perform(put("/api/v1/social/posts/" + post1Id + "/reaction")
+                .header("Authorization", "Bearer " + tOther)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reactionType\":\"LIKE\"}"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/social/posts/" + post1Id + "/comments")
+                .header("Authorization", "Bearer " + tOther)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Historical comment\"}"))
+            .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + post1Id + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"HIDE\",\"reason\":\"Temp hide\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/admin/social/posts/" + post1Id + "/moderate")
+                .header("Authorization", "Bearer " + tAdmin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"RESTORE\",\"reason\":\"Restore\"}"))
+            .andExpect(status().isOk());
+
+        jdbcTemplate.update(
+            "INSERT INTO social_reports (target_type, target_id, reporter_user_id, reason_code, status) VALUES ('POST', ?, ?, 'SPAM', 'PENDING')",
+            post1Id, otherUser.getId()
+        );
+        Long reportId = jdbcTemplate.queryForObject(
+            "SELECT id FROM social_reports WHERE target_type = 'POST' AND target_id = ? AND reporter_user_id = ?",
+            Long.class,
+            post1Id, otherUser.getId()
+        );
+        createdReportIds.add(reportId);
+
+        // Author soft-deletes post1
+        mockMvc.perform(delete("/api/v1/social/posts/" + post1Id)
+                .header("Authorization", "Bearer " + tAuthor))
+            .andExpect(status().isOk());
+
+        // soleMediaId -> detached, PENDING_DELETE, outbox created
+        assertThat(mediaFileRepository.findById(soleMediaId).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(soleMediaId)).isTrue();
+
+        // sharedMediaId -> link to post1 removed, but stays ATTACHED with NO outbox because post2 still links it
+        assertThat(mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.SOCIAL_POST, post1Id)).isEmpty();
+        assertThat(mediaLinkRepository.existsByMediaId(sharedMediaId)).isTrue();
+        assertThat(mediaFileRepository.findById(sharedMediaId).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(sharedMediaId)).isFalse();
+
+        // Historical rows remain intact in DB
+        assertThat(socialPostRepository.findById(post1Id)).isPresent();
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_comments WHERE post_id = ?", Integer.class, post1Id)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_post_reactions WHERE post_id = ?", Integer.class, post1Id)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_reports WHERE id = ? AND status = 'PENDING'", Integer.class, reportId)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_moderation_logs WHERE target_type = 'POST' AND target_id = ?",
+            Integer.class, post1Id)).isEqualTo(2);
     }
 }

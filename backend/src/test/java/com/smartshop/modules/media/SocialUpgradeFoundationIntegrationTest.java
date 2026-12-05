@@ -26,6 +26,7 @@ import com.smartshop.modules.social.entity.SocialReactionType;
 import com.smartshop.modules.social.repository.SocialCommentReactionRepository;
 import com.smartshop.modules.social.repository.SocialCommentRepository;
 import com.smartshop.modules.social.repository.SocialPostRepository;
+import com.smartshop.modules.social.service.SocialPostService;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -52,6 +53,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
@@ -61,8 +63,11 @@ class SocialUpgradeFoundationIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
-    @Autowired
+    @MockitoSpyBean
     private SocialPostRepository socialPostRepository;
+
+    @Autowired
+    private SocialPostService socialPostService;
 
     @Autowired
     private SocialCommentRepository socialCommentRepository;
@@ -848,6 +853,50 @@ class SocialUpgradeFoundationIntegrationTest {
         assertThat(mediaFileRepository.findById(replyMedia.getId()).orElseThrow().getStatus())
             .isEqualTo(MediaStatus.ATTACHED);
         assertThat(outboxRepository.findByMediaId(replyMedia.getId())).isEmpty();
+    }
+
+    @Test
+    void deletePostRollsBackMediaDetachWhenStatusUpdateFails() {
+        SocialPost post = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(author)
+            .content("Post for rollback test")
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+
+        MediaFile postMedia = createPendingAttachMedia(
+            author,
+            MediaPurpose.SOCIAL_POST,
+            MediaType.IMAGE,
+            "image/jpeg"
+        );
+        mediaLinkService.attachMedia(
+            author.getId(),
+            MediaEntityType.SOCIAL_POST,
+            post.getId(),
+            List.of(new MediaAttachItem(postMedia.getId(), 0))
+        );
+
+        doThrow(new DataAccessResourceFailureException("Simulated failure saving deleted post"))
+            .when(socialPostRepository)
+            .saveAndFlush(any(SocialPost.class));
+
+        try {
+            assertThatThrownBy(() -> socialPostService.deletePost(author.getId(), post.getId()))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        } finally {
+            reset(socialPostRepository);
+        }
+
+        SocialPost persisted = socialPostRepository.findById(post.getId()).orElseThrow();
+        assertThat(persisted.getStatus()).isEqualTo(SocialPostStatus.PUBLISHED);
+        assertThat(persisted.getDeletedAt()).isNull();
+        assertThat(mediaLinkRepository.existsByMediaId(postMedia.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(postMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.findByMediaId(postMedia.getId())).isEmpty();
+
+        // Clean up test post so public feed tests without mocked StorageProvider do not hydrate it
+        socialPostService.deletePost(author.getId(), post.getId());
     }
 
     private MediaFile createPendingAttachMedia(
