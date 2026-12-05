@@ -372,3 +372,28 @@
 - **Kiểm tra đã thực hiện & kết quả:**
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,VideoPersistenceIntegrationTest,SocialCommentIntegrationTest"` (chạy trên MariaDB thực tế với Flyway V15): `Tests run: 26, Failures: 0, Errors: 0, Skipped: 0` (BUILD SUCCESS).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-01-FIX – Preserve Video Deletion Compatibility
+
+- **Ngày thực hiện:** 2026-12-05
+- **Vấn đề đã khắc phục:**
+  - Migration V15 thêm FK `video_comment_likes.comment_id -> video_comments.id` và `video_comments.parent_comment_id -> video_comments.id`, khiến `VideoService.deleteVideo()` và `VideoInteractionService.deleteComment()` có nguy cơ vi phạm FK khi xóa `video_comments` trước khi xóa `video_comment_likes` (hoặc xóa root comment trước reply).
+- **Nội dung đã triển khai:**
+  - Bổ sung `VideoCommentLikeRepository.deleteByVideoId(Long videoId)` và `VideoCommentRepository.deleteRepliesByVideoId(Long videoId)`.
+  - Cập nhật `VideoService.deleteVideo()`: trong cùng `@Transactional`, thực hiện xóa `video_comment_likes` theo `videoId`, xóa reply `video_comments` (`parent_comment_id IS NOT NULL`), sau đó mới xóa `video_comments` và `videos`; vẫn giữ nguyên luồng `mediaLinkService.detachMedia` + `media_delete_outbox`.
+  - Cập nhật `VideoInteractionService.deleteComment()`: xóa `video_comment_likes` theo `commentId` trước khi xóa `VideoComment`.
+  - Bổ sung regression integration tests trong `SocialUpgradeFoundationIntegrationTest` cho các kịch bản: xóa video có comment chưa like, xóa video có nhiều comment (gồm root + reply) có likes và media cleanup outbox, và xóa comment đơn lẻ đã có like.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentLikeRepository.java`
+  - `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentRepository.java`
+  - `backend/src/main/java/com/smartshop/modules/video/service/VideoService.java`
+  - `backend/src/main/java/com/smartshop/modules/video/service/VideoInteractionService.java`
+  - `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaValidationServiceTest,MediaLinkServiceIntegrationTest,SocialCommentIntegrationTest"`: **`Tests run: 33, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

@@ -31,6 +31,7 @@ import com.smartshop.modules.video.dto.VideoProductSummary;
 import com.smartshop.modules.video.dto.VideoPublisherSummary;
 import com.smartshop.modules.video.dto.VideoResponse;
 import com.smartshop.modules.video.entity.Video;
+import com.smartshop.modules.video.repository.VideoCommentLikeRepository;
 import com.smartshop.modules.video.repository.VideoCommentRepository;
 import com.smartshop.modules.video.repository.VideoLikeRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
@@ -64,6 +65,7 @@ public class VideoService {
     private final VideoRepository videoRepository;
     private final VideoLikeRepository videoLikeRepository;
     private final VideoCommentRepository videoCommentRepository;
+    private final VideoCommentLikeRepository videoCommentLikeRepository;
     private final UserRepository userRepository;
     private final ProductService productService;
     private final ProductVariantRepository productVariantRepository;
@@ -76,6 +78,7 @@ public class VideoService {
         VideoRepository videoRepository,
         VideoLikeRepository videoLikeRepository,
         VideoCommentRepository videoCommentRepository,
+        VideoCommentLikeRepository videoCommentLikeRepository,
         UserRepository userRepository,
         ProductService productService,
         ProductVariantRepository productVariantRepository,
@@ -87,6 +90,7 @@ public class VideoService {
         this.videoRepository = videoRepository;
         this.videoLikeRepository = videoLikeRepository;
         this.videoCommentRepository = videoCommentRepository;
+        this.videoCommentLikeRepository = videoCommentLikeRepository;
         this.userRepository = userRepository;
         this.productService = productService;
         this.productVariantRepository = productVariantRepository;
@@ -208,6 +212,8 @@ public class VideoService {
         }
 
         videoLikeRepository.deleteByVideoId(videoId);
+        videoCommentLikeRepository.deleteByVideoId(videoId);
+        videoCommentRepository.deleteRepliesByVideoId(videoId);
         videoCommentRepository.deleteByVideoId(videoId);
         videoRepository.delete(video);
         videoRepository.flush();

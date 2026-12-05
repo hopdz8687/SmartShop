@@ -22,6 +22,10 @@ public interface VideoCommentRepository extends JpaRepository<VideoComment, Long
     Page<VideoComment> findByVideoIdOrderByCreatedAtAscIdAsc(Long videoId, Pageable pageable);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM VideoComment vc WHERE vc.video.id = :videoId AND vc.parentCommentId IS NOT NULL")
+    int deleteRepliesByVideoId(@Param("videoId") Long videoId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM VideoComment vc WHERE vc.video.id = :videoId")
     int deleteByVideoId(@Param("videoId") Long videoId);
 

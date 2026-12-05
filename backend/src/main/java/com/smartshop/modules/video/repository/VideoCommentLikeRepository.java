@@ -32,6 +32,15 @@ public interface VideoCommentLikeRepository extends JpaRepository<VideoCommentLi
     @Query("DELETE FROM VideoCommentLike vcl WHERE vcl.comment.id IN :commentIds")
     int deleteByCommentIdIn(@Param("commentIds") Collection<Long> commentIds);
 
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        DELETE FROM VideoCommentLike vcl
+        WHERE vcl.comment.id IN (
+            SELECT vc.id FROM VideoComment vc WHERE vc.video.id = :videoId
+        )
+        """)
+    int deleteByVideoId(@Param("videoId") Long videoId);
+
     long countByCommentId(Long commentId);
 
     @Query("""

@@ -35,6 +35,8 @@ import com.smartshop.modules.video.entity.VideoCommentLike;
 import com.smartshop.modules.video.repository.VideoCommentLikeRepository;
 import com.smartshop.modules.video.repository.VideoCommentRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
+import com.smartshop.modules.video.service.VideoInteractionService;
+import com.smartshop.modules.video.service.VideoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,6 +89,12 @@ class SocialUpgradeFoundationIntegrationTest {
 
     @Autowired
     private MediaLinkService mediaLinkService;
+
+    @Autowired
+    private VideoService videoService;
+
+    @Autowired
+    private VideoInteractionService videoInteractionService;
 
     private User author;
     private User otherUser;
@@ -323,6 +331,115 @@ class SocialUpgradeFoundationIntegrationTest {
         assertThat(vcLinks).hasSize(1);
         assertThat(mediaFileRepository.findById(vcVideo.getId()).orElseThrow().getStatus())
             .isEqualTo(MediaStatus.ATTACHED);
+    }
+
+    @Test
+    void deleteVideoDeletesUnlikedCommentsAndLikedCommentTreesWithMediaCleanup() {
+        // 1. Video with unliked comment
+        Video videoWithUnlikedComment = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video with unliked comment")
+            .build());
+        VideoComment unlikedComment = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(videoWithUnlikedComment)
+            .user(otherUser)
+            .content("Unliked comment")
+            .build());
+
+        videoService.deleteVideo(author.getId(), videoWithUnlikedComment.getId());
+
+        assertThat(videoRepository.findById(videoWithUnlikedComment.getId())).isEmpty();
+        assertThat(videoCommentRepository.findById(unlikedComment.getId())).isEmpty();
+
+        // 2. Video with attached media, multiple comments (root + reply), and comment likes
+        Video videoWithLikedComments = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video with liked comments")
+            .build());
+        MediaFile attachedVideoMedia = createPendingAttachMedia(
+            author,
+            MediaPurpose.VIDEO_SHOPPING,
+            MediaType.VIDEO,
+            "video/mp4"
+        );
+        mediaLinkService.attachMedia(
+            author.getId(),
+            MediaEntityType.VIDEO,
+            videoWithLikedComments.getId(),
+            List.of(new MediaAttachItem(attachedVideoMedia.getId(), 0))
+        );
+
+        VideoComment root1 = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(videoWithLikedComments)
+            .user(author)
+            .content("Root comment 1")
+            .build());
+        VideoComment reply1 = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(videoWithLikedComments)
+            .user(otherUser)
+            .parentCommentId(root1.getId())
+            .depth(1)
+            .content("Reply to root 1")
+            .build());
+        VideoComment root2 = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(videoWithLikedComments)
+            .user(otherUser)
+            .content("Root comment 2")
+            .build());
+
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder()
+            .comment(root1)
+            .user(otherUser)
+            .build());
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder()
+            .comment(reply1)
+            .user(author)
+            .build());
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder()
+            .comment(root2)
+            .user(author)
+            .build());
+
+        videoService.deleteVideo(author.getId(), videoWithLikedComments.getId());
+
+        assertThat(videoRepository.findById(videoWithLikedComments.getId())).isEmpty();
+        assertThat(videoCommentRepository.countByVideoId(videoWithLikedComments.getId())).isZero();
+        assertThat(videoCommentLikeRepository.countByCommentId(root1.getId())).isZero();
+        assertThat(videoCommentLikeRepository.countByCommentId(reply1.getId())).isZero();
+        assertThat(videoCommentLikeRepository.countByCommentId(root2.getId())).isZero();
+        assertThat(mediaLinkRepository.existsByMediaId(attachedVideoMedia.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(attachedVideoMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.findByMediaId(attachedVideoMedia.getId()))
+            .isPresent()
+            .get()
+            .extracting(o -> o.getStatus())
+            .isEqualTo(MediaDeleteOutboxStatus.PENDING);
+    }
+
+    @Test
+    void deleteSingleVideoCommentDeletesCommentLikesFirst() {
+        Video video = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video for single comment delete")
+            .build());
+
+        VideoComment comment = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(otherUser)
+            .content("Liked single comment")
+            .build());
+
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder()
+            .comment(comment)
+            .user(author)
+            .build());
+
+        videoInteractionService.deleteComment(otherUser.getId(), video.getId(), comment.getId());
+
+        assertThat(videoCommentLikeRepository.countByCommentId(comment.getId())).isZero();
+        assertThat(videoCommentRepository.findById(comment.getId())).isEmpty();
+        assertThat(videoRepository.findById(video.getId())).isPresent();
     }
 
     private MediaFile createPendingAttachMedia(

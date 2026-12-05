@@ -11,6 +11,7 @@ import com.smartshop.modules.video.dto.VideoLikeResponse;
 import com.smartshop.modules.video.dto.VideoPublisherSummary;
 import com.smartshop.modules.video.entity.Video;
 import com.smartshop.modules.video.entity.VideoComment;
+import com.smartshop.modules.video.repository.VideoCommentLikeRepository;
 import com.smartshop.modules.video.repository.VideoCommentRepository;
 import com.smartshop.modules.video.repository.VideoLikeRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 @Service
 public class VideoInteractionService {
@@ -36,17 +38,20 @@ public class VideoInteractionService {
     private final VideoRepository videoRepository;
     private final VideoLikeRepository videoLikeRepository;
     private final VideoCommentRepository videoCommentRepository;
+    private final VideoCommentLikeRepository videoCommentLikeRepository;
     private final UserRepository userRepository;
 
     public VideoInteractionService(
         VideoRepository videoRepository,
         VideoLikeRepository videoLikeRepository,
         VideoCommentRepository videoCommentRepository,
+        VideoCommentLikeRepository videoCommentLikeRepository,
         UserRepository userRepository
     ) {
         this.videoRepository = videoRepository;
         this.videoLikeRepository = videoLikeRepository;
         this.videoCommentRepository = videoCommentRepository;
+        this.videoCommentLikeRepository = videoCommentLikeRepository;
         this.userRepository = userRepository;
     }
 
@@ -149,6 +154,7 @@ public class VideoInteractionService {
             );
         }
 
+        videoCommentLikeRepository.deleteByCommentIdIn(List.of(commentId));
         videoCommentRepository.delete(comment);
         videoCommentRepository.flush();
     }
