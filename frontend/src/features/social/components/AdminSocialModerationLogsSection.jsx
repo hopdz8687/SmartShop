@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
@@ -114,6 +114,17 @@ export function AdminSocialModerationLogsSection() {
   const totalPages = pageData?.totalPages ?? 0
   const effectivePage =
     totalPages > 0 ? Math.min(pageData?.number ?? page, totalPages - 1) : 0
+
+  useEffect(() => {
+    if (!pageData || logsQuery.isFetching) return undefined
+    const targetPage = totalPages > 0 ? Math.min(page, totalPages - 1) : 0
+    if (page === targetPage) return undefined
+
+    const frameId = window.requestAnimationFrame(() => {
+      setPage(targetPage)
+    })
+    return () => window.cancelAnimationFrame(frameId)
+  }, [logsQuery.isFetching, page, pageData, totalPages])
 
   const hasAppliedFilters = Boolean(
     appliedFilters.targetType || appliedFilters.targetId || appliedFilters.actorUserId,
