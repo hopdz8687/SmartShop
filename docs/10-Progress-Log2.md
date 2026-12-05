@@ -556,3 +556,20 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-02B-FIX-2 – Assert Service HTTP Status Explicitly
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Trong `VideoCommentLikeIntegrationTest.rejectsGuestInactiveDeletedUsersMissingCommentAndWrongVideo()`, bổ sung assertion `HttpStatus.NOT_FOUND` (cùng `ResourceNotFoundException` và `errorCode = "USER_NOT_FOUND"`) cho cả hai trường hợp `lockedUser.getId()` và `deletedUser.getId()` ở tầng Service (`VideoInteractionService.likeComment()`).
+  - Giữ nguyên assertion HTTP `401 UNAUTHORIZED` ở tầng `MockMvc` và không thay đổi implementation.
+- **File đã chỉnh sửa:**
+  - `backend/src/test/java/com/smartshop/modules/video/VideoCommentLikeIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

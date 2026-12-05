@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
@@ -255,8 +256,11 @@ class VideoCommentLikeIntegrationTest {
             commentOnVideo1.getId()
         ))
             .isInstanceOf(ResourceNotFoundException.class)
-            .extracting(ex -> ((ResourceNotFoundException) ex).getErrorCode())
-            .isEqualTo("USER_NOT_FOUND");
+            .satisfies(ex -> {
+                ResourceNotFoundException rnf = (ResourceNotFoundException) ex;
+                assertThat(rnf.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                assertThat(rnf.getErrorCode()).isEqualTo("USER_NOT_FOUND");
+            });
 
         assertThatThrownBy(() -> videoInteractionService.likeComment(
             deletedUser.getId(),
@@ -264,8 +268,11 @@ class VideoCommentLikeIntegrationTest {
             commentOnVideo1.getId()
         ))
             .isInstanceOf(ResourceNotFoundException.class)
-            .extracting(ex -> ((ResourceNotFoundException) ex).getErrorCode())
-            .isEqualTo("USER_NOT_FOUND");
+            .satisfies(ex -> {
+                ResourceNotFoundException rnf = (ResourceNotFoundException) ex;
+                assertThat(rnf.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+                assertThat(rnf.getErrorCode()).isEqualTo("USER_NOT_FOUND");
+            });
 
         // Non-existent comment -> 404 VIDEO_COMMENT_NOT_FOUND
         mockMvc.perform(post("/api/v1/videos/" + video1.getId() + "/comments/999999999/likes")
