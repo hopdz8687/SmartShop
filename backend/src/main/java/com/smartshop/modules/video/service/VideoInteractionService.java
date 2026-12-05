@@ -8,6 +8,7 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.video.dto.CreateVideoCommentRequest;
+import com.smartshop.modules.video.dto.VideoCommentLikeResponse;
 import com.smartshop.modules.video.dto.VideoCommentResponse;
 import com.smartshop.modules.video.dto.VideoLikeResponse;
 import com.smartshop.modules.video.dto.VideoPublisherSummary;
@@ -178,6 +179,51 @@ public class VideoInteractionService {
         }
         videoCommentRepository.delete(comment);
         videoCommentRepository.flush();
+    }
+
+    @Transactional
+    public VideoCommentLikeResponse likeComment(Long userId, Long videoId, Long commentId) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
+        lockCommentForVideo(videoId, commentId);
+        requireActiveUser(userId);
+
+        videoCommentLikeRepository.insertIgnore(commentId, userId, LocalDateTime.now(APP_ZONE));
+
+        long likeCount = videoCommentLikeRepository.countByCommentId(commentId);
+        return VideoCommentLikeResponse.builder()
+            .commentId(commentId)
+            .likedByMe(true)
+            .likeCount(likeCount)
+            .build();
+    }
+
+    @Transactional
+    public VideoCommentLikeResponse unlikeComment(Long userId, Long videoId, Long commentId) {
+        if (userId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
+        lockCommentForVideo(videoId, commentId);
+        requireActiveUser(userId);
+
+        videoCommentLikeRepository.deleteByCommentIdAndUserId(commentId, userId);
+
+        long likeCount = videoCommentLikeRepository.countByCommentId(commentId);
+        return VideoCommentLikeResponse.builder()
+            .commentId(commentId)
+            .likedByMe(false)
+            .likeCount(likeCount)
+            .build();
+    }
+
+    private VideoComment lockCommentForVideo(Long videoId, Long commentId) {
+        VideoComment comment = videoCommentRepository.lockByIdForUpdate(commentId)
+            .orElseThrow(() -> new ResourceNotFoundException("VIDEO_COMMENT_NOT_FOUND", "Comment not found"));
+        if (!comment.getVideo().getId().equals(videoId)) {
+            throw new ResourceNotFoundException("VIDEO_COMMENT_NOT_FOUND", "Comment not found");
+        }
+        return comment;
     }
 
     private User requireActiveUser(Long userId) {

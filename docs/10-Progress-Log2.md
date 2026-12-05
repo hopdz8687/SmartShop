@@ -510,3 +510,31 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-02B – Video Comment Likes API
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo DTO `VideoCommentLikeResponse` (`commentId`, `likedByMe`, `likeCount`).
+  - Bổ sung `likeComment(userId, videoId, commentId)` và `unlikeComment(userId, videoId, commentId)` vào `VideoInteractionService` (`@Transactional`):
+    - Kiểm tra `userId == null` (`401 UNAUTHORIZED`) trước.
+    - Khóa comment bằng `VideoCommentRepository.lockByIdForUpdate(commentId)` và xác minh comment thuộc đúng `videoId` (`404 VIDEO_COMMENT_NOT_FOUND` nếu không tồn tại hoặc sai video) trước khi gọi `requireActiveUser(userId)` (lock-before-consistent-read).
+    - `likeComment` dùng `VideoCommentLikeRepository.insertIgnore(...)` bảo đảm idempotency và chống duplicate; `unlikeComment` dùng `deleteByCommentIdAndUserId(...)` (idempotent khi chưa like).
+    - Cả hai đếm lại `likeCount` thực tế từ `VideoCommentLikeRepository.countByCommentId(commentId)`.
+  - Bổ sung 2 endpoint vào `VideoController`:
+    - `POST /api/v1/videos/{videoId}/comments/{commentId}/likes`
+    - `DELETE /api/v1/videos/{videoId}/comments/{commentId}/likes`
+  - Tạo `VideoCommentLikeIntegrationTest` kiểm tra toàn bộ các kịch bản trên MariaDB (like, repeat like, 2 user like, unlike không ảnh hưởng user khác, unlike khi chưa like, like lại sau unlike, guest 401, locked/deleted user, comment không tồn tại, comment thuộc video khác, concurrent likes).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/video/dto/VideoCommentLikeResponse.java`
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/video/VideoCommentLikeIntegrationTest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/service/VideoInteractionService.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/controller/VideoController.java`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

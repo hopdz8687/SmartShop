@@ -3,6 +3,7 @@ package com.smartshop.modules.video.controller;
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.video.dto.CreateVideoCommentRequest;
 import com.smartshop.modules.video.dto.CreateVideoRequest;
+import com.smartshop.modules.video.dto.VideoCommentLikeResponse;
 import com.smartshop.modules.video.dto.VideoCommentResponse;
 import com.smartshop.modules.video.dto.VideoFeedResponse;
 import com.smartshop.modules.video.dto.VideoLikeResponse;
@@ -145,5 +146,27 @@ public class VideoController {
         Long userId = currentUser != null ? currentUser.getUserId() : null;
         videoInteractionService.deleteComment(userId, videoId, commentId);
         return ResponseEntity.ok(ApiResponse.ok("Comment deleted successfully", null));
+    }
+
+    @PostMapping("/videos/{videoId}/comments/{commentId}/likes")
+    public ResponseEntity<ApiResponse<VideoCommentLikeResponse>> likeComment(
+        @PathVariable("videoId") Long videoId,
+        @PathVariable("commentId") Long commentId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long userId = currentUser != null ? currentUser.getUserId() : null;
+        VideoCommentLikeResponse response = videoInteractionService.likeComment(userId, videoId, commentId);
+        return ResponseEntity.ok(ApiResponse.ok("Video comment liked", response));
+    }
+
+    @DeleteMapping("/videos/{videoId}/comments/{commentId}/likes")
+    public ResponseEntity<ApiResponse<VideoCommentLikeResponse>> unlikeComment(
+        @PathVariable("videoId") Long videoId,
+        @PathVariable("commentId") Long commentId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long userId = currentUser != null ? currentUser.getUserId() : null;
+        VideoCommentLikeResponse response = videoInteractionService.unlikeComment(userId, videoId, commentId);
+        return ResponseEntity.ok(ApiResponse.ok("Video comment unliked", response));
     }
 }
