@@ -443,3 +443,31 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaValidationServiceTest"`: **`Tests run: 40, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-02A – Social Comment Reactions API
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo DTO `SocialCommentReactionSummaryResponse` (`commentId`, `myReaction`, `reactionCount`, `reactionBreakdown`).
+  - Tạo `SocialCommentReactionService`:
+    - `PUT /api/v1/social/comments/{commentId}/reaction`: tạo mới, đổi loại hoặc giữ nguyên reaction cho user hiện tại trên comment/reply có trạng thái `VISIBLE` thuộc bài viết `PUBLISHED`.
+    - `DELETE /api/v1/social/comments/{commentId}/reaction`: gỡ reaction của user hiện tại (idempotent nếu chưa reaction).
+    - Tái sử dụng `SocialReactionService.parseReactionType` (validate `SocialReactionType` trả `400 INVALID_REACTION_TYPE`), yêu cầu đăng nhập (`401`) và tài khoản `ACTIVE` chưa bị xóa.
+    - Khóa bi quan `socialCommentRepository.lockByIdForUpdate(commentId)` trước mọi truy vấn đọc và dùng `SocialCommentReactionRepository.upsertReaction` (`INSERT ... ON DUPLICATE KEY UPDATE`) trên unique constraint `uk_social_comment_reaction_comment_user` để tránh stale snapshot dưới `REPEATABLE READ` khi nhiều request đồng thời.
+  - Bổ sung 2 endpoint vào `SocialInteractionController`.
+  - Tạo `SocialCommentReactionIntegrationTest` kiểm tra đầy đủ 13 kịch bản trên MariaDB (đặt/đổi/idempotent/gỡ/gỡ lại, đa user, cùng loại reaction, guest 401, locked/deleted user, comment không tồn tại/HIDDEN/DELETED, post HIDDEN, invalid reactionType, và concurrent PUT).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/social/dto/SocialCommentReactionSummaryResponse.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/social/service/SocialCommentReactionService.java`
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/social/SocialCommentReactionIntegrationTest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/social/service/SocialReactionService.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/social/repository/SocialCommentReactionRepository.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/social/controller/SocialInteractionController.java`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

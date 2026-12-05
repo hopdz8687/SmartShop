@@ -6,10 +6,12 @@ import com.smartshop.modules.social.dto.CreateSocialReportRequest;
 import com.smartshop.modules.social.dto.CreateSocialShareRequest;
 import com.smartshop.modules.social.dto.PutSocialReactionRequest;
 import com.smartshop.modules.social.dto.SocialCommentNodeResponse;
+import com.smartshop.modules.social.dto.SocialCommentReactionSummaryResponse;
 import com.smartshop.modules.social.dto.SocialReactionSummaryResponse;
 import com.smartshop.modules.social.dto.SocialReportResponse;
 import com.smartshop.modules.social.dto.SocialShareResponse;
 import com.smartshop.modules.social.dto.UpdateSocialCommentRequest;
+import com.smartshop.modules.social.service.SocialCommentReactionService;
 import com.smartshop.modules.social.service.SocialCommentService;
 import com.smartshop.modules.social.service.SocialModerationService;
 import com.smartshop.modules.social.service.SocialReactionService;
@@ -35,17 +37,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class SocialInteractionController {
 
     private final SocialReactionService socialReactionService;
+    private final SocialCommentReactionService socialCommentReactionService;
     private final SocialCommentService socialCommentService;
     private final SocialShareService socialShareService;
     private final SocialModerationService socialModerationService;
 
     public SocialInteractionController(
         SocialReactionService socialReactionService,
+        SocialCommentReactionService socialCommentReactionService,
         SocialCommentService socialCommentService,
         SocialShareService socialShareService,
         SocialModerationService socialModerationService
     ) {
         this.socialReactionService = socialReactionService;
+        this.socialCommentReactionService = socialCommentReactionService;
         this.socialCommentService = socialCommentService;
         this.socialShareService = socialShareService;
         this.socialModerationService = socialModerationService;
@@ -125,6 +130,34 @@ public class SocialInteractionController {
         Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
         socialCommentService.deleteComment(actorUserId, commentId);
         return ResponseEntity.ok(ApiResponse.ok("Comment deleted successfully", null));
+    }
+
+    @PutMapping("/comments/{commentId}/reaction")
+    public ResponseEntity<ApiResponse<SocialCommentReactionSummaryResponse>> putCommentReaction(
+        @PathVariable("commentId") Long commentId,
+        @RequestBody(required = false) PutSocialReactionRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialCommentReactionSummaryResponse response = socialCommentReactionService.putReaction(
+            actorUserId,
+            commentId,
+            request
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Comment reaction updated", response));
+    }
+
+    @DeleteMapping("/comments/{commentId}/reaction")
+    public ResponseEntity<ApiResponse<SocialCommentReactionSummaryResponse>> deleteCommentReaction(
+        @PathVariable("commentId") Long commentId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        SocialCommentReactionSummaryResponse response = socialCommentReactionService.deleteReaction(
+            actorUserId,
+            commentId
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Comment reaction removed", response));
     }
 
     @PostMapping("/posts/{postId}/shares")

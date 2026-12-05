@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,24 @@ import java.util.Optional;
 public interface SocialCommentReactionRepository extends JpaRepository<SocialCommentReaction, Long> {
 
     Optional<SocialCommentReaction> findByCommentIdAndUserId(Long commentId, Long userId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+        value = """
+            INSERT INTO social_comment_reactions (comment_id, user_id, reaction_type, created_at, updated_at)
+            VALUES (:commentId, :userId, :reactionType, :now, :now)
+            ON DUPLICATE KEY UPDATE
+                reaction_type = VALUES(reaction_type),
+                updated_at = VALUES(updated_at)
+            """,
+        nativeQuery = true
+    )
+    int upsertReaction(
+        @Param("commentId") Long commentId,
+        @Param("userId") Long userId,
+        @Param("reactionType") String reactionType,
+        @Param("now") LocalDateTime now
+    );
 
     @Query("""
         SELECT r.reactionType, COUNT(r)

@@ -125,7 +125,7 @@ public class SocialReactionService {
         return map;
     }
 
-    private SocialReactionType parseReactionType(String rawType) {
+    public static SocialReactionType parseReactionType(String rawType) {
         if (rawType == null || rawType.isBlank()) {
             throw new BusinessException(
                 HttpStatus.BAD_REQUEST,
