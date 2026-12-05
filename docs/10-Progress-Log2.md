@@ -319,3 +319,22 @@
 - **Giới hạn kiểm thử:**
   - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live (route `/admin/social` chưa nối vào trang mới, thuộc `SOCIAL-FE-07.7`).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.7 – Route Integration & Final Verification
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Cập nhật import trong `frontend/src/routes/AppRouter.jsx` để `/admin/social` render `AdminSocialModerationPage` thật tại `@/features/social/pages/AdminSocialModerationPage` thay cho placeholder.
+  - Xác nhận `/admin/social` nằm trong `<ProtectedRoute allowedRoles={['ADMIN']} />`, menu Quản trị trong `navigationConfig.js` trỏ đúng `/admin/social`, trang chỉ bọc một `AppShell`, và toàn bộ tab Báo cáo (`PENDING`/`RESOLVED_HIDDEN`/`DISMISSED`, pagination, Handle Report, Direct Moderation `HIDE`/`RESTORE`) cùng tab Nhật ký kiểm duyệt (`targetType`/`targetId`/`actorUserId`, lazy fetch khi chọn tab, clamp out-of-range page) đều kết nối đúng hooks/API.
+- **File đã chỉnh sửa:**
+  - `frontend/src/routes/AppRouter.jsx`
+  - `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất tích hợp.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất tích hợp.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất tích hợp.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử E2E trực tiếp trên trình duyệt với backend live cho 9 kịch bản bàn giao Project Owner (phân quyền ADMIN/CUSTOMER/SELLER/Guest, điều hướng menu, lọc/phân trang Reports, `RESOLVE_HIDE`/`DISMISS`, Direct Moderation `HIDE`/`RESTORE` POST & COMMENT, lọc/phân trang Logs, loading/error/empty/dialog).
+- **Trạng thái:** Implementation completed – awaiting project owner review.
