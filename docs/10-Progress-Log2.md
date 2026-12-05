@@ -601,3 +601,27 @@
     - 3 failure trên `GET /api/v1/social/feed` (`503` thay vì `200`) thuộc `SocialModerationIntegrationTest.directPostAndFourLevelCommentModerationAndBatchRestore` (1) và `SocialPostIntegrationTest` (2) do DB dev `smartshop_dev` đang có 3 bài đăng dev (`id = 1, 2, 4`) gắn `ATTACHED` media trong khi môi trường test chạy với `app.media.r2.enabled=false` (`UnconfiguredStorageProvider`) và 2 class test đó không mock `StorageProvider`.
   - `git diff --check -- backend docs/10-Progress-Log2.md docs/22-Social-Feed-Design-Review.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-03-FIX – Isolate Integration Test Data
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Cô lập `SocialPostIntegrationTest` và `SocialModerationIntegrationTest` khỏi dữ liệu media có sẵn trong `smartshop_dev` khi chạy với `app.media.r2.enabled=false` bằng cách bổ sung `@MockitoBean private StorageProvider storageProvider;` và stub `storageProvider.buildPublicUrl(anyString())` trong `@BeforeEach` (cùng pattern của `SocialPostMediaIntegrationTest`), không xóa/sửa dữ liệu dev và không thay đổi production code.
+- **File đã chỉnh sửa:**
+  - `backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java`
+  - `backend/src/test/java/com/smartshop/modules/social/SocialModerationIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialPostIntegrationTest,SocialPostMediaIntegrationTest,SocialModerationIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest,MediaLinkServiceIntegrationTest"`:
+    - `MediaLinkServiceIntegrationTest`: `11/11` pass
+    - `SocialUpgradeFoundationIntegrationTest`: `13/13` pass
+    - `SocialCommentIntegrationTest`: `4/4` pass
+    - `SocialModerationIntegrationTest`: `5/5` pass
+    - `SocialPostIntegrationTest`: `4/4` pass
+    - `SocialPostMediaIntegrationTest`: `6/6` pass
+    - Tổng: **`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

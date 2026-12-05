@@ -1,5 +1,6 @@
 package com.smartshop.modules.social;
 
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.repository.SocialPostRepository;
@@ -21,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -34,6 +36,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -54,6 +58,9 @@ class SocialPostIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
 
+    @MockitoBean
+    private StorageProvider storageProvider;
+
     private MockMvc mockMvc;
     private final List<Long> createdPostIds = new ArrayList<>();
     private final List<Long> createdUserIds = new ArrayList<>();
@@ -63,6 +70,8 @@ class SocialPostIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
             .build();
+        when(storageProvider.buildPublicUrl(anyString()))
+            .thenAnswer(inv -> "https://cdn.smartshop.test/" + inv.getArgument(0, String.class));
     }
 
     @AfterEach

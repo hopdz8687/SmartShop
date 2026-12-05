@@ -1,5 +1,6 @@
 package com.smartshop.modules.social;
 
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.social.entity.SocialComment;
 import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialModerationAction;
@@ -31,6 +32,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -53,6 +55,8 @@ import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -75,6 +79,9 @@ class SocialModerationIntegrationTest {
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
 
+    @MockitoBean
+    private StorageProvider storageProvider;
+
     private MockMvc mockMvc;
     private final List<Long> createdPostIds = new ArrayList<>();
     private final List<Long> createdCommentIds = new ArrayList<>();
@@ -85,6 +92,8 @@ class SocialModerationIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
             .build();
+        when(storageProvider.buildPublicUrl(anyString()))
+            .thenAnswer(inv -> "https://cdn.smartshop.test/" + inv.getArgument(0, String.class));
     }
 
     @AfterEach
