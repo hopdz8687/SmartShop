@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { AlertCircle, CheckCircle2, Flag, Loader2, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -13,10 +13,22 @@ import { cn } from '@/lib/utils'
 
 const MAX_REASON_DETAIL_LENGTH = 1000
 const REPORT_REASON_ENTRIES = Object.entries(SOCIAL_REPORT_REASON_LABELS)
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])'
+
+function getFocusableElements(container) {
+  if (!container) return []
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
+    (element) =>
+      element instanceof HTMLElement &&
+      (element.getClientRects().length > 0 || element === document.activeElement),
+  )
+}
 
 function SocialReportDialogContent({ target, onClose }) {
   const detailId = useId()
   const titleId = useId()
+  const dialogRef = useRef(null)
   const shouldReduceMotion = useReducedMotion()
   const reportMutation = useCreateSocialReportMutation()
 
@@ -34,11 +46,77 @@ function SocialReportDialogContent({ target, onClose }) {
   const isTargetValid = Boolean(targetType && Number(targetId) > 0)
 
   useEffect(() => {
+    const previousActiveElement =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    const frameId = window.requestAnimationFrame(() => {
+      const container = dialogRef.current
+      if (!container) return
+      const focusables = getFocusableElements(container)
+      if (focusables.length > 0) {
+        focusables[0].focus()
+      } else {
+        container.focus()
+      }
+    })
+
+    return () => {
+      window.cancelAnimationFrame(frameId)
+      if (previousActiveElement && previousActiveElement.isConnected) {
+        previousActiveElement.focus()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!submittedSuccess) return undefined
+    const frameId = window.requestAnimationFrame(() => {
+      const container = dialogRef.current
+      if (!container) return
+      const focusables = getFocusableElements(container)
+      const targetButton = focusables[focusables.length - 1]
+      if (targetButton) {
+        targetButton.focus()
+      } else {
+        container.focus()
+      }
+    })
+    return () => window.cancelAnimationFrame(frameId)
+  }, [submittedSuccess])
+
+  useEffect(() => {
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isPending) {
         onClose?.()
+        return
+      }
+
+      if (event.key === 'Tab') {
+        const container = dialogRef.current
+        if (!container) return
+        const focusables = getFocusableElements(container)
+        if (focusables.length === 0) {
+          event.preventDefault()
+          container.focus()
+          return
+        }
+
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        const active = document.activeElement
+
+        if (event.shiftKey) {
+          if (active === first || !container.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !container.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
       }
     }
+
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isPending, onClose])
@@ -85,7 +163,9 @@ function SocialReportDialogContent({ target, onClose }) {
 
   const dialogCard = (
     <div
-      className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-2xl sm:p-6"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-2xl focus:outline-none sm:p-6"
       onClick={(event) => event.stopPropagation()}
     >
       <div className="flex items-start justify-between gap-3">
