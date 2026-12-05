@@ -1,5 +1,6 @@
 package com.smartshop.modules.video;
 
+import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.user.entity.Role;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserRole;
@@ -13,6 +14,7 @@ import com.smartshop.modules.video.entity.VideoComment;
 import com.smartshop.modules.video.repository.VideoCommentLikeRepository;
 import com.smartshop.modules.video.repository.VideoCommentRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
+import com.smartshop.modules.video.service.VideoInteractionService;
 import com.smartshop.security.JwtService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +42,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -56,6 +59,7 @@ class VideoCommentLikeIntegrationTest {
     @Autowired private VideoRepository videoRepository;
     @Autowired private VideoCommentRepository videoCommentRepository;
     @Autowired private VideoCommentLikeRepository videoCommentLikeRepository;
+    @Autowired private VideoInteractionService videoInteractionService;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
     @Autowired private TransactionTemplate transactionTemplate;
@@ -233,14 +237,35 @@ class VideoCommentLikeIntegrationTest {
         mockMvc.perform(delete("/api/v1/videos/" + video1.getId() + "/comments/" + commentOnVideo1.getId() + "/likes"))
             .andExpect(status().isUnauthorized());
 
-        // Non-ACTIVE or deleted user rejected
+        // Non-ACTIVE or deleted user rejected at HTTP security filter -> 401 UNAUTHORIZED
         mockMvc.perform(post("/api/v1/videos/" + video1.getId() + "/comments/" + commentOnVideo1.getId() + "/likes")
                 .header("Authorization", "Bearer " + lockedToken))
-            .andExpect(status().is4xxClientError());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
 
         mockMvc.perform(post("/api/v1/videos/" + video1.getId() + "/comments/" + commentOnVideo1.getId() + "/likes")
                 .header("Authorization", "Bearer " + deletedToken))
-            .andExpect(status().is4xxClientError());
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED"));
+
+        // Non-ACTIVE or deleted user rejected at service requireActiveUser() -> 404 USER_NOT_FOUND
+        assertThatThrownBy(() -> videoInteractionService.likeComment(
+            lockedUser.getId(),
+            video1.getId(),
+            commentOnVideo1.getId()
+        ))
+            .isInstanceOf(ResourceNotFoundException.class)
+            .extracting(ex -> ((ResourceNotFoundException) ex).getErrorCode())
+            .isEqualTo("USER_NOT_FOUND");
+
+        assertThatThrownBy(() -> videoInteractionService.likeComment(
+            deletedUser.getId(),
+            video1.getId(),
+            commentOnVideo1.getId()
+        ))
+            .isInstanceOf(ResourceNotFoundException.class)
+            .extracting(ex -> ((ResourceNotFoundException) ex).getErrorCode())
+            .isEqualTo("USER_NOT_FOUND");
 
         // Non-existent comment -> 404 VIDEO_COMMENT_NOT_FOUND
         mockMvc.perform(post("/api/v1/videos/" + video1.getId() + "/comments/999999999/likes")

@@ -538,3 +538,21 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-02B-FIX – Tighten Inactive User Integration Test Assertions
+
+- **Ngày thực hiện:** 2026-12-05
+- **Assertion đã siết chặt:**
+  - Trong `VideoCommentLikeIntegrationTest.rejectsGuestInactiveDeletedUsersMissingCommentAndWrongVideo()`, thay `status().is4xxClientError()` cho tài khoản `UserStatus.LOCKED` và tài khoản đã xóa (`deletedAt != null`) bằng:
+    - Ở tầng HTTP (`MockMvc` qua `JwtAuthenticationFilter` + `CustomUserDetails`): khẳng định chính xác HTTP `401 Unauthorized` và `errorCode = "UNAUTHORIZED"`.
+    - Ở tầng Service (`VideoInteractionService.likeComment` gọi `requireActiveUser()`): khẳng định ném `ResourceNotFoundException` với `errorCode = "USER_NOT_FOUND"` (HTTP `404`).
+- **File đã chỉnh sửa:**
+  - `backend/src/test/java/com/smartshop/modules/video/VideoCommentLikeIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest,SocialCommentReactionIntegrationTest"`: **`Tests run: 26, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
