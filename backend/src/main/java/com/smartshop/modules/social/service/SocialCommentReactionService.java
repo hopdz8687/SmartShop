@@ -76,8 +76,11 @@ public class SocialCommentReactionService {
 
     @Transactional
     public SocialCommentReactionSummaryResponse deleteReaction(Long actorUserId, Long commentId) {
-        requireActiveUser(actorUserId);
+        if (actorUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
         lockInteractableComment(commentId);
+        requireActiveUser(actorUserId);
 
         Optional<SocialCommentReaction> existingOpt = socialCommentReactionRepository.findByCommentIdAndUserId(
             commentId,

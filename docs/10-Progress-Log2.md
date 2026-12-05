@@ -471,3 +471,23 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: FIX SOCIAL-UPGRADE-02A – DELETE Reaction REPEATABLE READ Snapshot
+
+- **Ngày thực hiện:** 2026-12-05
+- **Vấn đề đã khắc phục:**
+  - Trong `SocialCommentReactionService.deleteReaction()`, `requireActiveUser(actorUserId)` được gọi trước `lockInteractableComment(commentId)`, tạo consistent-read snapshot dưới MariaDB `REPEATABLE READ` trước khi chờ lock `FOR UPDATE` trên `social_comments`, khiến truy vấn `findByCommentIdAndUserId` sau đó có thể nhìn thấy snapshot cũ.
+- **Nội dung đã triển khai:**
+  - Cập nhật `SocialCommentReactionService.deleteReaction()` để kiểm tra `actorUserId == null` (`401 UNAUTHORIZED`), gọi `lockInteractableComment(commentId)` (`SELECT ... FOR UPDATE`) trước, sau đó mới gọi `requireActiveUser(actorUserId)`, đọc/xóa reaction và build response — đồng bộ thứ tự lock với `putReaction()`.
+  - Bổ sung test concurrency `deleteReactionWaitingOnCommentLockSeesReactionCommittedByHolder` trong `SocialCommentReactionIntegrationTest`: một transaction giữ lock comment, transaction `DELETE` chờ lock trong lúc transaction đầu tiên insert reaction (`LOVE`) rồi commit, xác nhận `DELETE` nhìn thấy reaction vừa commit, xóa sạch khỏi DB và trả `myReaction = null`, `reactionCount = 0`.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/social/service/SocialCommentReactionService.java`
+  - `backend/src/test/java/com/smartshop/modules/social/SocialCommentReactionIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

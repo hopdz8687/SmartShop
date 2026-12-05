@@ -41,6 +41,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -399,5 +400,69 @@ class SocialCommentReactionIntegrationTest {
             reactor.getId()
         );
         assertThat(dbCount).isEqualTo(1);
+    }
+
+    @Test
+    void deleteReactionWaitingOnCommentLockSeesReactionCommittedByHolder() throws Exception {
+        User author = createUser("CUSTOMER", "Author", UserStatus.ACTIVE, null);
+        User reactor = createUser("CUSTOMER", "Waiting Deleter", UserStatus.ACTIVE, null);
+        String reactorToken = tokenFor(reactor, "CUSTOMER");
+
+        SocialPost post = createPost(author, SocialPostStatus.PUBLISHED);
+        SocialComment comment = createComment(post, author, null, SocialCommentStatus.VISIBLE);
+
+        CountDownLatch lockHeld = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        Future<Void> holderFuture = executor.submit(() -> {
+            transactionTemplate.executeWithoutResult(status -> {
+                socialCommentRepository.lockByIdForUpdate(comment.getId()).orElseThrow();
+                lockHeld.countDown();
+                try {
+                    if (!allowCommit.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting to commit reaction");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(ex);
+                }
+                reactionRepository.upsertReaction(
+                    comment.getId(),
+                    reactor.getId(),
+                    SocialReactionType.LOVE.name(),
+                    LocalDateTime.now()
+                );
+            });
+            return null;
+        });
+
+        assertThat(lockHeld.await(5, TimeUnit.SECONDS)).isTrue();
+
+        Future<MvcResult> deleteFuture = executor.submit(() -> mockMvc.perform(
+                delete("/api/v1/social/comments/" + comment.getId() + "/reaction")
+                    .header("Authorization", "Bearer " + reactorToken))
+            .andReturn());
+
+        // Give the DELETE transaction enough time to enter lockByIdForUpdate and block on the holder's lock
+        Thread.sleep(200);
+        allowCommit.countDown();
+
+        holderFuture.get(10, TimeUnit.SECONDS);
+        MvcResult deleteResult = deleteFuture.get(10, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        assertThat(deleteResult.getResponse().getStatus()).isEqualTo(200);
+        String body = deleteResult.getResponse().getContentAsString();
+        assertThat(body).contains("\"myReaction\":null");
+        assertThat(body).contains("\"reactionCount\":0");
+
+        Integer remaining = jdbcTemplate.queryForObject(
+            "SELECT COUNT(*) FROM social_comment_reactions WHERE comment_id = ? AND user_id = ?",
+            Integer.class,
+            comment.getId(),
+            reactor.getId()
+        );
+        assertThat(remaining).isZero();
     }
 }
