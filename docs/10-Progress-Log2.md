@@ -491,3 +491,22 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: FIX SOCIAL-UPGRADE-02A – Deterministic Lock-Wait Verification in DELETE Reaction Test
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Giữ nguyên thứ tự khóa trong `SocialCommentReactionService.deleteReaction()` (`401` check → `lockInteractableComment(commentId)` → `requireActiveUser(actorUserId)`).
+  - Loại bỏ `Thread.sleep(200)` trong `SocialCommentReactionIntegrationTest.deleteReactionWaitingOnCommentLockSeesReactionCommittedByHolder()`.
+  - Thay bằng cơ chế xác nhận thực tế từ MariaDB `information_schema.PROCESSLIST`: Transaction A lấy `FOR UPDATE` lock và ghi nhận `CONNECTION_ID()`; sau khi Transaction B bắt đầu `DELETE`, test poll `information_schema.PROCESSLIST` cho tới khi thấy một kết nối khác (`id <> holderConnectionId`, `command = 'Query'`) đang bị block khi thực thi đúng câu SQL `SELECT * FROM social_comments WHERE id = <commentId> FOR UPDATE` và `!deleteFuture.isDone()` trước khi mở khóa cho Transaction A insert `LOVE` và commit.
+  - Bọc toàn bộ test trong `try/finally` giải phóng latch, `shutdownNow()` và `awaitTermination(5, TimeUnit.SECONDS)` để tránh treo thread nếu thất bại.
+- **File đã chỉnh sửa:**
+  - `backend/src/test/java/com/smartshop/modules/social/SocialCommentReactionIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialCommentReactionIntegrationTest,SocialReactionIntegrationTest,SocialCommentIntegrationTest,SocialUpgradeFoundationIntegrationTest"`: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

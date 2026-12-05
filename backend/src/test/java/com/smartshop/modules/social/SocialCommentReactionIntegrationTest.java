@@ -42,6 +42,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -413,56 +415,92 @@ class SocialCommentReactionIntegrationTest {
 
         CountDownLatch lockHeld = new CountDownLatch(1);
         CountDownLatch allowCommit = new CountDownLatch(1);
+        AtomicReference<Long> holderConnectionId = new AtomicReference<>();
         ExecutorService executor = Executors.newFixedThreadPool(2);
 
-        Future<Void> holderFuture = executor.submit(() -> {
-            transactionTemplate.executeWithoutResult(status -> {
-                socialCommentRepository.lockByIdForUpdate(comment.getId()).orElseThrow();
-                lockHeld.countDown();
-                try {
-                    if (!allowCommit.await(5, TimeUnit.SECONDS)) {
-                        throw new IllegalStateException("Timed out waiting to commit reaction");
+        try {
+            Future<Void> holderFuture = executor.submit(() -> {
+                transactionTemplate.executeWithoutResult(status -> {
+                    socialCommentRepository.lockByIdForUpdate(comment.getId()).orElseThrow();
+                    Long connId = jdbcTemplate.queryForObject("SELECT CONNECTION_ID()", Long.class);
+                    holderConnectionId.set(connId);
+                    lockHeld.countDown();
+                    try {
+                        if (!allowCommit.await(15, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("Timed out waiting to commit reaction");
+                        }
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(ex);
                     }
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(ex);
-                }
-                reactionRepository.upsertReaction(
-                    comment.getId(),
-                    reactor.getId(),
-                    SocialReactionType.LOVE.name(),
-                    LocalDateTime.now()
-                );
+                    reactionRepository.upsertReaction(
+                        comment.getId(),
+                        reactor.getId(),
+                        SocialReactionType.LOVE.name(),
+                        LocalDateTime.now()
+                    );
+                });
+                return null;
             });
-            return null;
-        });
 
-        assertThat(lockHeld.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(lockHeld.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(holderConnectionId.get()).isNotNull();
 
-        Future<MvcResult> deleteFuture = executor.submit(() -> mockMvc.perform(
-                delete("/api/v1/social/comments/" + comment.getId() + "/reaction")
-                    .header("Authorization", "Bearer " + reactorToken))
-            .andReturn());
+            Future<MvcResult> deleteFuture = executor.submit(() -> mockMvc.perform(
+                    delete("/api/v1/social/comments/" + comment.getId() + "/reaction")
+                        .header("Authorization", "Bearer " + reactorToken))
+                .andReturn());
 
-        // Give the DELETE transaction enough time to enter lockByIdForUpdate and block on the holder's lock
-        Thread.sleep(200);
-        allowCommit.countDown();
+            // Poll MariaDB PROCESSLIST until DELETE is proven to be executing and blocked on
+            // `SELECT * FROM social_comments WHERE id = <commentId> FOR UPDATE` while holder holds the lock
+            String expectedLockSql = "SELECT * FROM social_comments WHERE id = " + comment.getId() + " FOR UPDATE";
+            long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            boolean observedLockWait = false;
+            while (System.nanoTime() < deadlineNanos) {
+                Integer waitingCount = jdbcTemplate.queryForObject(
+                    """
+                    SELECT COUNT(*)
+                    FROM information_schema.PROCESSLIST
+                    WHERE id <> ?
+                      AND command = 'Query'
+                      AND info = ?
+                    """,
+                    Integer.class,
+                    holderConnectionId.get(),
+                    expectedLockSql
+                );
+                if (waitingCount != null && waitingCount >= 1 && !deleteFuture.isDone()) {
+                    observedLockWait = true;
+                    break;
+                }
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
+            }
+            assertThat(observedLockWait)
+                .as("Expected DELETE transaction to be blocked on [%s] while holder connection %s holds lock",
+                    expectedLockSql, holderConnectionId.get())
+                .isTrue();
 
-        holderFuture.get(10, TimeUnit.SECONDS);
-        MvcResult deleteResult = deleteFuture.get(10, TimeUnit.SECONDS);
-        executor.shutdown();
+            allowCommit.countDown();
 
-        assertThat(deleteResult.getResponse().getStatus()).isEqualTo(200);
-        String body = deleteResult.getResponse().getContentAsString();
-        assertThat(body).contains("\"myReaction\":null");
-        assertThat(body).contains("\"reactionCount\":0");
+            holderFuture.get(10, TimeUnit.SECONDS);
+            MvcResult deleteResult = deleteFuture.get(10, TimeUnit.SECONDS);
 
-        Integer remaining = jdbcTemplate.queryForObject(
-            "SELECT COUNT(*) FROM social_comment_reactions WHERE comment_id = ? AND user_id = ?",
-            Integer.class,
-            comment.getId(),
-            reactor.getId()
-        );
-        assertThat(remaining).isZero();
+            assertThat(deleteResult.getResponse().getStatus()).isEqualTo(200);
+            String body = deleteResult.getResponse().getContentAsString();
+            assertThat(body).contains("\"myReaction\":null");
+            assertThat(body).contains("\"reactionCount\":0");
+
+            Integer remaining = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM social_comment_reactions WHERE comment_id = ? AND user_id = ?",
+                Integer.class,
+                comment.getId(),
+                reactor.getId()
+            );
+            assertThat(remaining).isZero();
+        } finally {
+            allowCommit.countDown();
+            executor.shutdownNow();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        }
     }
 }
