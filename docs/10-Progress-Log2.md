@@ -211,3 +211,26 @@
 - **Hạn chế / điểm lưu ý:**
   - Backend chưa có endpoint liệt kê toàn bộ bài viết/bình luận cho Admin ngoài `GET /reports` và `GET /moderation-logs`, nên kiểm duyệt trực tiếp (`HIDE`/`RESTORE`) trên UI gắn với đối tượng từ danh sách báo cáo/log (hoặc tra cứu nhanh theo ID).
 - **Trạng thái:** Analysis completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.2 – Implement Admin Social Moderation Hooks
+
+- **Ngày thực hiện:** 2026-12-05
+- **File hook đã tạo:**
+  - `frontend/src/features/social/hooks/useAdminSocialModeration.js`
+- **Query keys & Queries đã triển khai:**
+  - `adminSocialKeys`: `all`, `reportsGroup()`, `reports({ status, page = 0, size = 20 })`, `logsGroup()`, `logs({ targetType, targetId, actorUserId, page = 0, size = 20 })` — tách biệt hoàn toàn với `socialKeys` và `socialCommentKeys`, chuẩn hóa filter rỗng và ID dương.
+  - `useAdminSocialReportsQuery({ status, page = 0, size = 20 })`: gọi `adminSocialApi.getReports`, giữ nguyên `Page<AdminSocialReportResponse>`, không retry lỗi 4xx.
+  - `useAdminSocialModerationLogsQuery({ targetType, targetId, actorUserId, page = 0, size = 20 })`: chuẩn hóa ID đầu vào, bỏ filter rỗng/không hợp lệ, gọi `adminSocialApi.getModerationLogs`, không retry lỗi 4xx.
+- **Mutations & chiến lược cache invalidation:**
+  - `useHandleSocialReportMutation()`: gọi `adminSocialApi.handleReport(reportId, { action, note })` (không gửi thừa metadata `postId` vào request body); khi thành công invalidate `adminSocialKeys.reportsGroup()`, `adminSocialKeys.logsGroup()`, `socialKeys.feeds()`, và `socialKeys.detail(postId)` (nếu `POST` hoặc caller truyền `postId`) / `socialCommentKeys.all` (nếu `COMMENT`). Khi gặp `409` conflict, refresh `adminSocialKeys.reportsGroup()` và giữ nguyên error cho `mapSocialErrorMessage`.
+  - `useModerateSocialPostMutation()`: gọi `adminSocialApi.moderatePost(postId, { action, reason })`; invalidate Admin reports/logs, `socialKeys.feeds()`, `socialKeys.detail(postId)`.
+  - `useModerateSocialCommentMutation()`: gọi `adminSocialApi.moderateComment(commentId, { action, reason })`; invalidate Admin reports/logs, `socialCommentKeys.all`, `socialKeys.feeds()`, và `socialKeys.detail(postId)` (nếu caller truyền `postId`). Không optimistic update.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Hạn chế / chưa kiểm thử:**
+  - Chưa chạy unit test tự động cho hooks (frontend chưa có test runner) và chưa kiểm thử runtime trên trình duyệt vì UI Admin thuộc `SOCIAL-FE-07.3`–`07.7`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
