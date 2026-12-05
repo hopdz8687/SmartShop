@@ -118,10 +118,38 @@ public class VideoController {
     public ResponseEntity<ApiResponse<Page<VideoCommentResponse>>> getComments(
         @PathVariable("videoId") Long videoId,
         @RequestParam(value = "page", required = false) Integer page,
-        @RequestParam(value = "size", required = false) Integer size
+        @RequestParam(value = "size", required = false) Integer size,
+        @RequestParam(value = "replyLimit", required = false) Integer replyLimit,
+        @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        Page<VideoCommentResponse> comments = videoInteractionService.getComments(videoId, page, size);
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<VideoCommentResponse> comments = videoInteractionService.getComments(
+            videoId,
+            viewerUserId,
+            page,
+            size,
+            replyLimit
+        );
         return ResponseEntity.ok(ApiResponse.ok("Video comments retrieved", comments));
+    }
+
+    @GetMapping("/videos/{videoId}/comments/{commentId}/replies")
+    public ResponseEntity<ApiResponse<Page<VideoCommentResponse>>> getReplies(
+        @PathVariable("videoId") Long videoId,
+        @PathVariable("commentId") Long commentId,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<VideoCommentResponse> replies = videoInteractionService.getReplies(
+            videoId,
+            commentId,
+            viewerUserId,
+            page,
+            size
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Video comment replies retrieved", replies));
     }
 
     @PostMapping("/videos/{videoId}/comments")

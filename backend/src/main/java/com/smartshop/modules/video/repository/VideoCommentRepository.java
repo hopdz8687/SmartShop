@@ -31,6 +31,45 @@ public interface VideoCommentRepository extends JpaRepository<VideoComment, Long
     @EntityGraph(attributePaths = {"user"})
     Page<VideoComment> findByVideoIdOrderByCreatedAtAscIdAsc(Long videoId, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"user"})
+    Page<VideoComment> findByVideoIdAndParentCommentIdIsNullOrderByCreatedAtAscIdAsc(Long videoId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"user"})
+    Page<VideoComment> findByParentCommentIdOrderByCreatedAtAscIdAsc(Long parentCommentId, Pageable pageable);
+
+    @Query("""
+        SELECT vc.parentCommentId, COUNT(vc.id)
+        FROM VideoComment vc
+        WHERE vc.parentCommentId IN :parentIds
+        GROUP BY vc.parentCommentId
+        """)
+    List<Object[]> countDirectRepliesByParentIds(@Param("parentIds") Collection<Long> parentIds);
+
+    @Query(
+        value = """
+            SELECT id, video_id, user_id, parent_comment_id, depth, content, created_at, updated_at
+            FROM (
+                SELECT vc.*,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY vc.parent_comment_id
+                           ORDER BY vc.created_at ASC, vc.id ASC
+                       ) AS rn
+                FROM video_comments vc
+                WHERE vc.parent_comment_id IN (:rootIds)
+            ) ranked
+            WHERE ranked.rn <= :replyLimit
+            ORDER BY ranked.parent_comment_id ASC, ranked.created_at ASC, ranked.id ASC
+            """,
+        nativeQuery = true
+    )
+    List<VideoComment> findPreviewRepliesForRoots(
+        @Param("rootIds") Collection<Long> rootIds,
+        @Param("replyLimit") int replyLimit
+    );
+
+    @EntityGraph(attributePaths = {"user"})
+    List<VideoComment> findAllWithUserByIdIn(Collection<Long> ids);
+
     @Query("SELECT vc.id FROM VideoComment vc WHERE vc.video.id = :videoId ORDER BY vc.id ASC")
     List<Long> findIdsByVideoIdOrderByIdAsc(@Param("videoId") Long videoId);
 

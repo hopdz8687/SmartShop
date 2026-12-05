@@ -625,3 +625,39 @@
     - Tổng: **`Tests run: 43, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: SOCIAL-UPGRADE-04 – Video Comment Reply, Like & Media
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Cập nhật DTO `CreateVideoCommentRequest` (cho phép `content` tùy chọn khi có `mediaId`, bổ sung `parentCommentId`, `mediaId`), `VideoCommentMediaSummary` (`mediaId`, `mediaType`, `mimeType`, `url`, `sizeBytes`), và `VideoCommentResponse` (bổ sung `parentCommentId`, `depth`, `likeCount`, `likedByMe`, `replyCount`, `hasMoreReplies`, `media`, `replies`).
+  - Bổ sung truy vấn phân trang root/replies, đếm direct replies và `findPreviewRepliesForRoots` (`ROW_NUMBER()`) vào `VideoCommentRepository`.
+  - Cập nhật `VideoInteractionService`:
+    - `createComment`: hỗ trợ root (`depth = 0`) và direct reply (`depth = 1`), từ chối reply vào reply (`400 VIDEO_COMMENT_REPLY_DEPTH_EXCEEDED`), kiểm tra `content` hoặc `mediaId` không cùng rỗng (`400 VIDEO_COMMENT_EMPTY`), kiểm tra parent thuộc đúng video (`404 VIDEO_COMMENT_NOT_FOUND`), và gắn tối đa 1 media (ảnh hoặc video) qua `MediaLinkService.attachMedia(userId, MediaEntityType.VIDEO_COMMENT, ...)` trong cùng transaction.
+    - `getComments` & `getReplies`: trả root comments (kèm preview replies) và phân trang direct replies, batch-hydrate `likeCount`, `likedByMe`, `media` (không N+1).
+    - Giữ nguyên API like/unlike comment (`SOCIAL-UPGRADE-02B`) và cascade delete tree + media outbox (`FIX SOCIAL-UPGRADE-01`).
+  - Cập nhật `VideoController` (`GET /api/v1/videos/{videoId}/comments` hỗ trợ `replyLimit` + `viewerUserId`, thêm `GET /api/v1/videos/{videoId}/comments/{commentId}/replies`) và `SecurityConfig` (`permitAll` cho `GET .../comments/{commentId}/replies`).
+  - Tạo `VideoCommentUpgradeIntegrationTest` kiểm tra đầy đủ trên MariaDB.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/video/dto/VideoCommentMediaSummary.java`
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/video/VideoCommentUpgradeIntegrationTest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/dto/CreateVideoCommentRequest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/dto/VideoCommentResponse.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentRepository.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/service/VideoInteractionService.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/video/controller/VideoController.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/security/SecurityConfig.java`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="VideoCommentUpgradeIntegrationTest,VideoCommentLikeIntegrationTest,VideoShoppingIntegrationTest,VideoPersistenceIntegrationTest,SocialUpgradeFoundationIntegrationTest"`:
+    - `SocialUpgradeFoundationIntegrationTest`: `13/13` pass
+    - `VideoCommentLikeIntegrationTest`: `3/3` pass
+    - `VideoCommentUpgradeIntegrationTest`: `2/2` pass
+    - `VideoPersistenceIntegrationTest`: `2/2` pass
+    - `VideoShoppingIntegrationTest`: `5/5` pass
+    - Tổng: **`Tests run: 25, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

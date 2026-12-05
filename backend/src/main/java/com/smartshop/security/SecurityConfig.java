@@ -69,6 +69,7 @@ public class SecurityConfig {
                     "/api/v1/videos/feed",
                     "/api/v1/videos/{videoId}",
                     "/api/v1/videos/{videoId}/comments",
+                    "/api/v1/videos/{videoId}/comments/{commentId}/replies",
                     "/api/v1/social/feed",
                     "/api/v1/social/posts/{postId}",
                     "/api/v1/social/posts/{postId}/comments",
