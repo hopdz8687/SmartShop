@@ -105,10 +105,74 @@ function patchCommentNodeRecursively(node, targetId, updatedNode) {
     ...node,
     content: updatedNode.content ?? node.content,
     editedAt: updatedNode.editedAt ?? node.editedAt,
+    myReaction:
+      updatedNode.myReaction !== undefined ? updatedNode.myReaction : node.myReaction,
+    reactionCount:
+      updatedNode.reactionCount !== undefined ? updatedNode.reactionCount : node.reactionCount,
+    reactionBreakdown:
+      updatedNode.reactionBreakdown !== undefined
+        ? updatedNode.reactionBreakdown
+        : node.reactionBreakdown,
+    media: updatedNode.media !== undefined ? updatedNode.media : node.media,
     directReplyCount: nextDirectReplyCount,
     hasMoreReplies: Number(nextDirectReplyCount) > nextReplies.length,
     replies: nextReplies,
   }
+}
+
+function updateCommentNodeRecursively(node, targetId, updater) {
+  if (!node) return node
+  const isTarget = normalizeCommentId(node.id) === targetId
+  const existingReplies = Array.isArray(node.replies) ? node.replies : []
+
+  let nextReplies = existingReplies
+  let repliesChanged = false
+  if (existingReplies.length > 0) {
+    nextReplies = existingReplies.map((reply) => {
+      const patchedReply = updateCommentNodeRecursively(reply, targetId, updater)
+      if (patchedReply !== reply) {
+        repliesChanged = true
+      }
+      return patchedReply
+    })
+  }
+
+  if (!isTarget && !repliesChanged) {
+    return node
+  }
+
+  const nextNode = isTarget ? updater(node) : node
+  return repliesChanged ? { ...nextNode, replies: nextReplies } : nextNode
+}
+
+function updateCommentInCaches(queryClient, commentId, updater) {
+  const targetId = normalizeCommentId(commentId)
+  if (!targetId) return
+
+  queryClient.setQueriesData({ queryKey: socialCommentKeys.all }, (oldData) => {
+    if (!oldData?.pages) return oldData
+
+    let pagesChanged = false
+    const nextPages = oldData.pages.map((page) => {
+      if (!Array.isArray(page?.content)) return page
+      let contentChanged = false
+      const nextContent = page.content.map((item) => {
+        const patched = updateCommentNodeRecursively(item, targetId, updater)
+        if (patched !== item) {
+          contentChanged = true
+        }
+        return patched
+      })
+      if (!contentChanged) return page
+      pagesChanged = true
+      return {
+        ...page,
+        content: nextContent,
+      }
+    })
+
+    return pagesChanged ? { ...oldData, pages: nextPages } : oldData
+  })
 }
 
 function patchCommentInCaches(queryClient, commentId, updatedNode) {
@@ -196,8 +260,8 @@ export function useCreateSocialCommentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, content, parentCommentId = null }) =>
-      socialApi.createComment(postId, { content, parentCommentId }),
+    mutationFn: ({ postId, content, parentCommentId = null, mediaIds = [] }) =>
+      socialApi.createComment(postId, { content, parentCommentId, mediaIds }),
     onSuccess: (_response, { postId, parentCommentId = null }) => {
       const normalizedPostId = normalizeCommentId(postId)
       const normalizedParentId = normalizeCommentId(parentCommentId)
@@ -289,6 +353,78 @@ export function useDeleteSocialCommentMutation() {
 
       queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
       queryClient.invalidateQueries({ queryKey: socialKeys.myPostsList() })
+    },
+  })
+}
+
+export function useToggleSocialCommentReactionMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ commentId, reactionType, currentReaction }) => {
+      if (!reactionType || reactionType === currentReaction) {
+        return socialApi.deleteCommentReaction(commentId)
+      }
+      return socialApi.putCommentReaction(commentId, reactionType)
+    },
+    onMutate: async ({ commentId, reactionType, currentReaction }) => {
+      await queryClient.cancelQueries({ queryKey: socialCommentKeys.all })
+
+      const previousQueries = queryClient.getQueriesData({
+        queryKey: socialCommentKeys.all,
+      })
+
+      const isRemoving = !reactionType || reactionType === currentReaction
+      const nextReaction = isRemoving ? null : reactionType
+
+      updateCommentInCaches(queryClient, commentId, (comment) => {
+        const prevCount = Number(comment.reactionCount || 0)
+        const prevReaction = comment.myReaction || null
+        const nextBreakdown = { ...(comment.reactionBreakdown || {}) }
+
+        if (prevReaction && nextBreakdown[prevReaction] != null) {
+          nextBreakdown[prevReaction] = Math.max(0, Number(nextBreakdown[prevReaction]) - 1)
+          if (nextBreakdown[prevReaction] === 0) {
+            delete nextBreakdown[prevReaction]
+          }
+        }
+        if (nextReaction) {
+          nextBreakdown[nextReaction] = Number(nextBreakdown[nextReaction] || 0) + 1
+        }
+
+        let nextCount = prevCount
+        if (isRemoving && prevReaction) {
+          nextCount = Math.max(0, prevCount - 1)
+        } else if (!isRemoving && !prevReaction) {
+          nextCount = prevCount + 1
+        }
+
+        return {
+          ...comment,
+          myReaction: nextReaction,
+          reactionCount: nextCount,
+          reactionBreakdown: nextBreakdown,
+        }
+      })
+
+      return { previousQueries }
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousQueries) {
+        for (const [key, data] of context.previousQueries) {
+          queryClient.setQueryData(key, data)
+        }
+      }
+    },
+    onSuccess: (response, { commentId }) => {
+      const summary = response?.data
+      if (!summary) return
+      updateCommentInCaches(queryClient, commentId, (comment) => ({
+        ...comment,
+        myReaction: summary.myReaction ?? null,
+        reactionCount: summary.reactionCount ?? comment.reactionCount ?? 0,
+        reactionBreakdown: summary.reactionBreakdown ?? comment.reactionBreakdown ?? {},
+      }))
     },
   })
 }

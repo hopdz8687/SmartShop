@@ -259,15 +259,17 @@ class SocialUpgradeFoundationIntegrationTest {
             .build());
 
         MediaFile socialImage = createPendingAttachMedia(author, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/jpeg");
+        MediaFile socialImage2 = createPendingAttachMedia(author, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/png");
         MediaFile socialVideo = createPendingAttachMedia(author, MediaPurpose.SOCIAL_COMMENT, MediaType.VIDEO, "video/mp4");
+        MediaFile socialVideo2 = createPendingAttachMedia(author, MediaPurpose.SOCIAL_COMMENT, MediaType.VIDEO, "video/webm");
         MediaFile postImage = createPendingAttachMedia(author, MediaPurpose.SOCIAL_POST, MediaType.IMAGE, "image/jpeg");
 
-        // Cannot attach image + video simultaneously
+        // Cannot attach 2 images simultaneously to SOCIAL_COMMENT
         assertThatThrownBy(() -> mediaLinkService.attachMedia(
             author.getId(),
             MediaEntityType.SOCIAL_COMMENT,
             socialComment.getId(),
-            List.of(new MediaAttachItem(socialImage.getId(), 0), new MediaAttachItem(socialVideo.getId(), 1))
+            List.of(new MediaAttachItem(socialImage.getId(), 0), new MediaAttachItem(socialImage2.getId(), 1))
         )).isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo("MEDIA_ATTACHMENT_LIMIT_EXCEEDED");
@@ -292,23 +294,25 @@ class SocialUpgradeFoundationIntegrationTest {
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo("ACCESS_DENIED");
 
-        // Attach 1 image to SOCIAL_COMMENT succeeds
+        // Attach 1 image + 1 video to SOCIAL_COMMENT succeeds
         List<MediaLink> links = mediaLinkService.attachMedia(
             author.getId(),
             MediaEntityType.SOCIAL_COMMENT,
             socialComment.getId(),
-            List.of(new MediaAttachItem(socialImage.getId(), 0))
+            List.of(new MediaAttachItem(socialImage.getId(), 0), new MediaAttachItem(socialVideo.getId(), 1))
         );
-        assertThat(links).hasSize(1);
+        assertThat(links).hasSize(2);
         assertThat(mediaFileRepository.findById(socialImage.getId()).orElseThrow().getStatus())
             .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(mediaFileRepository.findById(socialVideo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
 
-        // Cannot attach a second video when 1 image is already attached
+        // Cannot attach a second video when 1 image + 1 video are already attached
         assertThatThrownBy(() -> mediaLinkService.attachMedia(
             author.getId(),
             MediaEntityType.SOCIAL_COMMENT,
             socialComment.getId(),
-            List.of(new MediaAttachItem(socialVideo.getId(), 0))
+            List.of(new MediaAttachItem(socialVideo2.getId(), 0))
         )).isInstanceOf(BusinessException.class)
             .extracting(ex -> ((BusinessException) ex).getErrorCode())
             .isEqualTo("MEDIA_ATTACHMENT_LIMIT_EXCEEDED");
@@ -318,7 +322,7 @@ class SocialUpgradeFoundationIntegrationTest {
             author.getId(),
             MediaEntityType.SOCIAL_COMMENT,
             socialComment.getId(),
-            List.of(socialImage.getId())
+            List.of(socialImage.getId(), socialVideo.getId())
         );
         assertThat(mediaLinkRepository.existsByMediaId(socialImage.getId())).isFalse();
         assertThat(mediaFileRepository.findById(socialImage.getId()).orElseThrow().getStatus())

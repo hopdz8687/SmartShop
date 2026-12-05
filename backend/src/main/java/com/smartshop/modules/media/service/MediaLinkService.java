@@ -533,7 +533,20 @@ public class MediaLinkService {
                     "Exceeded total media attachment limit for " + entityType + ": max 5"
                 );
             }
-        } else if (entityType == MediaEntityType.SOCIAL_COMMENT || entityType == MediaEntityType.VIDEO_COMMENT) {
+        } else if (entityType == MediaEntityType.SOCIAL_COMMENT) {
+            int totalIncoming = incomingCounts.values().stream()
+                .flatMap(m -> m.values().stream())
+                .mapToInt(Integer::intValue)
+                .sum();
+            long existingTotal = mediaLinkRepository.countByEntityTypeAndEntityId(entityType, entityId);
+            if (existingTotal + totalIncoming > 2) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_ATTACHMENT_LIMIT_EXCEEDED",
+                    "Exceeded total media attachment limit for " + entityType + ": max 2"
+                );
+            }
+        } else if (entityType == MediaEntityType.VIDEO_COMMENT) {
             int totalIncoming = incomingCounts.values().stream()
                 .flatMap(m -> m.values().stream())
                 .mapToInt(Integer::intValue)

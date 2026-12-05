@@ -2,6 +2,15 @@ package com.smartshop.modules.social;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
+import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaDeleteOutboxRepository;
+import com.smartshop.modules.media.repository.MediaFileRepository;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.social.entity.SocialComment;
 import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialPost;
@@ -26,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -42,6 +52,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -60,16 +72,23 @@ class SocialCommentIntegrationTest {
     @Autowired private UserRoleRepository userRoleRepository;
     @Autowired private SocialPostRepository socialPostRepository;
     @Autowired private SocialCommentRepository socialCommentRepository;
+    @Autowired private MediaFileRepository mediaFileRepository;
+    @Autowired private MediaLinkRepository mediaLinkRepository;
+    @Autowired private MediaDeleteOutboxRepository outboxRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtService jwtService;
+    @MockitoBean private StorageProvider storageProvider;
 
     private MockMvc mockMvc;
     private final List<Long> createdPostIds = new ArrayList<>();
     private final List<Long> createdModLogIds = new ArrayList<>();
+    private final List<Long> createdMediaIds = new ArrayList<>();
     private final List<Long> createdUserIds = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
+        when(storageProvider.buildPublicUrl(anyString()))
+            .thenAnswer(inv -> "https://cdn.test.smartshop/" + inv.getArgument(0));
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
             .build();
@@ -79,6 +98,10 @@ class SocialCommentIntegrationTest {
     void tearDown() {
         if (!createdPostIds.isEmpty()) {
             for (Long postId : createdPostIds) {
+                jdbcTemplate.update(
+                    "DELETE r FROM social_comment_reactions r INNER JOIN social_comments c ON r.comment_id = c.id WHERE c.post_id = ?",
+                    postId
+                );
                 jdbcTemplate.update(
                     "UPDATE social_comments SET root_comment_id = NULL, parent_comment_id = NULL WHERE post_id = ?",
                     postId
@@ -91,6 +114,14 @@ class SocialCommentIntegrationTest {
             createdModLogIds.clear();
             socialPostRepository.deleteAllById(createdPostIds);
             createdPostIds.clear();
+        }
+        if (!createdMediaIds.isEmpty()) {
+            for (Long mediaId : createdMediaIds) {
+                jdbcTemplate.update("DELETE FROM media_delete_outbox WHERE media_id = ?", mediaId);
+                jdbcTemplate.update("DELETE FROM media_links WHERE media_id = ?", mediaId);
+                jdbcTemplate.update("DELETE FROM media_files WHERE id = ?", mediaId);
+            }
+            createdMediaIds.clear();
         }
         if (!createdUserIds.isEmpty()) {
             userRoleRepository.deleteAll(
@@ -758,5 +789,213 @@ class SocialCommentIntegrationTest {
         assertThat(socialPostRepository.findById(post.getId())).get()
             .extracting(SocialPost::getCommentCount)
             .isEqualTo(2);
+    }
+
+    @Test
+    void hydratesReactionsForAuthenticatedViewerAndGuestOnRootAndReplies() throws Exception {
+        User author = createUser("CUSTOMER", "Reaction Post Author");
+        User reactor1 = createUser("CUSTOMER", "Reactor One");
+        User reactor2 = createUser("CUSTOMER", "Reactor Two");
+        String authorToken = tokenFor(author, "CUSTOMER");
+        String reactor1Token = tokenFor(reactor1, "CUSTOMER");
+        String reactor2Token = tokenFor(reactor2, "CUSTOMER");
+
+        SocialPost post = createPost(author, SocialPostStatus.PUBLISHED);
+
+        Long rootId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Root comment for reactions\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        Long replyId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parentCommentId\":" + rootId + ",\"content\":\"Reply for reactions\"}"))
+            .andExpect(status().isCreated())
+            .andReturn());
+
+        // Reactor1 puts LIKE on root, LOVE on reply; Reactor2 puts WOW on root
+        mockMvc.perform(put("/api/v1/social/comments/{commentId}/reaction", rootId)
+                .header("Authorization", reactor1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reactionType\":\"LIKE\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/social/comments/{commentId}/reaction", rootId)
+                .header("Authorization", reactor2Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reactionType\":\"WOW\"}"))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/social/comments/{commentId}/reaction", replyId)
+                .header("Authorization", reactor1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reactionType\":\"LOVE\"}"))
+            .andExpect(status().isOk());
+
+        // Authenticated viewer sees myReaction + breakdown on root and preview reply
+        mockMvc.perform(get("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", reactor1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].myReaction").value("LIKE"))
+            .andExpect(jsonPath("$.data.content[0].reactionCount").value(2))
+            .andExpect(jsonPath("$.data.content[0].reactionBreakdown.LIKE").value(1))
+            .andExpect(jsonPath("$.data.content[0].reactionBreakdown.WOW").value(1))
+            .andExpect(jsonPath("$.data.content[0].replies[0].myReaction").value("LOVE"))
+            .andExpect(jsonPath("$.data.content[0].replies[0].reactionCount").value(1))
+            .andExpect(jsonPath("$.data.content[0].replies[0].reactionBreakdown.LOVE").value(1));
+
+        // Paginated replies endpoint also hydrates reactions for viewer
+        mockMvc.perform(get("/api/v1/social/comments/{commentId}/replies", rootId)
+                .header("Authorization", reactor1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].myReaction").value("LOVE"))
+            .andExpect(jsonPath("$.data.content[0].reactionCount").value(1));
+
+        // Guest sees counts & breakdown, but myReaction is null
+        mockMvc.perform(get("/api/v1/social/posts/{postId}/comments", post.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].myReaction").isEmpty())
+            .andExpect(jsonPath("$.data.content[0].reactionCount").value(2))
+            .andExpect(jsonPath("$.data.content[0].replies[0].myReaction").isEmpty())
+            .andExpect(jsonPath("$.data.content[0].replies[0].reactionCount").value(1));
+
+        // Switch reaction LIKE -> HAHA and remove reaction from reply
+        mockMvc.perform(put("/api/v1/social/comments/{commentId}/reaction", rootId)
+                .header("Authorization", reactor1Token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reactionType\":\"HAHA\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reactionCount").value(2));
+
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}/reaction", replyId)
+                .header("Authorization", reactor1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.reactionCount").value(0));
+
+        mockMvc.perform(get("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", reactor1Token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].myReaction").value("HAHA"))
+            .andExpect(jsonPath("$.data.content[0].reactionCount").value(2))
+            .andExpect(jsonPath("$.data.content[0].reactionBreakdown.HAHA").value(1))
+            .andExpect(jsonPath("$.data.content[0].replies[0].myReaction").isEmpty())
+            .andExpect(jsonPath("$.data.content[0].replies[0].reactionCount").value(0));
+    }
+
+    @Test
+    void supportsCommentAndReplyMediaAttachHydrationEditPreservationAndDeleteCleanup() throws Exception {
+        User author = createUser("CUSTOMER", "Media Commenter");
+        User otherUser = createUser("CUSTOMER", "Other Media User");
+        String authorToken = tokenFor(author, "CUSTOMER");
+
+        SocialPost post = createPost(author, SocialPostStatus.PUBLISHED);
+
+        MediaFile rootImage = createCommentMedia(author, MediaPurpose.SOCIAL_COMMENT, com.smartshop.modules.media.entity.MediaType.IMAGE, "image/jpeg");
+        MediaFile rootVideo = createCommentMedia(author, MediaPurpose.SOCIAL_COMMENT, com.smartshop.modules.media.entity.MediaType.VIDEO, "video/mp4");
+        MediaFile replyImage = createCommentMedia(author, MediaPurpose.SOCIAL_COMMENT, com.smartshop.modules.media.entity.MediaType.IMAGE, "image/png");
+        MediaFile extraImage = createCommentMedia(author, MediaPurpose.SOCIAL_COMMENT, com.smartshop.modules.media.entity.MediaType.IMAGE, "image/webp");
+        MediaFile otherUserImage = createCommentMedia(otherUser, MediaPurpose.SOCIAL_COMMENT, com.smartshop.modules.media.entity.MediaType.IMAGE, "image/jpeg");
+        MediaFile wrongPurposeImage = createCommentMedia(author, MediaPurpose.SOCIAL_POST, com.smartshop.modules.media.entity.MediaType.IMAGE, "image/jpeg");
+
+        // Reject 2 images on same comment
+        mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Two images\",\"mediaIds\":[" + replyImage.getId() + "," + extraImage.getId() + "]}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_ATTACHMENT_LIMIT_EXCEEDED"));
+
+        // Reject other user's media
+        mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Stolen media\",\"mediaIds\":[" + otherUserImage.getId() + "]}"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+
+        // Reject wrong purpose
+        mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Wrong purpose\",\"mediaIds\":[" + wrongPurposeImage.getId() + "]}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_PURPOSE_ENTITY_MISMATCH"));
+
+        // Media-only root comment with 1 image + 1 video succeeds
+        Long rootId = extractCommentId(mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"\",\"mediaIds\":[" + rootImage.getId() + "," + rootVideo.getId() + "]}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.media.length()").value(2))
+            .andExpect(jsonPath("$.data.media[0].mediaId").value(rootImage.getId()))
+            .andExpect(jsonPath("$.data.media[1].mediaId").value(rootVideo.getId()))
+            .andReturn());
+
+        // Reply with 1 image + text succeeds
+        mockMvc.perform(post("/api/v1/social/posts/{postId}/comments", post.getId())
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"parentCommentId\":" + rootId + ",\"content\":\"Reply with image\",\"mediaIds\":[" + replyImage.getId() + "]}"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.media.length()").value(1))
+            .andExpect(jsonPath("$.data.media[0].mediaId").value(replyImage.getId()));
+
+        // GET comments & replies hydrate media
+        mockMvc.perform(get("/api/v1/social/posts/{postId}/comments", post.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].media.length()").value(2))
+            .andExpect(jsonPath("$.data.content[0].replies[0].media.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].replies[0].media[0].mediaId").value(replyImage.getId()));
+
+        // Editing text preserves attached media
+        mockMvc.perform(put("/api/v1/social/comments/{commentId}", rootId)
+                .header("Authorization", authorToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"Updated caption\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").value("Updated caption"))
+            .andExpect(jsonPath("$.data.media.length()").value(2));
+
+        // Deleting root comment detaches media links from both root & reply and enqueues outbox delete
+        mockMvc.perform(delete("/api/v1/social/comments/{commentId}", rootId)
+                .header("Authorization", authorToken))
+            .andExpect(status().isOk());
+
+        for (Long mediaId : List.of(rootImage.getId(), rootVideo.getId(), replyImage.getId())) {
+            assertThat(mediaLinkRepository.existsByMediaId(mediaId)).isFalse();
+            assertThat(mediaFileRepository.findById(mediaId).orElseThrow().getStatus())
+                .isEqualTo(MediaStatus.PENDING_DELETE);
+            assertThat(outboxRepository.findByMediaId(mediaId))
+                .isPresent()
+                .get()
+                .extracting(o -> o.getStatus())
+                .isEqualTo(MediaDeleteOutboxStatus.PENDING);
+        }
+    }
+
+    private MediaFile createCommentMedia(
+        User owner,
+        MediaPurpose purpose,
+        com.smartshop.modules.media.entity.MediaType mediaType,
+        String mimeType
+    ) {
+        String key = "social-comment-test/" + UUID.randomUUID()
+            + (mediaType == com.smartshop.modules.media.entity.MediaType.VIDEO ? ".mp4" : ".jpg");
+        MediaFile file = mediaFileRepository.saveAndFlush(MediaFile.builder()
+            .owner(owner)
+            .visibility(MediaVisibility.PUBLIC)
+            .purpose(purpose)
+            .mediaType(mediaType)
+            .mimeType(mimeType)
+            .originalFilename("comment-media")
+            .storageKey(key)
+            .sizeBytes(2048L)
+            .checksumSha256(UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""))
+            .status(MediaStatus.PENDING_ATTACH)
+            .build());
+        createdMediaIds.add(file.getId());
+        return file;
     }
 }

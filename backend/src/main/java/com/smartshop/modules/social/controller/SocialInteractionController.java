@@ -82,9 +82,17 @@ public class SocialInteractionController {
         @PathVariable("postId") Long postId,
         @RequestParam(value = "page", required = false) Integer page,
         @RequestParam(value = "size", required = false) Integer size,
-        @RequestParam(value = "replyLimit", required = false) Integer replyLimit
+        @RequestParam(value = "replyLimit", required = false) Integer replyLimit,
+        @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        Page<SocialCommentNodeResponse> comments = socialCommentService.getRootComments(postId, page, size, replyLimit);
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<SocialCommentNodeResponse> comments = socialCommentService.getRootComments(
+            postId,
+            viewerUserId,
+            page,
+            size,
+            replyLimit
+        );
         return ResponseEntity.ok(ApiResponse.ok("Comments retrieved", comments));
     }
 
@@ -92,9 +100,16 @@ public class SocialInteractionController {
     public ResponseEntity<ApiResponse<Page<SocialCommentNodeResponse>>> getReplies(
         @PathVariable("commentId") Long commentId,
         @RequestParam(value = "page", required = false) Integer page,
-        @RequestParam(value = "size", required = false) Integer size
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
-        Page<SocialCommentNodeResponse> replies = socialCommentService.getReplies(commentId, page, size);
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<SocialCommentNodeResponse> replies = socialCommentService.getReplies(
+            commentId,
+            viewerUserId,
+            page,
+            size
+        );
         return ResponseEntity.ok(ApiResponse.ok("Replies retrieved", replies));
     }
 

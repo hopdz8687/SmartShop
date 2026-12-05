@@ -13,6 +13,7 @@ export const MEDIA_PURPOSES = [
   'VIDEO_COMMENT',
   'CHAT_MEDIA',
   'SOCIAL_POST',
+  'SOCIAL_COMMENT',
 ]
 
 const IMAGE_ONLY_PURPOSES = new Set([
@@ -32,6 +33,7 @@ const VIDEO_SUPPORTED_PURPOSES = new Set([
   'VIDEO_COMMENT',
   'CHAT_MEDIA',
   'SOCIAL_POST',
+  'SOCIAL_COMMENT',
 ])
 
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp'])

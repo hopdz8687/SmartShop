@@ -749,3 +749,53 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng upload media, gửi/xóa/like bình luận và hiển thị lại ảnh/video từ Backend.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-UPGRADE-05-FIX – Complete Social Comment Reactions & Media
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Backend – Social Comment Reactions (6 cảm xúc) & Batch Hydration:**
+    - Mở rộng `SocialCommentNodeResponse` bổ sung `myReaction`, `reactionCount`, `reactionBreakdown`, và `media` (`List<SocialPostMediaItem>`).
+    - Cập nhật `SocialInteractionController.getRootComments(...)` và `getReplies(...)` truyền `viewerUserId` từ `@AuthenticationPrincipal CustomUserDetails` (`null` cho guest).
+    - Cập nhật `SocialCommentService` hydrate hàng loạt (batch query, không N+1) `reactionBreakdown`, `reactionCount`, `myReaction` (chỉ query khi `viewerUserId != null`) và `media` cho cả root comments, preview replies, paginated replies và `updateComment`.
+  - **Backend – Social Comment Media (tối đa 1 ảnh + 1 video):**
+    - Cập nhật `MediaLinkService` tách giới hạn tổng của `SOCIAL_COMMENT` thành tối đa 2 tệp (giữ `maxAllowedForPurposeAndType` = 1 `IMAGE` và 1 `VIDEO`, nên chỉ cho phép tối đa 1 ảnh và 1 video, không cho phép 2 ảnh hoặc 2 video), đồng thời giữ nguyên `VIDEO_COMMENT` tối đa 1 tệp.
+    - Mở rộng `CreateSocialCommentRequest` thêm `mediaIds`, cập nhật `SocialCommentService.createComment(...)` cho phép bình luận/phản hồi chỉ có media hoặc kết hợp chữ + media, xác thực `mediaIds` và attach qua `MediaLinkService`.
+    - Cập nhật `SocialCommentService.updateComment(...)` giữ nguyên media đính kèm khi sửa nội dung chữ; cập nhật `deleteComment(...)` gọi `mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_COMMENT, deletedCommentIds)` để tách link và đẩy vào `MediaDeleteOutbox` theo quy trình Media hiện có.
+  - **Frontend – Social Comment Reactions & Media Upload/Rendering:**
+    - Thêm `'SOCIAL_COMMENT'` vào `MEDIA_PURPOSES` và `VIDEO_SUPPORTED_PURPOSES` trong `frontend/src/features/media/utils/mediaValidation.js`.
+    - Mở rộng `socialApi.js` (`createComment` với `mediaIds`, `putCommentReaction`, `deleteCommentReaction`) và `useSocialComments.js` (`useToggleSocialCommentReactionMutation` với optimistic update + rollback trên toàn bộ cache root & replies).
+    - Nâng cấp `SocialCommentComposer.jsx` sử dụng `useMediaUpload({ purpose: 'SOCIAL_COMMENT', maxFiles: 2 })`, kiểm tra tối đa 1 ảnh và 1 video, preview cục bộ an toàn bằng `URL.createObjectURL` / `URL.revokeObjectURL`, gỡ từng tệp, retry khi lỗi, chặn gửi khi đang upload hoặc có lỗi upload, hỗ trợ gửi chỉ có media cho cả bình luận gốc và phản hồi.
+    - Nâng cấp `SocialCommentNode.jsx` tích hợp `SocialReactionPicker` (6 cảm xúc, thống kê breakdown + count, chuyển guest sang flow đăng nhập) và `CommentMediaGallery` (hiển thị ảnh responsive kèm lightbox phóng to, video có `controls` không tự động phát, trạng thái fallback lỗi, giữ nguyên media khi sửa nội dung).
+    - Cập nhật `SocialCommentsSection.jsx` truyền `{ content, mediaIds }` cho tạo bình luận gốc và phản hồi.
+- **File đã chỉnh sửa:**
+  - Backend:
+    - `backend/src/main/java/com/smartshop/modules/media/service/MediaLinkService.java`
+    - `backend/src/main/java/com/smartshop/modules/social/dto/CreateSocialCommentRequest.java`
+    - `backend/src/main/java/com/smartshop/modules/social/dto/SocialCommentNodeResponse.java`
+    - `backend/src/main/java/com/smartshop/modules/social/controller/SocialInteractionController.java`
+    - `backend/src/main/java/com/smartshop/modules/social/service/SocialCommentService.java`
+    - `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+    - `backend/src/test/java/com/smartshop/modules/social/SocialCommentIntegrationTest.java`
+  - Frontend:
+    - `frontend/src/features/media/utils/mediaValidation.js`
+    - `frontend/src/features/social/api/socialApi.js`
+    - `frontend/src/features/social/hooks/useSocialComments.js`
+    - `frontend/src/features/social/components/SocialCommentComposer.jsx`
+    - `frontend/src/features/social/components/SocialCommentNode.jsx`
+    - `frontend/src/features/social/components/SocialCommentsSection.jsx`
+  - Progress Log (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="SocialCommentIntegrationTest,SocialCommentReactionIntegrationTest,SocialUpgradeFoundationIntegrationTest"`:
+    - `SocialUpgradeFoundationIntegrationTest`: `13/13` pass
+    - `SocialCommentIntegrationTest`: `6/6` pass
+    - `SocialCommentReactionIntegrationTest`: `4/4` pass
+    - Tổng: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.00s`).
+  - `git diff --check -- backend frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng Social Comment Reactions & Media (upload thực tế lên R2, thao tác UI trực tiếp và reload trang).
+- **Trạng thái:** Implementation completed – awaiting project owner review.

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronUp,
@@ -7,23 +7,149 @@ import {
   MessageSquareReply,
   Pencil,
   RefreshCw,
+  SmilePlus,
+  ThumbsUp,
   Trash2,
+  X,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SocialCommentComposer } from '@/features/social/components/SocialCommentComposer'
+import { SocialReactionPicker } from '@/features/social/components/SocialReactionPicker'
 import {
   flattenCommentPages,
   useCommentRepliesInfiniteQuery,
+  useToggleSocialCommentReactionMutation,
   useUpdateSocialCommentMutation,
 } from '@/features/social/hooks/useSocialComments'
 import {
+  SOCIAL_REACTION_META,
   formatRelativeTime,
+  getSocialReactionMeta,
   mapSocialErrorMessage,
 } from '@/features/social/utils/socialFormatters'
 import { cn } from '@/lib/utils'
 
 const MAX_COMMENT_LENGTH = 2000
+
+function getTopCommentReactions(breakdown) {
+  if (!breakdown || typeof breakdown !== 'object') return []
+  return Object.entries(breakdown)
+    .filter(([, count]) => Number(count) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 3)
+    .map(([type]) => SOCIAL_REACTION_META[type])
+    .filter(Boolean)
+}
+
+function CommentMediaGallery({ media = [] }) {
+  const [failedIds, setFailedIds] = useState(() => new Set())
+  const [lightboxImage, setLightboxImage] = useState(null)
+
+  useEffect(() => {
+    if (!lightboxImage) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setLightboxImage(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [lightboxImage])
+
+  if (!Array.isArray(media) || media.length === 0) return null
+
+  const markFailed = (mediaId) => {
+    setFailedIds((prev) => {
+      const next = new Set(prev)
+      next.add(String(mediaId))
+      return next
+    })
+  }
+
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {media.map((item, idx) => {
+          const key = String(item.mediaId ?? idx)
+          const isFailed = failedIds.has(key) || !item.url
+
+          if (isFailed) {
+            return (
+              <div
+                key={key}
+                className="flex h-24 w-40 items-center justify-center rounded-xl border border-border bg-muted/40 px-3 text-center text-xs text-muted-foreground"
+              >
+                Không thể tải tệp đính kèm
+              </div>
+            )
+          }
+
+          if (item.mediaType === 'VIDEO') {
+            return (
+              <div
+                key={key}
+                className="w-full max-w-xs overflow-hidden rounded-xl border border-border bg-black sm:max-w-sm"
+              >
+                <video
+                  src={item.url}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  onError={() => markFailed(key)}
+                  className="max-h-64 w-full object-contain"
+                />
+              </div>
+            )
+          }
+
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setLightboxImage(item)}
+              aria-label="Xem ảnh bình luận kích thước lớn"
+              className="group relative max-w-xs cursor-zoom-in overflow-hidden rounded-xl border border-border bg-muted/30"
+            >
+              <img
+                src={item.url}
+                alt="Ảnh đính kèm bình luận"
+                loading="lazy"
+                onError={() => markFailed(key)}
+                className="max-h-56 w-auto max-w-full object-contain transition-transform duration-150 group-hover:scale-[1.02]"
+              />
+            </button>
+          )
+        })}
+      </div>
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh bình luận"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Đóng xem ảnh"
+            className="absolute top-4 right-4 cursor-pointer rounded-full bg-background/90 p-2 text-foreground shadow-md hover:bg-background"
+          >
+            <X className="size-5" aria-hidden="true" />
+          </button>
+          <img
+            src={lightboxImage.url}
+            alt="Ảnh bình luận phóng to"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85dvh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+          />
+        </div>
+      )}
+    </>
+  )
+}
 
 function getInitials(fullName) {
   if (!fullName || typeof fullName !== 'string') return 'U'
@@ -56,14 +182,33 @@ export function SocialCommentNode({
   const [isEditing, setIsEditing] = useState(false)
   const [editValue, setEditValue] = useState(comment?.content || '')
   const [editError, setEditError] = useState(null)
+  const [reactionError, setReactionError] = useState(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(() => previewReplies.length > 0)
   const [repliesLoaded, setRepliesLoaded] = useState(false)
+  const closeTimerRef = useRef(null)
 
   const updateMutation = useUpdateSocialCommentMutation()
+  const reactionMutation = useToggleSocialCommentReactionMutation()
   const repliesQuery = useCommentRepliesInfiniteQuery(comment?.id, {
     size: 10,
     enabled: repliesLoaded,
   })
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current)
+      }
+    }
+  }, [])
+
+  const commentMedia = Array.isArray(comment?.media) ? comment.media : []
+  const hasAttachedMedia = commentMedia.length > 0
+  const myReaction = comment?.myReaction || null
+  const activeReactionMeta = getSocialReactionMeta(myReaction)
+  const reactionCount = Number(comment?.reactionCount ?? 0)
+  const topReactions = getTopCommentReactions(comment?.reactionBreakdown)
 
   const author = comment?.author
   const authorName = author?.fullName || 'Người dùng SmartShop'
@@ -116,12 +261,60 @@ export function SocialCommentNode({
     setEditError(null)
   }
 
+  const openPicker = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+    if (isAuthenticated && !reactionMutation.isPending) {
+      setPickerOpen(true)
+    }
+  }
+
+  const scheduleClosePicker = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+    }
+    closeTimerRef.current = setTimeout(() => {
+      setPickerOpen(false)
+    }, 180)
+  }
+
+  const handleSelectReaction = async (reactionType) => {
+    setPickerOpen(false)
+    if (!isAuthenticated) {
+      onRequireAuth?.('thả cảm xúc cho bình luận')
+      return
+    }
+    if (!comment?.id || reactionMutation.isPending) return
+    setReactionError(null)
+    try {
+      await reactionMutation.mutateAsync({
+        commentId: comment.id,
+        reactionType,
+        currentReaction: myReaction,
+      })
+    } catch (err) {
+      setReactionError(
+        mapSocialErrorMessage(err, 'Không thể cập nhật cảm xúc. Vui lòng thử lại.'),
+      )
+    }
+  }
+
+  const handlePrimaryReactionClick = () => {
+    if (!isAuthenticated) {
+      onRequireAuth?.('thả cảm xúc cho bình luận')
+      return
+    }
+    handleSelectReaction(myReaction || 'LIKE')
+  }
+
   const handleEditSubmit = async (event) => {
     event.preventDefault()
     setEditError(null)
 
     const trimmed = editValue.trim()
-    if (!trimmed) {
+    if (!trimmed && !hasAttachedMedia) {
       setEditError('Nội dung bình luận không được để trống.')
       return
     }
@@ -151,10 +344,15 @@ export function SocialCommentNode({
     }
   }
 
-  const handleReplySubmit = async (trimmedContent) => {
+  const handleReplySubmit = async (payload) => {
+    const normalized =
+      typeof payload === 'string'
+        ? { content: payload, mediaIds: [] }
+        : payload || { content: '', mediaIds: [] }
     await onCreateReply?.({
       parentCommentId: comment.id,
-      content: trimmedContent,
+      content: normalized.content,
+      mediaIds: normalized.mediaIds || [],
     })
     setIsReplying(false)
     setIsExpanded(true)
@@ -281,7 +479,7 @@ export function SocialCommentNode({
                     <Button
                       type="submit"
                       size="xs"
-                      disabled={updateMutation.isPending || !editValue.trim()}
+                      disabled={updateMutation.isPending || (!editValue.trim() && !hasAttachedMedia)}
                       className="cursor-pointer"
                     >
                       {updateMutation.isPending ? (
@@ -297,13 +495,86 @@ export function SocialCommentNode({
                 </div>
               </form>
             ) : (
-              <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                {comment?.content}
-              </p>
+              <>
+                {comment?.content && (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+                    {comment.content}
+                  </p>
+                )}
+              </>
             )}
+
+            <CommentMediaGallery media={commentMedia} />
           </div>
 
           <div className="flex flex-wrap items-center gap-1 px-1">
+            <div
+              className="relative inline-flex items-center"
+              onMouseEnter={openPicker}
+              onMouseLeave={scheduleClosePicker}
+            >
+              <SocialReactionPicker
+                open={pickerOpen}
+                currentReaction={myReaction}
+                disabled={reactionMutation.isPending}
+                onSelect={handleSelectReaction}
+              />
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                disabled={reactionMutation.isPending}
+                onClick={handlePrimaryReactionClick}
+                aria-pressed={Boolean(activeReactionMeta)}
+                className={cn(
+                  'h-7 cursor-pointer px-2 text-xs',
+                  activeReactionMeta
+                    ? 'font-semibold text-primary hover:text-primary'
+                    : 'text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {activeReactionMeta ? (
+                  <span aria-hidden="true" className="text-sm leading-none">
+                    {activeReactionMeta.emoji}
+                  </span>
+                ) : (
+                  <ThumbsUp className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{activeReactionMeta ? activeReactionMeta.label : 'Thích'}</span>
+              </Button>
+
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  aria-label="Chọn cảm xúc bình luận"
+                  disabled={reactionMutation.isPending}
+                  onClick={() => setPickerOpen((prev) => !prev)}
+                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <SmilePlus className="size-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {reactionCount > 0 && (
+              <span
+                aria-label={`${reactionCount} cảm xúc`}
+                className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground shadow-2xs tabular-nums"
+              >
+                {topReactions.length > 0 && (
+                  <span className="inline-flex items-center -space-x-0.5" aria-hidden="true">
+                    {topReactions.map((meta) => (
+                      <span key={meta.type} className="text-xs leading-none">
+                        {meta.emoji}
+                      </span>
+                    ))}
+                  </span>
+                )}
+                <span>{reactionCount.toLocaleString('vi-VN')}</span>
+              </span>
+            )}
+
             <Button
               type="button"
               variant="ghost"
@@ -359,6 +630,12 @@ export function SocialCommentNode({
               </span>
             )}
           </div>
+
+          {reactionError && (
+            <p role="alert" className="px-1 text-xs text-destructive">
+              {reactionError}
+            </p>
+          )}
 
           {isReplying && (
             <div className="pt-1">

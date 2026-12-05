@@ -71,10 +71,13 @@ export const socialApi = {
     return res.data
   },
 
-  async createComment(postId, { content, parentCommentId } = {}) {
+  async createComment(postId, { content, parentCommentId, mediaIds } = {}) {
     const payload = { content }
     if (parentCommentId !== null && parentCommentId !== undefined) {
       payload.parentCommentId = parentCommentId
+    }
+    if (Array.isArray(mediaIds) && mediaIds.length > 0) {
+      payload.mediaIds = mediaIds
     }
     const res = await apiClient.post(`/social/posts/${postId}/comments`, payload)
     return res.data
@@ -87,6 +90,18 @@ export const socialApi = {
 
   async deleteComment(commentId) {
     const res = await apiClient.delete(`/social/comments/${commentId}`)
+    return res.data
+  },
+
+  async putCommentReaction(commentId, reactionType) {
+    const res = await apiClient.put(`/social/comments/${commentId}/reaction`, {
+      reactionType,
+    })
+    return res.data
+  },
+
+  async deleteCommentReaction(commentId) {
+    const res = await apiClient.delete(`/social/comments/${commentId}/reaction`)
     return res.data
   },
 

@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.List;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -15,4 +17,5 @@ public class CreateSocialCommentRequest {
 
     private String content;
     private Long parentCommentId;
+    private List<Long> mediaIds;
 }

@@ -38,19 +38,25 @@ export function SocialCommentsSection({
     [rootQuery.data],
   )
 
-  const handleCreateRootComment = async (content) => {
+  const handleCreateRootComment = async (payload) => {
+    const normalized =
+      typeof payload === 'string'
+        ? { content: payload, mediaIds: [] }
+        : payload || { content: '', mediaIds: [] }
     await createMutation.mutateAsync({
       postId,
-      content,
+      content: normalized.content,
       parentCommentId: null,
+      mediaIds: normalized.mediaIds || [],
     })
   }
 
-  const handleCreateReply = async ({ parentCommentId, content }) => {
+  const handleCreateReply = async ({ parentCommentId, content, mediaIds = [] }) => {
     await createMutation.mutateAsync({
       postId,
       content,
       parentCommentId,
+      mediaIds,
     })
   }
 
