@@ -18,6 +18,16 @@ public interface VideoCommentRepository extends JpaRepository<VideoComment, Long
     @Query(value = "SELECT * FROM video_comments WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<VideoComment> lockByIdForUpdate(@Param("id") Long id);
 
+    @Query(
+        value = "SELECT * FROM video_comments WHERE parent_comment_id = :parentCommentId ORDER BY id ASC FOR UPDATE",
+        nativeQuery = true
+    )
+    List<VideoComment> lockByParentCommentIdOrderByIdAsc(@Param("parentCommentId") Long parentCommentId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM VideoComment vc WHERE vc.id IN :ids")
+    int deleteByIdIn(@Param("ids") Collection<Long> ids);
+
     @EntityGraph(attributePaths = {"user"})
     Page<VideoComment> findByVideoIdOrderByCreatedAtAscIdAsc(Long videoId, Pageable pageable);
 

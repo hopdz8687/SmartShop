@@ -647,6 +647,209 @@ class SocialUpgradeFoundationIntegrationTest {
         assertThat(outboxRepository.findByMediaId(commentMedia.getId())).isEmpty();
     }
 
+    @Test
+    void deleteRootVideoCommentDeletesRepliesFromOtherUsersLikesAndMediaWhilePreservingSharedAndProtected() {
+        Video video = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video for root comment tree delete")
+            .build());
+        Video otherVideo = videoRepository.saveAndFlush(Video.builder()
+            .user(otherUser)
+            .caption("Other video holding shared media link")
+            .build());
+
+        VideoComment root = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(author)
+            .content("Root comment")
+            .build());
+        VideoComment reply1 = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(otherUser)
+            .parentCommentId(root.getId())
+            .depth(1)
+            .content("Reply 1 by other user")
+            .build());
+        VideoComment reply2 = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(author)
+            .parentCommentId(root.getId())
+            .depth(1)
+            .content("Reply 2 by root author")
+            .build());
+        VideoComment unrelatedRoot = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(otherUser)
+            .content("Unrelated root comment")
+            .build());
+        VideoComment otherVideoComment = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(otherVideo)
+            .user(otherUser)
+            .content("Comment on other video")
+            .build());
+
+        // Likes on root and replies
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder().comment(root).user(otherUser).build());
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder().comment(reply1).user(author).build());
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder().comment(reply2).user(otherUser).build());
+
+        // Root media -> shared with otherVideoComment (stays ATTACHED)
+        MediaFile sharedRootMedia = createPendingAttachMedia(author, MediaPurpose.VIDEO_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(author.getId(), MediaEntityType.VIDEO_COMMENT, root.getId(),
+            List.of(new MediaAttachItem(sharedRootMedia.getId(), 0)));
+        mediaLinkRepository.saveAndFlush(MediaLink.builder()
+            .media(sharedRootMedia)
+            .entityType(MediaEntityType.VIDEO_COMMENT)
+            .entityId(otherVideoComment.getId())
+            .displayOrder(0)
+            .build());
+
+        // Reply 1 media by otherUser -> PENDING_DELETE + outbox
+        MediaFile reply1Media = createPendingAttachMedia(otherUser, MediaPurpose.VIDEO_COMMENT, MediaType.VIDEO, "video/mp4");
+        mediaLinkService.attachMedia(otherUser.getId(), MediaEntityType.VIDEO_COMMENT, reply1.getId(),
+            List.of(new MediaAttachItem(reply1Media.getId(), 0)));
+
+        // Reply 2 media snapshotProtected -> RETAINED, no outbox
+        MediaFile reply2Protected = createPendingAttachMedia(author, MediaPurpose.VIDEO_COMMENT, MediaType.IMAGE, "image/jpeg");
+        reply2Protected.setSnapshotProtected(true);
+        reply2Protected = mediaFileRepository.saveAndFlush(reply2Protected);
+        mediaLinkService.attachMedia(author.getId(), MediaEntityType.VIDEO_COMMENT, reply2.getId(),
+            List.of(new MediaAttachItem(reply2Protected.getId(), 0)));
+
+        // Non-author cannot delete root
+        assertThatThrownBy(() -> videoInteractionService.deleteComment(otherUser.getId(), video.getId(), root.getId()))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo("ACCESS_DENIED");
+
+        // Root author deletes root -> deletes root + both replies + likes + media
+        videoInteractionService.deleteComment(author.getId(), video.getId(), root.getId());
+
+        assertThat(videoCommentRepository.findById(root.getId())).isEmpty();
+        assertThat(videoCommentRepository.findById(reply1.getId())).isEmpty();
+        assertThat(videoCommentRepository.findById(reply2.getId())).isEmpty();
+        assertThat(videoCommentRepository.findById(unrelatedRoot.getId())).isPresent();
+        assertThat(videoCommentLikeRepository.countByCommentId(root.getId())).isZero();
+        assertThat(videoCommentLikeRepository.countByCommentId(reply1.getId())).isZero();
+        assertThat(videoCommentLikeRepository.countByCommentId(reply2.getId())).isZero();
+
+        // Reply 1 media -> PENDING_DELETE + outbox
+        assertThat(mediaLinkRepository.existsByMediaId(reply1Media.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(reply1Media.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.findByMediaId(reply1Media.getId()))
+            .isPresent()
+            .get()
+            .extracting(o -> o.getStatus())
+            .isEqualTo(MediaDeleteOutboxStatus.PENDING);
+
+        // Reply 2 snapshotProtected -> RETAINED
+        assertThat(mediaLinkRepository.existsByMediaId(reply2Protected.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(reply2Protected.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.RETAINED);
+        assertThat(outboxRepository.findByMediaId(reply2Protected.getId())).isEmpty();
+
+        // Shared root media -> still ATTACHED via otherVideoComment
+        assertThat(mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.VIDEO_COMMENT, root.getId())).isEmpty();
+        assertThat(mediaLinkRepository.existsByMediaId(sharedRootMedia.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(sharedRootMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.findByMediaId(sharedRootMedia.getId())).isEmpty();
+    }
+
+    @Test
+    void deleteSingleVideoReplyDoesNotAffectRootOrSiblingAndRejectsNonAuthor() {
+        Video video = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video for single reply delete")
+            .build());
+
+        VideoComment root = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(author)
+            .content("Root comment")
+            .build());
+        VideoComment replyToDelete = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(otherUser)
+            .parentCommentId(root.getId())
+            .depth(1)
+            .content("Reply to delete")
+            .build());
+        VideoComment siblingReply = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(author)
+            .parentCommentId(root.getId())
+            .depth(1)
+            .content("Sibling reply")
+            .build());
+
+        videoCommentLikeRepository.saveAndFlush(VideoCommentLike.builder().comment(replyToDelete).user(author).build());
+        MediaFile replyMedia = createPendingAttachMedia(otherUser, MediaPurpose.VIDEO_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(otherUser.getId(), MediaEntityType.VIDEO_COMMENT, replyToDelete.getId(),
+            List.of(new MediaAttachItem(replyMedia.getId(), 0)));
+
+        // Video owner (non-author of reply) cannot delete otherUser's reply
+        assertThatThrownBy(() -> videoInteractionService.deleteComment(author.getId(), video.getId(), replyToDelete.getId()))
+            .isInstanceOf(BusinessException.class)
+            .extracting(ex -> ((BusinessException) ex).getErrorCode())
+            .isEqualTo("ACCESS_DENIED");
+
+        // Reply author deletes only that reply
+        videoInteractionService.deleteComment(otherUser.getId(), video.getId(), replyToDelete.getId());
+
+        assertThat(videoCommentRepository.findById(replyToDelete.getId())).isEmpty();
+        assertThat(videoCommentRepository.findById(root.getId())).isPresent();
+        assertThat(videoCommentRepository.findById(siblingReply.getId())).isPresent();
+        assertThat(videoCommentLikeRepository.countByCommentId(replyToDelete.getId())).isZero();
+        assertThat(mediaFileRepository.findById(replyMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+    }
+
+    @Test
+    void deleteRootVideoCommentRollsBackOnFailure() {
+        Video video = videoRepository.saveAndFlush(Video.builder()
+            .user(author)
+            .caption("Video for tree delete rollback")
+            .build());
+
+        VideoComment root = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(author)
+            .content("Root comment")
+            .build());
+        VideoComment reply = videoCommentRepository.saveAndFlush(VideoComment.builder()
+            .video(video)
+            .user(otherUser)
+            .parentCommentId(root.getId())
+            .depth(1)
+            .content("Reply comment")
+            .build());
+
+        MediaFile replyMedia = createPendingAttachMedia(otherUser, MediaPurpose.VIDEO_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(otherUser.getId(), MediaEntityType.VIDEO_COMMENT, reply.getId(),
+            List.of(new MediaAttachItem(replyMedia.getId(), 0)));
+
+        doThrow(new DataAccessResourceFailureException("Simulated failure deleting replies"))
+            .when(videoCommentRepository)
+            .deleteByIdIn(List.of(reply.getId()));
+
+        try {
+            assertThatThrownBy(() -> videoInteractionService.deleteComment(author.getId(), video.getId(), root.getId()))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        } finally {
+            reset(videoCommentRepository);
+        }
+
+        assertThat(videoCommentRepository.findById(root.getId())).isPresent();
+        assertThat(videoCommentRepository.findById(reply.getId())).isPresent();
+        assertThat(mediaLinkRepository.existsByMediaId(replyMedia.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(replyMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.findByMediaId(replyMedia.getId())).isEmpty();
+    }
+
     private MediaFile createPendingAttachMedia(
         User owner,
         MediaPurpose purpose,

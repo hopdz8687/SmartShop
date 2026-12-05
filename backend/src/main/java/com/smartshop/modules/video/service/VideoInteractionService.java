@@ -3,8 +3,6 @@ package com.smartshop.modules.video.service;
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.media.entity.MediaEntityType;
-import com.smartshop.modules.media.entity.MediaLink;
-import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
@@ -28,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -43,7 +42,6 @@ public class VideoInteractionService {
     private final VideoLikeRepository videoLikeRepository;
     private final VideoCommentRepository videoCommentRepository;
     private final VideoCommentLikeRepository videoCommentLikeRepository;
-    private final MediaLinkRepository mediaLinkRepository;
     private final MediaLinkService mediaLinkService;
     private final UserRepository userRepository;
 
@@ -52,7 +50,6 @@ public class VideoInteractionService {
         VideoLikeRepository videoLikeRepository,
         VideoCommentRepository videoCommentRepository,
         VideoCommentLikeRepository videoCommentLikeRepository,
-        MediaLinkRepository mediaLinkRepository,
         MediaLinkService mediaLinkService,
         UserRepository userRepository
     ) {
@@ -60,7 +57,6 @@ public class VideoInteractionService {
         this.videoLikeRepository = videoLikeRepository;
         this.videoCommentRepository = videoCommentRepository;
         this.videoCommentLikeRepository = videoCommentLikeRepository;
-        this.mediaLinkRepository = mediaLinkRepository;
         this.mediaLinkService = mediaLinkService;
         this.userRepository = userRepository;
     }
@@ -164,18 +160,22 @@ public class VideoInteractionService {
             );
         }
 
-        List<MediaLink> commentMediaLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
-            MediaEntityType.VIDEO_COMMENT,
-            commentId
-        );
-        if (!commentMediaLinks.isEmpty()) {
-            List<Long> mediaIds = commentMediaLinks.stream()
-                .map(link -> link.getMedia().getId())
-                .toList();
-            mediaLinkService.detachMedia(userId, MediaEntityType.VIDEO_COMMENT, commentId, mediaIds);
+        List<Long> replyIds = List.of();
+        List<Long> commentIdsToDelete = new ArrayList<>();
+        if (comment.getParentCommentId() == null) {
+            List<VideoComment> lockedReplies = videoCommentRepository.lockByParentCommentIdOrderByIdAsc(commentId);
+            if (!lockedReplies.isEmpty()) {
+                replyIds = lockedReplies.stream().map(VideoComment::getId).toList();
+                commentIdsToDelete.addAll(replyIds);
+            }
         }
+        commentIdsToDelete.add(commentId);
 
-        videoCommentLikeRepository.deleteByCommentIdIn(List.of(commentId));
+        mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.VIDEO_COMMENT, commentIdsToDelete);
+        videoCommentLikeRepository.deleteByCommentIdIn(commentIdsToDelete);
+        if (!replyIds.isEmpty()) {
+            videoCommentRepository.deleteByIdIn(replyIds);
+        }
         videoCommentRepository.delete(comment);
         videoCommentRepository.flush();
     }

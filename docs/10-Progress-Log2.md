@@ -420,3 +420,26 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaValidationServiceTest"`: **`Tests run: 37, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+
+---
+
+### TASK: FIX SOCIAL-UPGRADE-01 – Delete Video Comment Tree Safely
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Bổ sung `VideoCommentRepository.lockByParentCommentIdOrderByIdAsc(Long parentCommentId)` và `VideoCommentRepository.deleteByIdIn(Collection<Long> ids)`.
+  - Cập nhật `VideoInteractionService.deleteComment()` (`@Transactional`):
+    - Giữ nguyên kiểm tra `videoId` và quyền tác giả của comment mục tiêu.
+    - Nếu là root comment (`parentCommentId == null`), khóa toàn bộ direct replies theo thứ tự ID tăng dần và thu thập danh sách `commentIdsToDelete` (replies + root); nếu là reply, chỉ xóa chính reply đó.
+    - Trong cùng transaction: gọi `mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.VIDEO_COMMENT, commentIdsToDelete)` (tự động xử lý media của nhiều tác giả khác nhau qua Delete Outbox, bảo toàn media còn reference khác và `snapshotProtected`), xóa `video_comment_likes` theo `commentIdsToDelete`, xóa replies trước rồi mới xóa comment gốc.
+  - Bổ sung integration tests trong `SocialUpgradeFoundationIntegrationTest`: xóa root có nhiều reply từ nhiều tác giả + likes + media thường/shared/`snapshotProtected`, xóa riêng 1 reply không ảnh hưởng root/sibling, chặn non-author xóa root hoặc reply (`ACCESS_DENIED`), và kiểm tra rollback transaction khi xóa replies thất bại.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/video/repository/VideoCommentRepository.java`
+  - `backend/src/main/java/com/smartshop/modules/video/service/VideoInteractionService.java`
+  - `backend/src/test/java/com/smartshop/modules/media/SocialUpgradeFoundationIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml test -Dtest="SocialUpgradeFoundationIntegrationTest,VideoPersistenceIntegrationTest,VideoShoppingIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaValidationServiceTest"`: **`Tests run: 40, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `git diff --check -- backend docs/10-Progress-Log2.md`: exit code `0`.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
