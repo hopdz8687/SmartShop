@@ -41,10 +41,26 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
   const [content, setContent] = useState('')
   const [replyTarget, setReplyTarget] = useState(null)
   const [submitError, setSubmitError] = useState(null)
+  const [actionError, setActionError] = useState(null)
+  const [localPreviewUrl, setLocalPreviewUrl] = useState(null)
   const [deletingCommentId, setDeletingCommentId] = useState(null)
   const [likingCommentId, setLikingCommentId] = useState(null)
   const fileInputRef = useRef(null)
   const textareaRef = useRef(null)
+  const previewUrlRef = useRef(null)
+
+  const revokeLocalPreview = () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current)
+      previewUrlRef.current = null
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      revokeLocalPreview()
+    }
+  }, [])
 
   const commentsQuery = useVideoCommentsQuery(videoId, {
     page,
@@ -59,7 +75,9 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
   const activeMediaItem = mediaUpload.items[0] || null
   const uploadedMediaId =
-    activeMediaItem?.status === 'success' ? activeMediaItem.result?.id ?? null : null
+    activeMediaItem?.status === 'success' ? activeMediaItem.result?.mediaId ?? null : null
+  const activePreviewUrl =
+    activeMediaItem?.result?.url || (activeMediaItem?.file ? localPreviewUrl : null)
 
   const commentsPage = commentsQuery.data
   const comments = commentsPage?.content ?? []
@@ -86,8 +104,20 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
     if (!fileList || fileList.length === 0) return
     const selectedFile = fileList[0]
     event.target.value = ''
+    revokeLocalPreview()
+    const objectUrl = URL.createObjectURL(selectedFile)
+    previewUrlRef.current = objectUrl
+    setLocalPreviewUrl(objectUrl)
+    setSubmitError(null)
     mediaUpload.reset()
     mediaUpload.uploadFiles([selectedFile])
+  }
+
+  const handleRemoveMedia = (itemId) => {
+    mediaUpload.removeItem(itemId)
+    revokeLocalPreview()
+    setLocalPreviewUrl(null)
+    setSubmitError(null)
   }
 
   const handleToggleLike = async (comment) => {
@@ -96,12 +126,15 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
       return
     }
     if (!comment?.id || String(likingCommentId) === String(comment.id)) return
+    setActionError(null)
     setLikingCommentId(comment.id)
     try {
       await likeMutation.mutateAsync({
         commentId: comment.id,
         currentlyLiked: Boolean(comment.likedByMe),
       })
+    } catch (err) {
+      setActionError(err?.message || 'Không thể cập nhật lượt thích bình luận. Vui lòng thử lại.')
     } finally {
       setLikingCommentId(null)
     }
@@ -110,12 +143,16 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     const trimmed = content.trim()
-    if (!trimmed && !uploadedMediaId) {
-      setSubmitError('Vui lòng nhập nội dung hoặc đính kèm 1 ảnh/video.')
-      return
-    }
     if (mediaUpload.isUploading) {
       setSubmitError('Vui lòng chờ tệp phương tiện tải lên hoàn tất.')
+      return
+    }
+    if (activeMediaItem?.status === 'error') {
+      setSubmitError('Tệp đính kèm tải lên thất bại. Vui lòng thử lại hoặc gỡ tệp trước khi gửi.')
+      return
+    }
+    if (!trimmed && !uploadedMediaId) {
+      setSubmitError('Vui lòng nhập nội dung hoặc đính kèm 1 ảnh/video.')
       return
     }
     if (trimmed.length > MAX_COMMENT_LENGTH) {
@@ -132,6 +169,8 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
       setContent('')
       setReplyTarget(null)
       mediaUpload.reset()
+      revokeLocalPreview()
+      setLocalPreviewUrl(null)
     } catch (err) {
       setSubmitError(err?.message || 'Không thể gửi bình luận. Vui lòng thử lại.')
     }
@@ -139,9 +178,10 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
   const handleDelete = async (comment) => {
     const commentId = comment?.id
-    if (!commentId) return
+    if (!commentId || String(deletingCommentId) === String(commentId)) return
     const deletedCount =
       comment.parentCommentId == null ? 1 + Number(comment.replyCount ?? 0) : 1
+    setActionError(null)
     setDeletingCommentId(commentId)
     try {
       await deleteMutation.mutateAsync({
@@ -149,6 +189,8 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
         parentCommentId: comment.parentCommentId ?? null,
         deletedCount,
       })
+    } catch (err) {
+      setActionError(err?.message || 'Không thể xóa bình luận. Vui lòng thử lại.')
     } finally {
       setDeletingCommentId(null)
     }
@@ -181,6 +223,23 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              aria-label="Đóng thông báo lỗi"
+              className="shrink-0 cursor-pointer rounded-full p-0.5 hover:bg-destructive/15"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {commentsQuery.isLoading ? (
           <div className="space-y-4">
             {Array.from({ length: 4 }).map((_, idx) => (
@@ -312,11 +371,19 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
             {activeMediaItem && (
               <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-2">
-                {activeMediaItem.mediaType === 'IMAGE' && activeMediaItem.previewUrl ? (
+                {activeMediaItem.mediaType === 'IMAGE' && activePreviewUrl ? (
                   <img
-                    src={activeMediaItem.previewUrl}
-                    alt={activeMediaItem.fileName}
+                    src={activePreviewUrl}
+                    alt={activeMediaItem.filename}
                     className="size-11 shrink-0 rounded-lg border border-border bg-background object-contain"
+                  />
+                ) : activeMediaItem.mediaType === 'VIDEO' && activePreviewUrl ? (
+                  <video
+                    src={activePreviewUrl}
+                    muted
+                    playsInline
+                    preload="metadata"
+                    className="size-11 shrink-0 rounded-lg border border-border bg-black object-cover"
                   />
                 ) : (
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
@@ -326,10 +393,10 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium text-foreground">
-                    {activeMediaItem.fileName}
+                    {activeMediaItem.filename}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {formatMediaFileSize(activeMediaItem.fileSize)}
+                    {formatMediaFileSize(activeMediaItem.sizeBytes)}
                     {activeMediaItem.status === 'uploading' && ` · ${activeMediaItem.progress}%`}
                   </p>
                   {activeMediaItem.status === 'uploading' && (
@@ -345,7 +412,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                       <span className="truncate">{activeMediaItem.error}</span>
                       <button
                         type="button"
-                        onClick={() => mediaUpload.retryItem(activeMediaItem.localId)}
+                        onClick={() => mediaUpload.retryItem(activeMediaItem.id)}
                         className="shrink-0 cursor-pointer font-semibold underline"
                       >
                         Thử lại
@@ -360,7 +427,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                   size="icon"
                   aria-label="Gỡ tệp đính kèm"
                   disabled={activeMediaItem.status === 'uploading'}
-                  onClick={() => mediaUpload.removeItem(activeMediaItem.localId)}
+                  onClick={() => handleRemoveMedia(activeMediaItem.id)}
                   className="size-7 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:text-destructive"
                 >
                   <X className="size-3.5" aria-hidden="true" />

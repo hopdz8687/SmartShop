@@ -724,3 +724,28 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng bình luận/phản hồi/like/media trên Video Reels.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### FIX: SOCIAL-UPGRADE-06-FIX – Correct Video Comment Media Upload Integration
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Sửa khớp contract của `useMediaUpload` trong `frontend/src/features/video/components/VideoCommentsPanel.jsx` (không sửa `useMediaUpload.js`):
+    - Lấy `mediaId` bằng `activeMediaItem.result?.mediaId`.
+    - Hiển thị tên file bằng `activeMediaItem.filename` và dung lượng bằng `activeMediaItem.sizeBytes`.
+    - Gọi `mediaUpload.removeItem(activeMediaItem.id)` và `mediaUpload.retryItem(activeMediaItem.id)`.
+    - Tạo và thu hồi Object URL an toàn (`URL.createObjectURL` / `URL.revokeObjectURL` qua `previewUrlRef` khi chọn file, gỡ tệp, gửi thành công hoặc unmount) kết hợp fallback `activeMediaItem.result?.url` để preview cả ảnh và video trước khi gửi.
+    - Chặn gửi bình luận khi upload đang chạy hoặc khi tệp đính kèm đang ở trạng thái `error`; reset trạng thái upload và thu hồi Object URL sau khi gửi thành công.
+  - Bổ sung xử lý lỗi thao tác trong `handleToggleLike` và `handleDelete`:
+    - Bắt Promise rejection trong `try / catch / finally`, hiển thị thông báo lỗi qua `actionError` (có nút đóng) và giữ nguyên cơ chế optimistic rollback khi Like/Unlike lỗi cũng như giữ nguyên dữ liệu cache khi xóa bình luận thất bại.
+- **File đã chỉnh sửa:**
+  - Chỉnh sửa: `frontend/src/features/video/components/VideoCommentsPanel.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.08s`).
+  - `git diff --check -- frontend`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng upload media, gửi/xóa/like bình luận và hiển thị lại ảnh/video từ Backend.
+- **Trạng thái:** Implementation completed – awaiting project owner review.
