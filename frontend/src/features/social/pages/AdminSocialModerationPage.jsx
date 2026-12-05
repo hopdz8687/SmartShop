@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AdminSocialDirectModerationDialog } from '@/features/social/components/AdminSocialDirectModerationDialog'
 import { AdminSocialHandleReportDialog } from '@/features/social/components/AdminSocialHandleReportDialog'
+import { AdminSocialModerationLogsSection } from '@/features/social/components/AdminSocialModerationLogsSection'
 import { AdminSocialPagination } from '@/features/social/components/AdminSocialPagination'
 import { AdminSocialReportCard } from '@/features/social/components/AdminSocialReportCard'
 import {
@@ -251,19 +252,7 @@ export function AdminSocialModerationPage() {
         </div>
 
         {activeTab === 'logs' ? (
-          <Card className="border-border/80 bg-card shadow-xs">
-            <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="mb-3 flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-                <ClipboardList className="size-5" aria-hidden="true" />
-              </div>
-              <h2 className="text-base font-semibold text-foreground">
-                Nhật ký kiểm duyệt Social
-              </h2>
-              <p className="mt-1 max-w-md text-sm text-muted-foreground">
-                Danh sách nhật ký kiểm duyệt và bộ lọc chi tiết sẽ được tích hợp ở giai đoạn tiếp theo.
-              </p>
-            </CardContent>
-          </Card>
+          <AdminSocialModerationLogsSection />
         ) : (
           <div className="space-y-4">
             <div

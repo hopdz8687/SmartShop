@@ -295,3 +295,27 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live cho các luồng `HIDE`/`RESTORE` `POST` & `COMMENT` (bao gồm `ANCESTOR_COMMENT_NOT_VISIBLE`, `COMMENT_RESTORE_BATCH_MISSING`, `409` conflict).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.6 – Moderation Logs Tab, Filters & Pagination
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo mới `frontend/src/features/social/components/AdminSocialModerationLogsSection.jsx`:
+    - Sử dụng `useAdminSocialModerationLogsQuery()`, `AdminSocialPagination`, `mapSocialErrorMessage()`, `SOCIAL_MODERATION_ACTION_LABELS`, `SOCIAL_POST_STATUS_LABELS`, `SOCIAL_COMMENT_STATUS_LABELS`.
+    - Bộ lọc `targetType` (`Tất cả` / `POST` / `COMMENT`), `targetId` và `actorUserId` (trim, kiểm tra số nguyên dương trước khi áp dụng; chỉ gọi API khi bấm `Áp dụng` hoặc `Đặt lại` và reset `page = 0`, hiển thị badge bộ lọc đang áp dụng).
+    - Danh sách nhật ký hiển thị đúng các trường thực tế của `SocialModerationLogResponse` (`id`, `targetType`, `targetId`, `action`, `createdAt` format `vi-VN`, `statusBefore` -> `statusAfter`, `Admin #actorUserId`, `Tác giả #targetAuthorUserId`, `Báo cáo #reportId` nếu có, `reason` plain text).
+    - Hỗ trợ skeleton loading, error alert + `Thử lại`, empty state + xóa bộ lọc, và phân trang `AdminSocialPagination`.
+  - Tích hợp `AdminSocialModerationLogsSection` vào tab `Nhật ký kiểm duyệt` trong `frontend/src/features/social/pages/AdminSocialModerationPage.jsx` (chỉ render và fetch khi tab `logs` được chọn), giữ nguyên toàn bộ chức năng tab Báo cáo.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/social/components/AdminSocialModerationLogsSection.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/AdminSocialModerationPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Giới hạn kiểm thử:**
+  - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live (route `/admin/social` chưa nối vào trang mới, thuộc `SOCIAL-FE-07.7`).
+- **Trạng thái:** Implementation completed – awaiting project owner review.
