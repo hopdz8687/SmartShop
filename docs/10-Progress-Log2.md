@@ -111,3 +111,28 @@
 - **Điểm cần chủ dự án xác nhận:**
   - Xác nhận giữ `reasonDetail` không bắt buộc kể cả khi chọn `OTHER` (khớp Backend) và hiển thị thông báo xác nhận ngay trong dialog kèm nút `Đóng` sau khi gửi thành công.
 - **Trạng thái:** Analysis completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-06.2 – Implement Comment Report Mutation & Dialog
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Bổ sung `useCreateSocialReportMutation()` vào `frontend/src/features/social/hooks/useSocialComments.js`, gọi `socialApi.createReport({ targetType, targetId, reasonCode, reasonDetail })`, không thực hiện optimistic update hay tự ẩn bình luận.
+  - Tạo mới `frontend/src/features/social/components/SocialReportDialog.jsx`:
+    - Nhận `open`, `target` (`{ targetType, targetId, authorName, contentPreview }`), `onClose`; key inner form theo `targetType` + `targetId` để tự động reset khi mở cho target khác.
+    - Hiển thị tên tác giả và nội dung bình luận dạng plain text (`line-clamp-3 whitespace-pre-wrap break-words`, không `dangerouslySetInnerHTML`).
+    - Hiển thị đủ 6 lý do báo cáo từ `SOCIAL_REPORT_REASON_LABELS` không tự chọn mặc định; bắt buộc người dùng chọn lý do trước khi gửi.
+    - Textarea `reasonDetail` tối đa 1.000 ký tự kèm bộ đếm, không bắt buộc nhập kể cả khi chọn `OTHER`; trim và gửi `undefined` nếu rỗng.
+    - Khóa submit, đóng dialog, backdrop và phím `Escape` khi đang pending; hiển thị xác nhận + nút `Đóng` khi thành công; hiển thị lỗi qua `mapSocialErrorMessage()` và giữ nguyên dữ liệu để thử lại khi thất bại; hỗ trợ `useReducedMotion`.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/social/components/SocialReportDialog.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/hooks/useSocialComments.js`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa tích hợp vào `SocialPostDetailPage.jsx` (thuộc phạm vi `SOCIAL-FE-06.3`) và chưa chạy kiểm thử runtime trên trình duyệt với backend live.
+- **Trạng thái:** Implementation completed – awaiting project owner review.

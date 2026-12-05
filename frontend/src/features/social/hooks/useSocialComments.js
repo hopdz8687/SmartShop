@@ -292,3 +292,15 @@ export function useDeleteSocialCommentMutation() {
     },
   })
 }
+
+export function useCreateSocialReportMutation() {
+  return useMutation({
+    mutationFn: ({ targetType, targetId, reasonCode, reasonDetail }) =>
+      socialApi.createReport({
+        targetType,
+        targetId,
+        reasonCode,
+        reasonDetail,
+      }),
+  })
+}
