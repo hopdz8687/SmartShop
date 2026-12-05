@@ -13,12 +13,15 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AdminSocialDirectModerationDialog } from '@/features/social/components/AdminSocialDirectModerationDialog'
 import { AdminSocialHandleReportDialog } from '@/features/social/components/AdminSocialHandleReportDialog'
 import { AdminSocialPagination } from '@/features/social/components/AdminSocialPagination'
 import { AdminSocialReportCard } from '@/features/social/components/AdminSocialReportCard'
 import {
   useAdminSocialReportsQuery,
   useHandleSocialReportMutation,
+  useModerateSocialCommentMutation,
+  useModerateSocialPostMutation,
 } from '@/features/social/hooks/useAdminSocialModeration'
 import {
   SOCIAL_REPORT_STATUS_LABELS,
@@ -60,6 +63,8 @@ export function AdminSocialModerationPage() {
   const [page, setPage] = useState(0)
   const [handleTarget, setHandleTarget] = useState(null)
   const [handleError, setHandleError] = useState(null)
+  const [directTarget, setDirectTarget] = useState(null)
+  const [directError, setDirectError] = useState(null)
   const [feedback, setFeedback] = useState(null)
 
   const reportsQuery = useAdminSocialReportsQuery({
@@ -68,6 +73,10 @@ export function AdminSocialModerationPage() {
     size: PAGE_SIZE,
   })
   const handleReportMutation = useHandleSocialReportMutation()
+  const moderatePostMutation = useModerateSocialPostMutation()
+  const moderateCommentMutation = useModerateSocialCommentMutation()
+  const isDirectSubmitting =
+    moderatePostMutation.isPending || moderateCommentMutation.isPending
 
   const pageData = reportsQuery.data
   const reports = pageData?.content || []
@@ -110,6 +119,60 @@ export function AdminSocialModerationPage() {
     } catch (err) {
       setHandleError(
         mapSocialErrorMessage(err, 'Không thể xử lý báo cáo. Vui lòng thử lại.'),
+      )
+    }
+  }
+
+  const handleOpenDirectModeration = (report, action) => {
+    if (!report?.targetPreview) return
+    setDirectError(null)
+    setDirectTarget({
+      target: {
+        targetType: report.targetType,
+        targetId: report.targetId,
+        targetStatus: report.targetPreview.targetStatus,
+        contentPreview: report.targetPreview.contentPreview ?? null,
+        postId: report.targetType === 'POST' ? report.targetId : null,
+      },
+      action,
+    })
+  }
+
+  const handleConfirmDirectModeration = async (reason) => {
+    if (!directTarget?.target || !directTarget?.action) return
+    const { target, action } = directTarget
+    setDirectError(null)
+
+    try {
+      if (target.targetType === 'POST') {
+        await moderatePostMutation.mutateAsync({
+          postId: target.targetId,
+          action,
+          reason,
+        })
+        setFeedback(
+          action === 'HIDE'
+            ? `Đã ẩn trực tiếp bài viết #${target.targetId}.`
+            : `Đã khôi phục bài viết #${target.targetId}.`,
+        )
+      } else {
+        await moderateCommentMutation.mutateAsync({
+          commentId: target.targetId,
+          action,
+          reason,
+          postId: target.postId,
+        })
+        setFeedback(
+          action === 'HIDE'
+            ? `Đã ẩn trực tiếp bình luận #${target.targetId} (và nhánh con hiển thị nếu có).`
+            : `Đã khôi phục bình luận #${target.targetId} theo batch kiểm duyệt.`,
+        )
+      }
+      setDirectTarget(null)
+      setDirectError(null)
+    } catch (err) {
+      setDirectError(
+        mapSocialErrorMessage(err, 'Không thể kiểm duyệt nội dung. Vui lòng thử lại.'),
       )
     }
   }
@@ -304,6 +367,7 @@ export function AdminSocialModerationPage() {
                     key={report.id}
                     report={report}
                     onHandleReport={handleOpenReportDialog}
+                    onDirectModerate={handleOpenDirectModeration}
                   />
                 ))}
 
@@ -335,6 +399,21 @@ export function AdminSocialModerationPage() {
           }
         }}
         onConfirm={handleConfirmReport}
+      />
+
+      <AdminSocialDirectModerationDialog
+        open={Boolean(directTarget)}
+        target={directTarget?.target || null}
+        action={directTarget?.action || null}
+        isSubmitting={isDirectSubmitting}
+        errorMessage={directError}
+        onClose={() => {
+          if (!isDirectSubmitting) {
+            setDirectTarget(null)
+            setDirectError(null)
+          }
+        }}
+        onConfirm={handleConfirmDirectModeration}
       />
     </AppShell>
   )

@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ExternalLink,
+  Eye,
   EyeOff,
   FileText,
   Flag,
@@ -51,7 +52,32 @@ function formatDateTimeLabel(isoString) {
   return relative ? `${relative} (${absolute})` : absolute
 }
 
-export function AdminSocialReportCard({ report, onHandleReport }) {
+function resolveDirectModerationOption(targetType, preview) {
+  if (!preview || preview.deleted || preview.targetStatus === 'DELETED') {
+    return null
+  }
+  if (targetType === 'POST') {
+    if (preview.targetStatus === 'PUBLISHED') {
+      return { action: 'HIDE', label: 'Ẩn bài viết' }
+    }
+    if (preview.targetStatus === 'HIDDEN') {
+      return { action: 'RESTORE', label: 'Khôi phục bài viết' }
+    }
+    return null
+  }
+  if (targetType === 'COMMENT') {
+    if (preview.targetStatus === 'VISIBLE') {
+      return { action: 'HIDE', label: 'Ẩn bình luận' }
+    }
+    if (preview.targetStatus === 'HIDDEN') {
+      return { action: 'RESTORE', label: 'Khôi phục bình luận' }
+    }
+    return null
+  }
+  return null
+}
+
+export function AdminSocialReportCard({ report, onHandleReport, onDirectModerate }) {
   if (!report) return null
 
   const isPostTarget = report.targetType === 'POST'
@@ -62,6 +88,10 @@ export function AdminSocialReportCard({ report, onHandleReport }) {
   const canResolveHide = Boolean(
     preview && !preview.deleted && preview.targetStatus !== 'DELETED',
   )
+  const directModerationOption =
+    typeof onDirectModerate === 'function'
+      ? resolveDirectModerationOption(report.targetType, preview)
+      : null
 
   const targetStatusLabel = preview?.targetStatus
     ? (isPostTarget
@@ -267,6 +297,32 @@ export function AdminSocialReportCard({ report, onHandleReport }) {
                 Xử lý &amp; Ẩn
               </Button>
             </div>
+          </div>
+        )}
+
+        {directModerationOption && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+            <span className="text-xs text-muted-foreground">
+              Kiểm duyệt trực tiếp nội dung:
+            </span>
+            <Button
+              type="button"
+              variant={directModerationOption.action === 'HIDE' ? 'outline' : 'secondary'}
+              size="sm"
+              onClick={() => onDirectModerate(report, directModerationOption.action)}
+              className={cn(
+                'cursor-pointer',
+                directModerationOption.action === 'HIDE' &&
+                  'border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive',
+              )}
+            >
+              {directModerationOption.action === 'HIDE' ? (
+                <EyeOff className="size-4" aria-hidden="true" />
+              ) : (
+                <Eye className="size-4" aria-hidden="true" />
+              )}
+              {directModerationOption.label}
+            </Button>
           </div>
         )}
       </CardContent>

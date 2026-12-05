@@ -273,3 +273,25 @@
 - **Kiểm thử chưa thực hiện:**
   - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live (trang `/admin/social` chưa nối route, thuộc `SOCIAL-FE-07.7`).
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.5 – Direct Moderation
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo mới `frontend/src/features/social/components/AdminSocialDirectModerationDialog.jsx`: dùng React Hook Form + Zod (`reason` tùy chọn tối đa 1.000 ký tự kèm đếm ký tự, trim và gửi `undefined` nếu rỗng), hiển thị loại/ID/trạng thái mục tiêu và `contentPreview` dạng plain text; giải thích rõ tác động `HIDE`/`RESTORE` cho `POST` và quy tắc ẩn subtree + khôi phục theo batch `hiddenByLogId` + điều kiện ancestors `VISIBLE` cho `COMMENT`; hỗ trợ `role="dialog"`, `aria-modal`, focus trap/restore, khóa đóng/Escape khi `isSubmitting`, và reset theo `targetType-targetId-action`.
+  - Cập nhật `frontend/src/features/social/components/AdminSocialReportCard.jsx`: bổ sung prop `onDirectModerate` tách biệt với `onHandleReport`, hiển thị nút `Ẩn bài viết` / `Khôi phục bài viết` / `Ẩn bình luận` / `Khôi phục bình luận` theo `targetPreview.targetStatus` (ẩn khi `targetPreview == null`, `deleted === true` hoặc `targetStatus === 'DELETED'`), hoạt động độc lập với trạng thái report (`PENDING`, `RESOLVED_HIDDEN`, `DISMISSED`).
+  - Tích hợp `useModerateSocialPostMutation()` và `useModerateSocialCommentMutation()` vào `frontend/src/features/social/pages/AdminSocialModerationPage.jsx` với state riêng `directTarget`/`directError`, truyền `postId: null` cho `COMMENT` (không tự suy diễn từ `commentId`), đóng dialog + hiển thị feedback khi thành công, giữ dialog + `reason` và hiển thị lỗi `mapSocialErrorMessage()` khi thất bại.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/social/components/AdminSocialDirectModerationDialog.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/components/AdminSocialReportCard.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/AdminSocialModerationPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live cho các luồng `HIDE`/`RESTORE` `POST` & `COMMENT` (bao gồm `ANCESTOR_COMMENT_NOT_VISIBLE`, `COMMENT_RESTORE_BATCH_MISSING`, `409` conflict).
+- **Trạng thái:** Implementation completed – awaiting project owner review.
