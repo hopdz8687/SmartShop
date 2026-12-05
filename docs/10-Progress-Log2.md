@@ -251,3 +251,25 @@
 - **Hạn chế / chưa kiểm thử:**
   - Chưa nối route `/admin/social` (thuộc `SOCIAL-FE-07.7`), chưa triển khai dialog xử lý báo cáo (`07.4`), kiểm duyệt trực tiếp (`07.5`) hay tab nhật ký kiểm duyệt (`07.6`), và chưa chạy kiểm thử runtime trên trình duyệt.
 - **Trạng thái:** Implementation completed – awaiting project owner review.
+
+---
+
+### TASK: SOCIAL-FE-07.4 – Handle Report Dialog & Integration
+
+- **Ngày thực hiện:** 2026-12-05
+- **Nội dung đã triển khai:**
+  - Tạo mới `frontend/src/features/social/components/AdminSocialHandleReportDialog.jsx`: dùng React Hook Form + Zod (`note` tùy chọn tối đa 1.000 ký tự kèm đếm ký tự, trim và gửi `undefined` nếu rỗng), hiển thị ID báo cáo/target/preview plain text, giải thích rõ `RESOLVE_HIDE` vs `DISMISS` (kèm cảnh báo ẩn subtree và cập nhật `commentCount` nếu target là `COMMENT`), khóa đóng/backdrop/Escape/submit khi `isSubmitting`, hỗ trợ `role="dialog"`, `aria-modal`, focus ban đầu, focus trap `Tab`/`Shift+Tab` và restore focus khi đóng, tự reset khi đổi `report`/`action`.
+  - Cập nhật `frontend/src/features/social/components/AdminSocialReportCard.jsx`: bổ sung nút `Xử lý & Ẩn` (`RESOLVE_HIDE`) và `Bác bỏ` (`DISMISS`) chỉ cho báo cáo `PENDING`; disable `Xử lý & Ẩn` kèm giải thích khi `targetPreview == null`, `deleted === true` hoặc `targetStatus === 'DELETED'` trong khi vẫn cho phép `Bác bỏ`.
+  - Tích hợp `useHandleSocialReportMutation()` vào `frontend/src/features/social/pages/AdminSocialModerationPage.jsx`: gọi `mutateAsync({ reportId, action, note, targetType, targetId })`, đóng dialog + hiển thị feedback khi thành công, giữ dialog + ghi chú và hiển thị lỗi `mapSocialErrorMessage()` khi thất bại (lỗi `409` được hook tự refresh danh sách).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/social/components/AdminSocialHandleReportDialog.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/components/AdminSocialReportCard.jsx`
+  - Chỉnh sửa: `frontend/src/features/social/pages/AdminSocialModerationPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: chạy sau khi hoàn tất code.
+  - `npm.cmd --prefix frontend run build`: chạy sau khi hoàn tất code.
+  - `git diff --check -- frontend docs/10-Progress-Log2.md`: chạy sau khi hoàn tất code.
+- **Kiểm thử chưa thực hiện:**
+  - Chưa chạy kiểm thử trình duyệt trực tiếp với backend live (trang `/admin/social` chưa nối route, thuộc `SOCIAL-FE-07.7`).
+- **Trạng thái:** Implementation completed – awaiting project owner review.

@@ -1,19 +1,25 @@
 import { useState } from 'react'
 import {
   AlertCircle,
+  CheckCircle2,
   ClipboardList,
   Inbox,
   RefreshCw,
   ShieldAlert,
+  X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AdminSocialHandleReportDialog } from '@/features/social/components/AdminSocialHandleReportDialog'
 import { AdminSocialPagination } from '@/features/social/components/AdminSocialPagination'
 import { AdminSocialReportCard } from '@/features/social/components/AdminSocialReportCard'
-import { useAdminSocialReportsQuery } from '@/features/social/hooks/useAdminSocialModeration'
+import {
+  useAdminSocialReportsQuery,
+  useHandleSocialReportMutation,
+} from '@/features/social/hooks/useAdminSocialModeration'
 import {
   SOCIAL_REPORT_STATUS_LABELS,
   mapSocialErrorMessage,
@@ -52,12 +58,16 @@ export function AdminSocialModerationPage() {
   const [activeTab, setActiveTab] = useState('reports')
   const [statusFilter, setStatusFilter] = useState('PENDING')
   const [page, setPage] = useState(0)
+  const [handleTarget, setHandleTarget] = useState(null)
+  const [handleError, setHandleError] = useState(null)
+  const [feedback, setFeedback] = useState(null)
 
   const reportsQuery = useAdminSocialReportsQuery({
     status: statusFilter,
     page,
     size: PAGE_SIZE,
   })
+  const handleReportMutation = useHandleSocialReportMutation()
 
   const pageData = reportsQuery.data
   const reports = pageData?.content || []
@@ -69,6 +79,39 @@ export function AdminSocialModerationPage() {
     if (nextStatus === statusFilter) return
     setStatusFilter(nextStatus)
     setPage(0)
+    setFeedback(null)
+  }
+
+  const handleOpenReportDialog = (report, action) => {
+    setHandleError(null)
+    setHandleTarget({ report, action })
+  }
+
+  const handleConfirmReport = async (note) => {
+    if (!handleTarget?.report || !handleTarget?.action) return
+    const { report, action } = handleTarget
+    setHandleError(null)
+
+    try {
+      await handleReportMutation.mutateAsync({
+        reportId: report.id,
+        action,
+        note,
+        targetType: report.targetType,
+        targetId: report.targetId,
+      })
+      setHandleTarget(null)
+      setHandleError(null)
+      setFeedback(
+        action === 'RESOLVE_HIDE'
+          ? `Đã xử lý báo cáo #${report.id} và chuyển sang RESOLVED_HIDDEN.`
+          : `Đã bác bỏ báo cáo #${report.id} (DISMISSED).`,
+      )
+    } catch (err) {
+      setHandleError(
+        mapSocialErrorMessage(err, 'Không thể xử lý báo cáo. Vui lòng thử lại.'),
+      )
+    }
   }
 
   return (
@@ -183,6 +226,25 @@ export function AdminSocialModerationPage() {
               })}
             </div>
 
+            {feedback && (
+              <Alert className="border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                <AlertDescription className="flex items-center justify-between gap-2 text-sm">
+                  <span>{feedback}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Đóng thông báo"
+                    onClick={() => setFeedback(null)}
+                    className="cursor-pointer"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+
             {reportsQuery.isLoading ? (
               <div className="space-y-4">
                 {Array.from({ length: 3 }).map((_, idx) => (
@@ -238,7 +300,11 @@ export function AdminSocialModerationPage() {
             ) : (
               <div className="space-y-4">
                 {reports.map((report) => (
-                  <AdminSocialReportCard key={report.id} report={report} />
+                  <AdminSocialReportCard
+                    key={report.id}
+                    report={report}
+                    onHandleReport={handleOpenReportDialog}
+                  />
                 ))}
 
                 <AdminSocialPagination
@@ -255,6 +321,21 @@ export function AdminSocialModerationPage() {
           </div>
         )}
       </div>
+
+      <AdminSocialHandleReportDialog
+        open={Boolean(handleTarget)}
+        report={handleTarget?.report || null}
+        action={handleTarget?.action || null}
+        isSubmitting={handleReportMutation.isPending}
+        errorMessage={handleError}
+        onClose={() => {
+          if (!handleReportMutation.isPending) {
+            setHandleTarget(null)
+            setHandleError(null)
+          }
+        }}
+        onConfirm={handleConfirmReport}
+      />
     </AppShell>
   )
 }

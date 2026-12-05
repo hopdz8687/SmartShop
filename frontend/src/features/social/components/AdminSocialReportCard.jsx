@@ -2,13 +2,16 @@ import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   ExternalLink,
+  EyeOff,
   FileText,
   Flag,
   MessageSquare,
   ShieldCheck,
   User,
+  XCircle,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import {
   SOCIAL_COMMENT_STATUS_LABELS,
@@ -48,13 +51,17 @@ function formatDateTimeLabel(isoString) {
   return relative ? `${relative} (${absolute})` : absolute
 }
 
-export function AdminSocialReportCard({ report }) {
+export function AdminSocialReportCard({ report, onHandleReport }) {
   if (!report) return null
 
   const isPostTarget = report.targetType === 'POST'
+  const isPending = report.status === 'PENDING'
   const reportStatusLabel = SOCIAL_REPORT_STATUS_LABELS[report.status] || report.status
   const reasonLabel = SOCIAL_REPORT_REASON_LABELS[report.reasonCode] || report.reasonCode
   const preview = report.targetPreview
+  const canResolveHide = Boolean(
+    preview && !preview.deleted && preview.targetStatus !== 'DELETED',
+  )
 
   const targetStatusLabel = preview?.targetStatus
     ? (isPostTarget
@@ -223,6 +230,43 @@ export function AdminSocialReportCard({ report }) {
                 Ghi chú: {report.resolutionNote}
               </p>
             )}
+          </div>
+        )}
+
+        {isPending && typeof onHandleReport === 'function' && (
+          <div className="flex flex-col gap-2.5 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            {!canResolveHide ? (
+              <p className="text-xs text-muted-foreground">
+                Nội dung không còn khả dụng để ẩn (đã xóa hoặc không tồn tại); bạn vẫn có thể bác bỏ báo cáo này.
+              </p>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                Chọn hành động xử lý báo cáo đang chờ duyệt:
+              </span>
+            )}
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onHandleReport(report, 'DISMISS')}
+                className="cursor-pointer"
+              >
+                <XCircle className="size-4" aria-hidden="true" />
+                Bác bỏ
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={!canResolveHide}
+                onClick={() => onHandleReport(report, 'RESOLVE_HIDE')}
+                className="cursor-pointer"
+              >
+                <EyeOff className="size-4" aria-hidden="true" />
+                Xử lý &amp; Ẩn
+              </Button>
+            </div>
           </div>
         )}
       </CardContent>
