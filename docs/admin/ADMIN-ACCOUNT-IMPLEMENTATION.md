@@ -28,7 +28,12 @@ ALTER TABLE users
   - `parseAndValidateClaims(token)` bắt buộc claim `tokenVersion` tồn tại, là kiểu số (`Number`) và `>= 0`; nếu thiếu hoặc sai định dạng sẽ ném `JwtException` -> trả `401 UNAUTHORIZED`.
 - **`JwtAuthenticationFilter`** (`com.smartshop.security.JwtAuthenticationFilter`):
   - Trên mỗi request có Bearer token, filter giải mã `tokenVersion` từ JWT và đối chiếu với `userDetails.getTokenVersion()` vừa load từ DB.
-  - Nếu `tokenVersion != userDetails.getTokenVersion()` (ví dụ sau khi Admin đặt lại mật khẩu hoặc soft-delete), filter xóa `SecurityContext` -> request bị từ chối với `401 UNAUTHORIZED`.
+  - Nếu `tokenVersion != userDetails.getTokenVersion()` (ví dụ sau khi Admin đặt lại mật khẩu, Admin khóa tài khoản, Admin xóa mềm, hoặc người dùng tự đổi mật khẩu), filter xóa `SecurityContext` -> request bị từ chối với `401 UNAUTHORIZED`.
+  - **Các thao tác tăng `tokenVersion`:**
+    1. `AdminUserService.resetPassword(...)`: tăng `tokenVersion`.
+    2. `AdminUserService.lockUser(...)`: tăng `tokenVersion` khi chuyển từ trạng thái khác sang `LOCKED` (idempotent nếu đã `LOCKED`). Khi `unlockUser(...)` mở khóa về `ACTIVE`, `tokenVersion` **không** đổi — mọi JWT phát hành trước khi khóa vẫn bị từ chối, buộc người dùng đăng nhập lại.
+    3. `AdminUserService.softDeleteUser(...)`: tăng `tokenVersion` cùng lúc ẩn danh email và đặt `deleted_at`.
+    4. `UserService.changePassword(...)`: tăng `tokenVersion` trong cùng transaction khi đổi mật khẩu thành công.
 - **Chính sách đối với JWT cũ chưa có claim `tokenVersion`:**
   - Bị từ chối ngay (`401 UNAUTHORIZED`), yêu cầu người dùng đăng nhập lại để nhận token mới có `tokenVersion`.
 - **Refresh Token:** Hệ thống hiện tại không sử dụng Refresh Token.
@@ -86,10 +91,10 @@ Tất cả endpoint dưới `/api/v1/admin/users` được bảo vệ bởi `Sec
   - Chặn tự khóa chính mình (`409 CANNOT_LOCK_SELF`).
   - Chặn khóa Admin đang hoạt động cuối cùng (`409 CANNOT_LOCK_LAST_ADMIN`).
   - Chặn thao tác trên tài khoản đã soft-delete (`409 USER_ALREADY_DELETED`).
-  - Chuyển `status = LOCKED` (giữ nguyên các dữ liệu khác).
+  - Chuyển `status = LOCKED` và tăng `tokenVersion` trong cùng transaction (idempotent nếu tài khoản đã `LOCKED`).
 - **`PATCH /api/v1/admin/users/{userId}/unlock`**
   - Chặn tài khoản đã soft-delete (`409 USER_ALREADY_DELETED`).
-  - Chỉ mở khóa từ `LOCKED` -> `ACTIVE` (nếu `PENDING`/`INACTIVE` -> `409 USER_NOT_LOCKED`).
+  - Chỉ mở khóa từ `LOCKED` -> `ACTIVE` (nếu `PENDING`/`INACTIVE` -> `409 USER_NOT_LOCKED`). Không thay đổi `tokenVersion`, do đó JWT cũ trước khi khóa vẫn hết hiệu lực.
 
 ### 3.6. Xóa mềm & Ẩn danh Email
 - **`DELETE /api/v1/admin/users/{userId}`**

@@ -103,10 +103,11 @@ class UserPasswordIntegrationTest {
         assertThat(body).doesNotContain(newCustomerPassword);
         assertThat(body).doesNotContain("passwordHash");
 
-        // Current JWT session remains active
+        // Old JWT is immediately invalidated due to tokenVersion increment
+        assertThat(userRepository.findById(customer.getId()).orElseThrow().getTokenVersion()).isEqualTo(1);
         mockMvc.perform(get("/api/v1/users/me")
                 .header("Authorization", "Bearer " + customerToken))
-            .andExpect(status().isOk());
+            .andExpect(status().isUnauthorized());
 
         // Old password rejected, new password accepted for login
         mockMvc.perform(post("/api/v1/auth/login")
@@ -117,14 +118,23 @@ class UserPasswordIntegrationTest {
                 ))))
             .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/api/v1/auth/login")
+        MvcResult loginRes = mockMvc.perform(post("/api/v1/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of(
                     "email", customer.getEmail(),
                     "password", newCustomerPassword
                 ))))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+            .andReturn();
+
+        String newCustomerToken = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+            .path("data").path("accessToken").asText();
+
+        mockMvc.perform(get("/api/v1/users/me")
+                .header("Authorization", "Bearer " + newCustomerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(customer.getId()));
 
         // Seller & Admin can change their own passwords
         mockMvc.perform(put("/api/v1/users/me/password")
@@ -230,6 +240,8 @@ class UserPasswordIntegrationTest {
                 ))))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errorCode").value("PASSWORD_UNCHANGED"));
+
+        assertThat(userRepository.findById(customer.getId()).orElseThrow().getTokenVersion()).isZero();
     }
 
     private User createUserWithRole(String email, String fullName, String roleName) {

@@ -161,6 +161,7 @@ public class AdminUserService {
         );
 
         user.setStatus(UserStatus.LOCKED);
+        incrementTokenVersion(user);
         User saved = userRepository.saveAndFlush(user);
         return AdminUserResponse.from(saved, loadRoleNames(saved.getId()));
     }

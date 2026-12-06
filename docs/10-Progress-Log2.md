@@ -1120,3 +1120,25 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="AdminUserIntegrationTest,JwtServiceTest,AuthControllerIntegrationTest,UserPasswordIntegrationTest,UserProfileIntegrationTest,PublicStorefrontIntegrationTest"`:
     - **`Tests run: 28, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
 - **Trạng thái:** COMPLETED – Awaiting owner review (Frontend sẽ triển khai ở `ADMIN-ACCOUNT-03` / `04`).
+
+---
+
+### TASK: ADMIN-ACCOUNT-02-FIX – JWT Invalidation
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **`AdminUserService.lockUser()`:** Tăng `tokenVersion` trong cùng transaction khi chuyển trạng thái sang `LOCKED` (không tăng lại nếu tài khoản đã ở trạng thái `LOCKED` — giữ tính idempotent). Khi `unlockUser()` mở khóa về `ACTIVE`, giữ nguyên `tokenVersion` nên mọi JWT phát hành trước khi khóa vẫn bị từ chối (`401`), buộc người dùng đăng nhập lại.
+  - **`UserService.changePassword()`:** Tăng `tokenVersion` trong cùng transaction sau khi xác thực mật khẩu hiện tại và cập nhật `passwordHash`, khiến JWT cũ bị từ chối ngay ở request kế tiếp (`401`); không tăng `tokenVersion` nếu đổi mật khẩu thất bại.
+  - **Integration Tests (`AdminUserIntegrationTest.java`, `UserPasswordIntegrationTest.java`):** Bổ sung kiểm chứng JWT cũ vẫn bị từ chối sau khi lock rồi unlock, idempotency của lock không tăng `tokenVersion` lặp lại, `changePassword()` vô hiệu hóa JWT cũ ngay lập tức, đăng nhập lại bằng mật khẩu mới cấp JWT hoạt động bình thường, và thao tác thất bại không làm tăng `tokenVersion`.
+  - **Tài liệu (`docs/admin/ADMIN-ACCOUNT-IMPLEMENTATION.md`):** Cập nhật đầy đủ danh sách các thao tác tăng `tokenVersion` và hành vi `lock`/`unlock`.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/user/service/AdminUserService.java`
+  - `backend/src/main/java/com/smartshop/modules/user/service/UserService.java`
+  - `backend/src/test/java/com/smartshop/modules/user/AdminUserIntegrationTest.java`
+  - `backend/src/test/java/com/smartshop/modules/user/UserPasswordIntegrationTest.java`
+  - `docs/admin/ADMIN-ACCOUNT-IMPLEMENTATION.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="AdminUserIntegrationTest,UserPasswordIntegrationTest,JwtServiceTest,AuthControllerIntegrationTest,UserProfileIntegrationTest"`:
+    - **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Trạng thái:** COMPLETED – Awaiting owner review.

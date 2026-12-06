@@ -272,24 +272,52 @@ class AdminUserIntegrationTest {
 
     @Test
     void lockUnlockAndSoftDeleteAnonymizeEmailAndAllowReRegistration() throws Exception {
-        // Lock customer
+        // Lock customer -> increments tokenVersion to 1
         mockMvc.perform(patch("/api/v1/admin/users/{id}/lock", customer.getId())
                 .header("Authorization", "Bearer " + adminToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("LOCKED"));
 
+        assertThat(userRepository.findById(customer.getId()).orElseThrow().getTokenVersion()).isEqualTo(1);
+
+        // Idempotent lock must not increment tokenVersion again
+        mockMvc.perform(patch("/api/v1/admin/users/{id}/lock", customer.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("LOCKED"));
+
+        assertThat(userRepository.findById(customer.getId()).orElseThrow().getTokenVersion()).isEqualTo(1);
+
         mockMvc.perform(get("/api/v1/users/me")
                 .header("Authorization", "Bearer " + customerToken))
             .andExpect(status().isUnauthorized());
 
-        // Unlock customer
+        // Unlock customer -> old pre-lock JWT must STILL be rejected
         mockMvc.perform(patch("/api/v1/admin/users/{id}/unlock", customer.getId())
                 .header("Authorization", "Bearer " + adminToken))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.status").value("ACTIVE"));
 
+        assertThat(userRepository.findById(customer.getId()).orElseThrow().getTokenVersion()).isEqualTo(1);
+
         mockMvc.perform(get("/api/v1/users/me")
                 .header("Authorization", "Bearer " + customerToken))
+            .andExpect(status().isUnauthorized());
+
+        // Re-login issues a fresh JWT with current tokenVersion that works normally
+        MvcResult reloginRes = mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", customer.getEmail(),
+                    "password", INITIAL_PASSWORD
+                ))))
+            .andExpect(status().isOk())
+            .andReturn();
+        String freshCustomerToken = objectMapper.readTree(reloginRes.getResponse().getContentAsString())
+            .path("data").path("accessToken").asText();
+
+        mockMvc.perform(get("/api/v1/users/me")
+                .header("Authorization", "Bearer " + freshCustomerToken))
             .andExpect(status().isOk());
 
         // Soft delete customer and verify email anonymization + re-registration
@@ -302,12 +330,13 @@ class AdminUserIntegrationTest {
 
         User deletedUser = userRepository.findById(customer.getId()).orElseThrow();
         assertThat(deletedUser.getDeletedAt()).isNotNull();
+        assertThat(deletedUser.getTokenVersion()).isEqualTo(2);
         assertThat(deletedUser.getEmail()).endsWith("@deleted.smartshop.invalid");
         assertThat(deletedUser.getEmail()).doesNotContain(originalEmail);
 
-        // Old JWT is rejected
+        // Fresh JWT is also rejected after soft delete
         mockMvc.perform(get("/api/v1/users/me")
-                .header("Authorization", "Bearer " + customerToken))
+                .header("Authorization", "Bearer " + freshCustomerToken))
             .andExpect(status().isUnauthorized());
 
         // Original email can now be registered again

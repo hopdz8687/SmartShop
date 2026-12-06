@@ -152,6 +152,8 @@ public class UserService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
+        int currentVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
+        user.setTokenVersion(currentVersion + 1);
         userRepository.saveAndFlush(user);
     }
 
