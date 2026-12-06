@@ -2,17 +2,19 @@ import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   Camera,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   KeyRound,
   Loader2,
   Mail,
   Pencil,
   Phone,
+  RefreshCw,
   Shield,
   Store,
   User as UserIcon,
@@ -34,6 +36,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { authApi } from '@/features/auth/api/authApi'
 import { AvatarCropDialog } from '@/features/auth/components/AvatarCropDialog'
+import { ChangeEmailDialog } from '@/features/auth/components/ChangeEmailDialog'
 import { ChangePasswordForm } from '@/features/auth/components/ChangePasswordForm'
 import { CONVERSATIONS_QUERY_KEY } from '@/features/chat/hooks/useChat'
 import { profileUpdateSchema } from '@/features/auth/schemas/authSchemas'
@@ -57,7 +60,7 @@ const STATUS_BADGE_CLASSES = {
 }
 
 export function AccountPage() {
-  const { user, updateCurrentUser } = useAuth()
+  const { user, updateCurrentUser, refetchUser } = useAuth()
   const queryClient = useQueryClient()
   const avatarInputId = useId()
   const avatarInputRef = useRef(null)
@@ -68,6 +71,9 @@ export function AccountPage() {
   const [successMessage, setSuccessMessage] = useState(null)
   const [avatarFileError, setAvatarFileError] = useState(null)
   const [cropFile, setCropFile] = useState(null)
+  const [changeEmailOpen, setChangeEmailOpen] = useState(false)
+  const [changeEmailInitialNewEmail, setChangeEmailInitialNewEmail] = useState('')
+  const [confirmCancelEmailChange, setConfirmCancelEmailChange] = useState(false)
 
   const roles = user?.roles || []
   const isCustomer = roles.includes('CUSTOMER')
@@ -95,6 +101,75 @@ export function AccountPage() {
     updateCurrentUser(updatedUser)
     queryClient.invalidateQueries({ queryKey: ['videos'] })
     queryClient.invalidateQueries({ queryKey: ['reviews'] })
+  }
+
+  const emailChangeStatusQuery = useQuery({
+    queryKey: ['account', 'email-change-status', user?.id],
+    queryFn: async () => {
+      const res = await authApi.getEmailChangeStatus()
+      return res.data
+    },
+    enabled: Boolean(user?.id),
+  })
+
+  const requestVerificationMutation = useMutation({
+    mutationFn: authApi.requestEmailVerification,
+    onMutate: () => {
+      setServerError(null)
+      setSuccessMessage(null)
+    },
+    onSuccess: () => {
+      setSuccessMessage(
+        'Đã gửi liên kết xác minh tới email hiện tại của bạn. Vui lòng kiểm tra hộp thư đến hoặc thư mục spam.',
+      )
+    },
+    onError: (err) => {
+      if (err?.errorCode === 'EMAIL_ALREADY_VERIFIED') {
+        refetchUser()
+        setSuccessMessage('Email của bạn đã được xác minh trước đó.')
+        return
+      }
+      if (err?.errorCode === 'EMAIL_VERIFICATION_RATE_LIMIT') {
+        setServerError(
+          'Bạn đã đạt giới hạn tối đa 5 lần gửi email xác minh trong 1 giờ. Vui lòng thử lại sau.',
+        )
+        return
+      }
+      if (err?.errorCode === 'EMAIL_VERIFICATION_UNAVAILABLE') {
+        setServerError('Dịch vụ gửi email hiện tạm thời không khả dụng. Vui lòng thử lại sau.')
+        return
+      }
+      setServerError(err?.message || 'Không thể gửi email xác minh. Vui lòng thử lại.')
+    },
+  })
+
+  const cancelEmailChangeMutation = useMutation({
+    mutationFn: authApi.cancelEmailChangeRequest,
+    onMutate: () => {
+      setServerError(null)
+      setSuccessMessage(null)
+    },
+    onSuccess: () => {
+      setConfirmCancelEmailChange(false)
+      queryClient.invalidateQueries({ queryKey: ['account', 'email-change-status'] })
+      setSuccessMessage('Đã hủy yêu cầu thay đổi email.')
+    },
+    onError: (err) => {
+      setConfirmCancelEmailChange(false)
+      setServerError(err?.message || 'Không thể hủy yêu cầu thay đổi email.')
+    },
+  })
+
+  const emailChangeStatus = emailChangeStatusQuery.data
+
+  const formatExpiry = (value) => {
+    if (!value) return '—'
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) return '—'
+    return new Intl.DateTimeFormat('vi-VN', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(parsed)
   }
 
   const handleStartEdit = () => {
@@ -325,27 +400,147 @@ export function AccountPage() {
                       )}
                     </div>
 
-                    {/* Email (Always Read-only) */}
-                    <div className="space-y-1.5">
+                    {/* Email */}
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <Label className="inline-flex items-center gap-1.5">
                           <Mail className="size-3.5 text-primary" aria-hidden="true" />
                           Email
                         </Label>
                         <span className="text-[11px] text-muted-foreground">
-                          Không thể thay đổi trực tiếp
+                          Xác minh qua liên kết email
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-2.5">
                         <span className="truncate text-sm font-medium text-foreground">
                           {user?.email}
                         </span>
-                        {user?.emailVerified && (
-                          <Badge variant="secondary" className="shrink-0 text-[11px]">
+                        {user?.emailVerified ? (
+                          <Badge variant="success" className="shrink-0 text-[11px]">
                             Đã xác minh
+                          </Badge>
+                        ) : (
+                          <Badge variant="warning" className="shrink-0 text-[11px]">
+                            Chưa xác minh
                           </Badge>
                         )}
                       </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!user?.emailVerified && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={requestVerificationMutation.isPending}
+                            onClick={() => requestVerificationMutation.mutate()}
+                            className="cursor-pointer gap-1.5"
+                          >
+                            {requestVerificationMutation.isPending ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Mail className="size-3.5" aria-hidden="true" />
+                            )}
+                            Xác minh email
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setChangeEmailInitialNewEmail('')
+                            setChangeEmailOpen(true)
+                          }}
+                          className="cursor-pointer gap-1.5"
+                        >
+                          <Pencil className="size-3.5" aria-hidden="true" />
+                          Thay đổi email
+                        </Button>
+                      </div>
+
+                      {emailChangeStatus?.hasPendingRequest && (
+                        <div className="space-y-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <p className="flex items-center gap-1.5 font-semibold">
+                                <Clock className="size-3.5 text-amber-600" aria-hidden="true" />
+                                Đang chờ xác minh email mới
+                              </p>
+                              <p className="break-all text-amber-900">
+                                Email mới:{' '}
+                                <span className="font-semibold">
+                                  {emailChangeStatus.newEmail}
+                                </span>
+                              </p>
+                              {emailChangeStatus.expiresAt && (
+                                <p className="text-[11px] text-amber-800">
+                                  Hết hạn lúc: {formatExpiry(emailChangeStatus.expiresAt)}
+                                </p>
+                              )}
+                            </div>
+                            <Badge variant="warning" className="shrink-0 text-[10px]">
+                              Chờ xác minh
+                            </Badge>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              onClick={() => {
+                                setChangeEmailInitialNewEmail(emailChangeStatus.newEmail || '')
+                                setChangeEmailOpen(true)
+                              }}
+                              className="cursor-pointer gap-1 bg-white"
+                            >
+                              <RefreshCw className="size-3" aria-hidden="true" />
+                              Gửi lại email
+                            </Button>
+
+                            {confirmCancelEmailChange ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="xs"
+                                  disabled={cancelEmailChangeMutation.isPending}
+                                  onClick={() => cancelEmailChangeMutation.mutate()}
+                                  className="cursor-pointer gap-1"
+                                >
+                                  {cancelEmailChangeMutation.isPending && (
+                                    <Loader2
+                                      className="size-3 animate-spin"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  Xác nhận hủy
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={cancelEmailChangeMutation.isPending}
+                                  onClick={() => setConfirmCancelEmailChange(false)}
+                                >
+                                  Giữ lại
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => setConfirmCancelEmailChange(true)}
+                                className="cursor-pointer text-destructive hover:text-destructive"
+                              >
+                                Hủy yêu cầu
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Phone */}
@@ -520,6 +715,21 @@ export function AccountPage() {
         file={cropFile}
         onSuccess={handleAvatarSuccess}
         onClose={() => setCropFile(null)}
+      />
+
+      <ChangeEmailDialog
+        open={changeEmailOpen}
+        currentEmail={user?.email || ''}
+        initialNewEmail={changeEmailInitialNewEmail}
+        onClose={() => setChangeEmailOpen(false)}
+        onSuccess={() => {
+          setChangeEmailOpen(false)
+          setConfirmCancelEmailChange(false)
+          queryClient.invalidateQueries({ queryKey: ['account', 'email-change-status'] })
+          setSuccessMessage(
+            'Đã gửi liên kết xác nhận đến địa chỉ email mới. Email hiện tại vẫn giữ nguyên cho đến khi bạn xác nhận.',
+          )
+        }}
       />
     </AppShell>
   )

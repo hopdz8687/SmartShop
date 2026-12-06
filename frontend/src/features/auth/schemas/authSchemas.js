@@ -98,3 +98,19 @@ export const resetPasswordSchema = z
     message: 'Mật khẩu xác nhận không khớp',
     path: ['confirmPassword'],
   })
+
+export function createChangeEmailSchema(currentEmail = '') {
+  const normalizedCurrent = (currentEmail || '').trim().toLowerCase()
+  return z.object({
+    newEmail: z
+      .string()
+      .trim()
+      .min(1, 'Vui lòng nhập email mới')
+      .email('Email không đúng định dạng')
+      .max(255, 'Email không vượt quá 255 ký tự')
+      .refine((value) => value.toLowerCase() !== normalizedCurrent, {
+        message: 'Email mới phải khác email hiện tại',
+      }),
+    currentPassword: z.string().min(1, 'Vui lòng nhập mật khẩu hiện tại'),
+  })
+}

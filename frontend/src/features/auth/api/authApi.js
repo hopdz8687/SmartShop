@@ -52,4 +52,34 @@ export const authApi = {
     const { data } = await apiClient.post('/auth/reset-password', payload)
     return data
   },
+
+  async requestEmailVerification() {
+    const { data } = await apiClient.post('/account/email-verification/request')
+    return data
+  },
+
+  async confirmEmailVerification(token) {
+    const { data } = await apiClient.post('/account/email-verification/confirm', { token })
+    return data
+  },
+
+  async getEmailChangeStatus() {
+    const { data } = await apiClient.get('/account/email-change/status')
+    return data
+  },
+
+  async requestEmailChange(payload) {
+    const { data } = await apiClient.post('/account/email-change/request', payload)
+    return data
+  },
+
+  async confirmEmailChange(token) {
+    const { data } = await apiClient.post('/account/email-change/confirm', { token })
+    return data
+  },
+
+  async cancelEmailChangeRequest() {
+    const { data } = await apiClient.delete('/account/email-change/request')
+    return data
+  },
 }

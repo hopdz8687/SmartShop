@@ -1322,3 +1322,29 @@
 - **Giới hạn / Chưa triển khai:**
   - Chưa test gửi email thật qua Gmail SMTP cho luồng đổi email; chưa triển khai Frontend (`EMAIL-04`).
 - **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-04.
+
+---
+
+### TASK EMAIL-04 – IMPLEMENT FRONTEND EMAIL VERIFICATION & EMAIL CHANGE
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **API & Validation (`authApi.js`, `authSchemas.js`):** Bổ sung `requestEmailVerification`, `confirmEmailVerification`, `getEmailChangeStatus`, `requestEmailChange`, `confirmEmailChange`, `cancelEmailChangeRequest` qua `apiClient`, cùng `createChangeEmailSchema(currentEmail)` (Zod).
+  - **AccountPage (`AccountPage.jsx`) & `ChangeEmailDialog.jsx`:**
+    - Hiển thị badge `Đã xác minh` / `Chưa xác minh`, nút `Xác minh email` (khi `!emailVerified`), nút `Thay đổi email`.
+    - `ChangeEmailDialog`: nhập `newEmail` + `currentPassword` (dùng `PasswordInput`), xử lý đầy đủ errorCode (`LOCAL_PASSWORD_REQUIRED`, `INVALID_CURRENT_PASSWORD`, `EMAIL_UNCHANGED`, `EMAIL_ALREADY_EXISTS`, `EMAIL_CHANGE_COOLDOWN`, `EMAIL_CHANGE_RATE_LIMIT`, `EMAIL_CHANGE_UNAVAILABLE`), không lưu mật khẩu và reset khi đóng.
+    - Hiển thị trạng thái `Đang chờ xác minh email mới` từ `GET /api/v1/account/email-change/status`, hỗ trợ `Gửi lại email` (mở lại dialog xác thực mật khẩu theo đúng API backend hiện có) và `Hủy yêu cầu` (có xác nhận trước khi gọi `DELETE /api/v1/account/email-change/request`).
+  - **Trang xác nhận & Routing (`VerifyEmailPage.jsx`, `ConfirmEmailChangePage.jsx`, `LoginPage.jsx`, `AppRouter.jsx`):**
+    - `/verify-email` và `/confirm-email-change` được bảo vệ bởi `<ProtectedRoute />`.
+    - Đọc `token` vào state cục bộ và xóa khỏi URL ngay lập tức (`navigate(..., { replace: true })`), dùng `useRef` chống gọi trùng dưới React StrictMode, không lưu `localStorage`/`sessionStorage` hoặc React Query cache, không log token.
+    - `ConfirmEmailChangePage` sau khi confirm thành công gọi `logout()` xóa JWT cũ và điều hướng sang `/login` với `state: { emailChangedSuccess: true }` để `LoginPage` hiển thị thông báo yêu cầu đăng nhập lại bằng email mới; `LoginPage` cũng giữ `location.state.from.search` khi chuyển hướng sau đăng nhập.
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/auth/components/ChangeEmailDialog.jsx`, `frontend/src/features/auth/pages/VerifyEmailPage.jsx`, `frontend/src/features/auth/pages/ConfirmEmailChangePage.jsx`.
+  - Chỉnh sửa: `frontend/src/features/auth/api/authApi.js`, `frontend/src/features/auth/schemas/authSchemas.js`, `frontend/src/features/auth/pages/AccountPage.jsx`, `frontend/src/features/auth/pages/LoginPage.jsx`, `frontend/src/routes/AppRouter.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` hoàn tất).
+- **Phần chưa kiểm thử E2E / Gmail:**
+  - Chưa chạy kiểm thử trình duyệt E2E tương tác trực tiếp với backend live và Gmail SMTP thật (`EMAIL-05`).
+- **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-05.

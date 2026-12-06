@@ -39,7 +39,10 @@ export function LoginPage() {
   const [capsLockOn, setCapsLockOn] = useState(false)
 
   const registeredEmail = location.state?.registeredEmail || ''
-  const redirectTarget = location.state?.from?.pathname || '/account'
+  const emailChangedSuccess = Boolean(location.state?.emailChangedSuccess)
+  const redirectTarget = location.state?.from
+    ? `${location.state.from.pathname}${location.state.from.search || ''}`
+    : '/account'
 
   const {
     register,
@@ -101,6 +104,19 @@ export function LoginPage() {
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
           <span>Đăng ký thành công! Vui lòng đăng nhập bằng tài khoản vừa tạo.</span>
+        </div>
+      ) : null}
+
+      {emailChangedSuccess ? (
+        <div
+          role="status"
+          className="mt-5 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-3 text-sm text-emerald-800"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+          <span>
+            Email của bạn đã được thay đổi thành công. Vui lòng đăng nhập lại bằng địa chỉ
+            email mới.
+          </span>
         </div>
       ) : null}
 

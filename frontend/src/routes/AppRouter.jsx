@@ -1,9 +1,11 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AccountPage } from '@/features/auth/pages/AccountPage'
+import { ConfirmEmailChangePage } from '@/features/auth/pages/ConfirmEmailChangePage'
 import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
 import { RegisterPage } from '@/features/auth/pages/RegisterPage'
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage'
+import { VerifyEmailPage } from '@/features/auth/pages/VerifyEmailPage'
 import { AddressesPage } from '@/features/address/pages/AddressesPage'
 import { AiAssistantPage } from '@/features/ai/pages/AiAssistantPage'
 import { MessagesPage } from '@/features/chat/pages/MessagesPage'
@@ -71,6 +73,8 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/confirm-email-change" element={<ConfirmEmailChangePage />} />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/checkout" element={<CheckoutPage />} />
         </Route>
