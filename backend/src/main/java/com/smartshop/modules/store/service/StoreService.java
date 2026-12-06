@@ -5,8 +5,10 @@ import com.smartshop.common.exception.DuplicateResourceException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaLink;
 import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.media.storage.StorageProvider;
@@ -17,6 +19,7 @@ import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
+import com.smartshop.modules.user.entity.UserStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -36,17 +39,20 @@ public class StoreService {
     private final StoreRepository storeRepository;
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
+    private final MediaFileRepository mediaFileRepository;
     private final StorageProvider storageProvider;
 
     public StoreService(
         StoreRepository storeRepository,
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
+        MediaFileRepository mediaFileRepository,
         StorageProvider storageProvider
     ) {
         this.storeRepository = storeRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
+        this.mediaFileRepository = mediaFileRepository;
         this.storageProvider = storageProvider;
     }
 
@@ -111,6 +117,15 @@ public class StoreService {
 
     @Transactional
     public StoreResponse updateMyStoreLogo(Long sellerUserId, Long mediaId) {
+        return updateMyStoreMedia(sellerUserId, mediaId, MediaPurpose.STORE_LOGO);
+    }
+
+    @Transactional
+    public StoreResponse updateMyStoreCover(Long sellerUserId, Long mediaId) {
+        return updateMyStoreMedia(sellerUserId, mediaId, MediaPurpose.STORE_COVER);
+    }
+
+    private StoreResponse updateMyStoreMedia(Long sellerUserId, Long mediaId, MediaPurpose purpose) {
         if (mediaId == null) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "MEDIA_ID_REQUIRED", "Media ID is required");
         }
@@ -123,28 +138,46 @@ public class StoreService {
             .filter(s -> s.getDeletedAt() == null)
             .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
 
-        List<MediaLink> existingLogoLinks = mediaLinkRepository
+        MediaFile targetMedia = mediaFileRepository.findById(mediaId)
+            .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
+        if (!targetMedia.getOwner().getId().equals(sellerUserId)) {
+            throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "You do not own this media file");
+        }
+        if (targetMedia.getPurpose() != purpose) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "MEDIA_PURPOSE_ENTITY_MISMATCH",
+                "Media purpose must be " + purpose
+            );
+        }
+
+        List<MediaLink> existingLinks = mediaLinkRepository
             .findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(MediaEntityType.STORE, store.getId())
             .stream()
-            .filter(link -> link.getMedia() != null && link.getMedia().getPurpose() == MediaPurpose.STORE_LOGO)
+            .filter(link -> link.getMedia() != null && link.getMedia().getPurpose() == purpose)
             .toList();
 
-        MediaLink alreadyLinked = existingLogoLinks.stream()
+        MediaLink alreadyLinked = existingLinks.stream()
             .filter(link -> link.getMedia().getId().equals(mediaId))
             .findFirst()
             .orElse(null);
 
         if (alreadyLinked != null) {
             String currentPublicUrl = storageProvider.buildPublicUrl(alreadyLinked.getMedia().getStorageKey());
-            if (!currentPublicUrl.equals(store.getLogoUrl())) {
-                store.setLogoUrl(currentPublicUrl);
+            String currentFieldUrl = purpose == MediaPurpose.STORE_COVER ? store.getCoverUrl() : store.getLogoUrl();
+            if (!currentPublicUrl.equals(currentFieldUrl)) {
+                if (purpose == MediaPurpose.STORE_COVER) {
+                    store.setCoverUrl(currentPublicUrl);
+                } else {
+                    store.setLogoUrl(currentPublicUrl);
+                }
                 store = storeRepository.saveAndFlush(store);
             }
             return StoreResponse.from(store);
         }
 
-        if (!existingLogoLinks.isEmpty()) {
-            List<Long> oldMediaIds = existingLogoLinks.stream()
+        if (!existingLinks.isEmpty()) {
+            List<Long> oldMediaIds = existingLinks.stream()
                 .map(link -> link.getMedia().getId())
                 .toList();
             mediaLinkService.detachMedia(sellerUserId, MediaEntityType.STORE, store.getId(), oldMediaIds);
@@ -158,7 +191,11 @@ public class StoreService {
         );
 
         String publicUrl = storageProvider.buildPublicUrl(attached.get(0).getMedia().getStorageKey());
-        store.setLogoUrl(publicUrl);
+        if (purpose == MediaPurpose.STORE_COVER) {
+            store.setCoverUrl(publicUrl);
+        } else {
+            store.setLogoUrl(publicUrl);
+        }
         Store saved = storeRepository.saveAndFlush(store);
 
         return StoreResponse.from(saved);
@@ -167,6 +204,9 @@ public class StoreService {
     @Transactional(readOnly = true)
     public PublicStoreResponse getPublicStore(Long storeId) {
         Store store = storeRepository.findByIdAndStatusAndDeletedAtIsNull(storeId, StoreStatus.ACTIVE)
+            .filter(s -> s.getUser() != null
+                && s.getUser().getDeletedAt() == null
+                && s.getUser().getStatus() == UserStatus.ACTIVE)
             .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found"));
         return PublicStoreResponse.from(store);
     }

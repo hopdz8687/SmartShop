@@ -916,3 +916,29 @@
 - **File đã chỉnh sửa:**
   - Chỉ append `docs/10-Progress-Log2.md` (không sửa bất kỳ file code/migration nào).
 - **Trạng thái:** Awaiting project owner review.
+
+---
+
+### TASK: SHOP-02 – Public Shop Storefront & Profile
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Tài liệu trung tâm:** Tạo mới `docs/trangchushop/SHOP-MODULE-OVERVIEW.md` ghi nhận kết quả audit `SHOP-01` (`COMPLETED`), 4 quyết định chính thức từ Project Owner, kiến trúc mục tiêu, roadmap và acceptance criteria (`SHOP-02` trạng thái `REVIEWING`).
+  - **Database & Backend:**
+    - Thêm Flyway migration `V16__add_store_cover_url.sql` thêm cột `cover_url VARCHAR(1000) NULL` vào `stores`.
+    - Mở rộng `Store`, `PublicStoreResponse`, `StoreResponse` với `coverUrl`; tạo `UpdateStoreCoverRequest` và endpoint `PUT /api/v1/seller/stores/me/cover` trong `SellerStoreController`.
+    - Cập nhật `StoreService`: tái sử dụng `MediaLinkService` + `MediaPurpose.STORE_COVER` qua helper `updateMyStoreMedia` (kiểm tra ownership và `MediaPurpose`, detach cover cũ vào `MediaDeleteOutbox`, không xóa vật lý trực tiếp); đồng bộ kiểm tra chủ Shop `UserStatus.ACTIVE` & `deletedAt == null` trong `getPublicStore(...)`.
+    - Cập nhật `ProductRepository` & `ProductService`: hỗ trợ `sort=best_selling` (ưu tiên `soldCount` ròng cao nhất), đồng thời lọc `p.store.deletedAt IS NULL`, `p.store.user.deletedAt IS NULL`, `p.store.user.status = 'ACTIVE'` cho truy vấn public.
+    - Tạo mới `PublicStorefrontIntegrationTest.java` kiểm thử Guest access, 404/locked store, `best_selling`, và lifecycle/security cập nhật banner.
+  - **Frontend:**
+    - Mở Guest access trong `AppRouter.jsx` cho `/products`, `/products/:id`, `/stores/:id`; thêm guard redirect `/login` khi Guest bấm Thêm vào giỏ/Mua ngay ở `ProductDetailPage.jsx`.
+    - Tạo `ProductCard.jsx` dùng chung cho `ProductsPage.jsx` và `StoreDetailPage.jsx`; tạo `useStore.js`; thêm `updateMyStoreCover` vào `storeApi.js` và UI tải/đổi Banner (`STORE_COVER`) vào `SellerStorePage.jsx`.
+    - Nâng cấp `StoreDetailPage.jsx` thành Public Shop Storefront gồm: Shop Header + Banner (kèm default fallback & `onError`), Logo, Trạng thái, Mô tả, Điểm đánh giá Shop (`usePublicReviewSummary`), Số sản phẩm, Thông tin liên hệ công khai, nút `Chat với Shop` (Guest redirect `/login`, Customer mở conversation), Navigation Tabs (`Trang chủ`, `Sản phẩm`, `Đánh giá`, `Thông tin Shop`), và Shop Home (Sản phẩm nổi bật theo `soldCount` + Sản phẩm mới nhất).
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PublicStorefrontIntegrationTest,SellerStoreLogoIntegrationTest,StoreAndSellerIntegrationTest,CatalogIntegrationTest"`: **`Tests run: 33, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.87s`).
+  - `git diff --check -- backend frontend`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live và R2 storage thực tế cho giao diện Storefront và upload banner trên desktop/tablet/mobile.
+- **Trạng thái:** Awaiting project owner review (`REVIEWING`).

@@ -2,6 +2,7 @@ package com.smartshop.modules.store.controller;
 
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.store.dto.StoreResponse;
+import com.smartshop.modules.store.dto.UpdateStoreCoverRequest;
 import com.smartshop.modules.store.dto.UpdateStoreLogoRequest;
 import com.smartshop.modules.store.dto.UpdateStoreRequest;
 import com.smartshop.modules.store.service.StoreService;
@@ -45,5 +46,14 @@ public class SellerStoreController {
     ) {
         StoreResponse response = storeService.updateMyStoreLogo(currentUser.getUserId(), request.getMediaId());
         return ResponseEntity.ok(ApiResponse.ok("Store logo updated successfully", response));
+    }
+
+    @PutMapping("/me/cover")
+    public ResponseEntity<ApiResponse<StoreResponse>> updateMyStoreCover(
+        @Valid @RequestBody UpdateStoreCoverRequest request,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        StoreResponse response = storeService.updateMyStoreCover(currentUser.getUserId(), request.getMediaId());
+        return ResponseEntity.ok(ApiResponse.ok("Store banner updated successfully", response));
     }
 }

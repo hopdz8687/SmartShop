@@ -11,6 +11,10 @@ export function formatCurrency(amount) {
   return vndFormatter.format(Number(amount))
 }
 
+export function formatMetricCount(value) {
+  return new Intl.NumberFormat('vi-VN').format(value ?? 0)
+}
+
 export function formatPriceRange(minPrice, maxPrice) {
   if (minPrice === null || minPrice === undefined) return 'Liên hệ'
   if (maxPrice === null || maxPrice === undefined || Number(minPrice) === Number(maxPrice)) {

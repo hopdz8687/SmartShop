@@ -71,6 +71,9 @@ public class Store {
     @Column(name = "logo_url", length = 1000)
     private String logoUrl;
 
+    @Column(name = "cover_url", length = 1000)
+    private String coverUrl;
+
     @Column(name = "contact_email", length = 255)
     private String contactEmail;
 

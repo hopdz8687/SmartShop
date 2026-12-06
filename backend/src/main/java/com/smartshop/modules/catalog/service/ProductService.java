@@ -130,6 +130,9 @@ public class ProductService {
             case "price_desc" -> productRepository.searchPublicProductIdsPriceDesc(
                 cleanKeyword, categoryId, storeId, minPrice, maxPrice, pageable
             );
+            case "best_selling" -> productRepository.searchPublicProductIdsBestSelling(
+                cleanKeyword, categoryId, storeId, minPrice, maxPrice, pageable
+            );
             default -> productRepository.searchPublicProductIdsNewest(
                 cleanKeyword, categoryId, storeId, minPrice, maxPrice, pageable
             );

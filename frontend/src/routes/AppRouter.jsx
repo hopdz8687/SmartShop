@@ -55,6 +55,9 @@ export function AppRouter() {
         <Route path="/videos/:videoId" element={<VideoDetailPage />} />
         <Route path="/feed" element={<SocialFeedPage />} />
         <Route path="/feed/posts/:postId" element={<SocialPostDetailPage />} />
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/products/:id" element={<ProductDetailPage />} />
+        <Route path="/stores/:id" element={<StoreDetailPage />} />
 
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
@@ -63,9 +66,6 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute />}>
           <Route path="/account" element={<AccountPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/products/:id" element={<ProductDetailPage />} />
-          <Route path="/stores/:id" element={<StoreDetailPage />} />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/checkout" element={<CheckoutPage />} />
         </Route>

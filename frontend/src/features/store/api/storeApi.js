@@ -59,4 +59,9 @@ export const storeApi = {
     const response = await apiClient.put('/seller/stores/me/logo', { mediaId })
     return response.data
   },
+
+  async updateMyStoreCover(mediaId) {
+    const response = await apiClient.put('/seller/stores/me/cover', { mediaId })
+    return response.data
+  },
 }

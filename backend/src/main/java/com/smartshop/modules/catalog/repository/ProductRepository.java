@@ -30,6 +30,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
           AND p.status = 'ACTIVE'
           AND p.store.deletedAt IS NULL
           AND p.store.status = 'ACTIVE'
+          AND p.store.user.deletedAt IS NULL
+          AND p.store.user.status = 'ACTIVE'
           AND p.category.status = 'ACTIVE'
         """)
     Optional<Product> findActivePublicById(@Param("id") Long id);
@@ -61,7 +63,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             SELECT p.id FROM Product p
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -81,7 +86,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             SELECT COUNT(p.id) FROM Product p
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -112,7 +120,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             JOIN ProductVariant v ON v.product = p AND v.status = 'ACTIVE'
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -134,7 +145,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             JOIN ProductVariant v ON v.product = p AND v.status = 'ACTIVE'
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -165,7 +179,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             JOIN ProductVariant v ON v.product = p AND v.status = 'ACTIVE'
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -187,7 +204,10 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             JOIN ProductVariant v ON v.product = p AND v.status = 'ACTIVE'
             WHERE p.deletedAt IS NULL
               AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
               AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
               AND p.category.status = 'ACTIVE'
               AND (:categoryId IS NULL OR p.category.id = :categoryId)
               AND (:storeId IS NULL OR p.store.id = :storeId)
@@ -204,6 +224,71 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             """
     )
     Page<Long> searchPublicProductIdsPriceDesc(
+        @Param("keyword") String keyword,
+        @Param("categoryId") Long categoryId,
+        @Param("storeId") Long storeId,
+        @Param("minPrice") BigDecimal minPrice,
+        @Param("maxPrice") BigDecimal maxPrice,
+        Pageable pageable
+    );
+
+    @Query(
+        value = """
+            SELECT p.id FROM Product p
+            WHERE p.deletedAt IS NULL
+              AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
+              AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
+              AND p.category.status = 'ACTIVE'
+              AND (:categoryId IS NULL OR p.category.id = :categoryId)
+              AND (:storeId IS NULL OR p.store.id = :storeId)
+              AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
+              AND (:minPrice IS NULL OR EXISTS (
+                  SELECT 1 FROM ProductVariant v
+                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
+              ))
+              AND (:maxPrice IS NULL OR EXISTS (
+                  SELECT 1 FROM ProductVariant v
+                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              ))
+            ORDER BY COALESCE((
+                SELECT SUM(oi.quantity) FROM OrderItem oi
+                WHERE oi.variant.product = p
+                  AND oi.sellerOrder.status = com.smartshop.modules.order.entity.SellerOrderStatus.DELIVERED
+                  AND NOT EXISTS (
+                      SELECT 1 FROM ReturnRequest rr
+                      WHERE rr.sellerOrder.id = oi.sellerOrder.id
+                        AND rr.status = com.smartshop.modules.returns.entity.ReturnRequestStatus.REFUNDED
+                  )
+            ), 0) DESC, p.createdAt DESC, p.id DESC
+            """,
+        countQuery = """
+            SELECT COUNT(p.id) FROM Product p
+            WHERE p.deletedAt IS NULL
+              AND p.status = 'ACTIVE'
+              AND p.store.deletedAt IS NULL
+              AND p.store.status = 'ACTIVE'
+              AND p.store.user.deletedAt IS NULL
+              AND p.store.user.status = 'ACTIVE'
+              AND p.category.status = 'ACTIVE'
+              AND (:categoryId IS NULL OR p.category.id = :categoryId)
+              AND (:storeId IS NULL OR p.store.id = :storeId)
+              AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                   OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
+              AND (:minPrice IS NULL OR EXISTS (
+                  SELECT 1 FROM ProductVariant v
+                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
+              ))
+              AND (:maxPrice IS NULL OR EXISTS (
+                  SELECT 1 FROM ProductVariant v
+                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              ))
+            """
+    )
+    Page<Long> searchPublicProductIdsBestSelling(
         @Param("keyword") String keyword,
         @Param("categoryId") Long categoryId,
         @Param("storeId") Long storeId,

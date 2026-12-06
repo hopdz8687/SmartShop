@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -85,8 +85,9 @@ function RatingStars({ rating }) {
 export function ProductDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { isAuthenticated, user } = useAuth()
   const [selectedVariantId, setSelectedVariantId] = useState(null)
   const [selectedImageState, setSelectedImageState] = useState({ productId: id, url: null })
   const [quantity, setQuantity] = useState(1)
@@ -202,6 +203,10 @@ export function ProductDetailPage() {
   }
 
   const handleAdd = (goToCheckout = false) => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: location } })
+      return
+    }
     if (!selectedVariant || isOutOfStock) return
     addToCartMutation.mutate({
       variantId: selectedVariant.id,

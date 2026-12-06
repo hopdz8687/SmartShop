@@ -1,0 +1,346 @@
+package com.smartshop.modules.store;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartshop.modules.catalog.entity.Category;
+import com.smartshop.modules.catalog.entity.CategoryStatus;
+import com.smartshop.modules.catalog.entity.Product;
+import com.smartshop.modules.catalog.entity.ProductStatus;
+import com.smartshop.modules.catalog.entity.ProductVariant;
+import com.smartshop.modules.catalog.entity.VariantStatus;
+import com.smartshop.modules.catalog.repository.CategoryRepository;
+import com.smartshop.modules.catalog.repository.ProductRepository;
+import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
+import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.entity.StorageProviderType;
+import com.smartshop.modules.media.repository.MediaDeleteOutboxRepository;
+import com.smartshop.modules.media.repository.MediaFileRepository;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.store.entity.Store;
+import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.store.repository.StoreRepository;
+import com.smartshop.modules.user.entity.Role;
+import com.smartshop.modules.user.entity.User;
+import com.smartshop.modules.user.entity.UserRole;
+import com.smartshop.modules.user.entity.UserRoleId;
+import com.smartshop.modules.user.entity.UserStatus;
+import com.smartshop.modules.user.repository.RoleRepository;
+import com.smartshop.modules.user.repository.UserRepository;
+import com.smartshop.modules.user.repository.UserRoleRepository;
+import com.smartshop.security.JwtService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+class PublicStorefrontIntegrationTest {
+
+    @Autowired private WebApplicationContext webApplicationContext;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private UserRepository userRepository;
+    @Autowired private RoleRepository roleRepository;
+    @Autowired private UserRoleRepository userRoleRepository;
+    @Autowired private StoreRepository storeRepository;
+    @Autowired private CategoryRepository categoryRepository;
+    @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private MediaFileRepository mediaFileRepository;
+    @Autowired private MediaLinkRepository mediaLinkRepository;
+    @Autowired private MediaDeleteOutboxRepository outboxRepository;
+    @Autowired private JwtService jwtService;
+
+    @MockitoBean
+    private StorageProvider storageProvider;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private MockMvc mockMvc;
+
+    private final List<Long> createdProductIds = new ArrayList<>();
+    private final List<Long> createdCategoryIds = new ArrayList<>();
+    private final List<Long> createdStoreIds = new ArrayList<>();
+    private final List<Long> createdMediaIds = new ArrayList<>();
+    private final List<Long> createdUserIds = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        when(storageProvider.buildPublicUrl(anyString()))
+            .thenAnswer(inv -> "https://cdn.test.smartshop/" + inv.getArgument(0));
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+            .apply(SecurityMockMvcConfigurers.springSecurity())
+            .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        for (Long productId : createdProductIds) {
+            jdbcTemplate.update("DELETE FROM product_variants WHERE product_id = ?", productId);
+            jdbcTemplate.update("DELETE FROM products WHERE id = ?", productId);
+        }
+        createdProductIds.clear();
+
+        for (Long categoryId : createdCategoryIds) {
+            jdbcTemplate.update("DELETE FROM categories WHERE id = ?", categoryId);
+        }
+        createdCategoryIds.clear();
+
+        for (Long storeId : createdStoreIds) {
+            jdbcTemplate.update("DELETE FROM stores WHERE id = ?", storeId);
+        }
+        createdStoreIds.clear();
+
+        for (Long mediaId : createdMediaIds) {
+            jdbcTemplate.update("DELETE FROM media_delete_outbox WHERE media_id = ?", mediaId);
+            jdbcTemplate.update("DELETE FROM media_links WHERE media_id = ?", mediaId);
+            jdbcTemplate.update("DELETE FROM media_files WHERE id = ?", mediaId);
+        }
+        createdMediaIds.clear();
+
+        for (Long userId : createdUserIds) {
+            jdbcTemplate.update("DELETE FROM user_roles WHERE user_id = ?", userId);
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
+        }
+        createdUserIds.clear();
+    }
+
+    @Test
+    void guestCanAccessPublicStoreProductsAndDetailWithoutInternalFields() throws Exception {
+        User seller = createUser("SELLER", UserStatus.ACTIVE);
+        Store store = createStore(seller, StoreStatus.ACTIVE, "https://cdn.test.smartshop/cover.jpg");
+        Category category = createCategory();
+        Product product = createProductWithVariant(store, category, ProductStatus.ACTIVE, "SmartPhone Pro");
+
+        // Guest GET public store
+        mockMvc.perform(get("/api/v1/stores/{id}", store.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(store.getId()))
+            .andExpect(jsonPath("$.data.storeName").value(store.getStoreName()))
+            .andExpect(jsonPath("$.data.coverUrl").value("https://cdn.test.smartshop/cover.jpg"))
+            .andExpect(jsonPath("$.data.contactEmail").value("shop@test.com"))
+            .andExpect(jsonPath("$.data.contactPhone").value("0901234567"))
+            .andExpect(jsonPath("$.data.userId").doesNotExist())
+            .andExpect(jsonPath("$.data.deletedAt").doesNotExist())
+            .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
+
+        // Guest GET public product listing, store-filtered best_selling search, and product detail
+        mockMvc.perform(get("/api/v1/products"))
+            .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("sort", "best_selling"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].id").value(product.getId()));
+
+        mockMvc.perform(get("/api/v1/products/{id}", product.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(product.getId()))
+            .andExpect(jsonPath("$.data.storeId").value(store.getId()));
+    }
+
+    @Test
+    void rejectsMissingInactiveSuspendedAndLockedOwnerStores() throws Exception {
+        User activeSeller = createUser("SELLER", UserStatus.ACTIVE);
+        Store suspendedStore = createStore(activeSeller, StoreStatus.SUSPENDED, null);
+
+        User lockedSeller = createUser("SELLER", UserStatus.LOCKED);
+        Store lockedOwnerStore = createStore(lockedSeller, StoreStatus.ACTIVE, null);
+        Category category = createCategory();
+        createProductWithVariant(lockedOwnerStore, category, ProductStatus.ACTIVE, "Hidden Locked Product");
+
+        mockMvc.perform(get("/api/v1/stores/{id}", 9999999L))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/v1/stores/{id}", suspendedStore.getId()))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/v1/stores/{id}", lockedOwnerStore.getId()))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("STORE_NOT_FOUND"));
+
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(lockedOwnerStore.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isEmpty());
+    }
+
+    @Test
+    void sellerCanUpdateCoverAndRejectsInvalidPurposeOrNonOwnerMedia() throws Exception {
+        User seller = createUser("SELLER", UserStatus.ACTIVE);
+        User otherUser = createUser("CUSTOMER", UserStatus.ACTIVE);
+        Store store = createStore(seller, StoreStatus.ACTIVE, null);
+
+        String sellerToken = "Bearer " + jwtService.generateToken(seller.getId(), seller.getEmail(), List.of("SELLER"));
+        String customerToken = "Bearer " + jwtService.generateToken(otherUser.getId(), otherUser.getEmail(), List.of("CUSTOMER"));
+
+        MediaFile cover1 = createImageMedia(seller, MediaPurpose.STORE_COVER);
+        MediaFile cover2 = createImageMedia(seller, MediaPurpose.STORE_COVER);
+        MediaFile wrongPurpose = createImageMedia(seller, MediaPurpose.STORE_LOGO);
+        MediaFile otherOwnerCover = createImageMedia(otherUser, MediaPurpose.STORE_COVER);
+
+        // Non-seller rejected
+        mockMvc.perform(put("/api/v1/seller/stores/me/cover")
+                .header("Authorization", customerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", cover1.getId()))))
+            .andExpect(status().isForbidden());
+
+        // Wrong purpose rejected
+        mockMvc.perform(put("/api/v1/seller/stores/me/cover")
+                .header("Authorization", sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", wrongPurpose.getId()))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_PURPOSE_ENTITY_MISMATCH"));
+
+        // Non-owner media rejected
+        mockMvc.perform(put("/api/v1/seller/stores/me/cover")
+                .header("Authorization", sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", otherOwnerCover.getId()))))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.errorCode").value("ACCESS_DENIED"));
+
+        // First cover attach succeeds
+        mockMvc.perform(put("/api/v1/seller/stores/me/cover")
+                .header("Authorization", sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", cover1.getId()))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.coverUrl").value("https://cdn.test.smartshop/" + cover1.getStorageKey()));
+
+        assertThat(mediaFileRepository.findById(cover1.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+
+        // Replacing cover detaches cover1 -> PENDING_DELETE + outbox
+        mockMvc.perform(put("/api/v1/seller/stores/me/cover")
+                .header("Authorization", sellerToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", cover2.getId()))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.coverUrl").value("https://cdn.test.smartshop/" + cover2.getStorageKey()));
+
+        assertThat(mediaLinkRepository.existsByMediaId(cover1.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(cover1.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.findByMediaId(cover1.getId()))
+            .isPresent()
+            .get()
+            .extracting(o -> o.getStatus())
+            .isEqualTo(MediaDeleteOutboxStatus.PENDING);
+    }
+
+    private User createUser(String roleName, UserStatus status) {
+        Role role = roleRepository.findByName(roleName).orElseThrow();
+        User user = userRepository.saveAndFlush(User.builder()
+            .email("shop02-" + UUID.randomUUID() + "@test.com")
+            .passwordHash("encoded-pw")
+            .fullName("Test " + roleName)
+            .status(status)
+            .build());
+        userRoleRepository.saveAndFlush(UserRole.builder()
+            .id(new UserRoleId(user.getId(), role.getId()))
+            .user(user)
+            .role(role)
+            .build());
+        createdUserIds.add(user.getId());
+        return user;
+    }
+
+    private Store createStore(User owner, StoreStatus status, String coverUrl) {
+        String uid = UUID.randomUUID().toString().substring(0, 8);
+        Store store = storeRepository.saveAndFlush(Store.builder()
+            .user(owner)
+            .storeName("Shop " + uid)
+            .slug("shop-" + uid)
+            .description("Mô tả cửa hàng " + uid)
+            .coverUrl(coverUrl)
+            .contactEmail("shop@test.com")
+            .contactPhone("0901234567")
+            .status(status)
+            .build());
+        createdStoreIds.add(store.getId());
+        return store;
+    }
+
+    private Category createCategory() {
+        String uid = UUID.randomUUID().toString().substring(0, 8);
+        Category category = categoryRepository.saveAndFlush(Category.builder()
+            .name("Cat " + uid)
+            .slug("cat-" + uid)
+            .status(CategoryStatus.ACTIVE)
+            .build());
+        createdCategoryIds.add(category.getId());
+        return category;
+    }
+
+    private Product createProductWithVariant(Store store, Category category, ProductStatus status, String name) {
+        String uid = UUID.randomUUID().toString().substring(0, 8);
+        Product product = productRepository.saveAndFlush(Product.builder()
+            .store(store)
+            .category(category)
+            .name(name)
+            .slug("prod-" + uid)
+            .status(status)
+            .build());
+        variantRepository.saveAndFlush(ProductVariant.builder()
+            .product(product)
+            .variantName("Default")
+            .sku("SKU-" + uid)
+            .price(new BigDecimal("199000.00"))
+            .stockQuantity(10)
+            .isDefault(true)
+            .status(VariantStatus.ACTIVE)
+            .build());
+        createdProductIds.add(product.getId());
+        return product;
+    }
+
+    private MediaFile createImageMedia(User owner, MediaPurpose purpose) {
+        MediaFile file = mediaFileRepository.saveAndFlush(MediaFile.builder()
+            .owner(owner)
+            .visibility(MediaVisibility.PUBLIC)
+            .purpose(purpose)
+            .mediaType(com.smartshop.modules.media.entity.MediaType.IMAGE)
+            .mimeType("image/jpeg")
+            .originalFilename("banner.jpg")
+            .storageProvider(StorageProviderType.CLOUDFLARE_R2)
+            .storageKey("store-cover/" + UUID.randomUUID() + ".jpg")
+            .sizeBytes(2048L)
+            .checksumSha256(UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""))
+            .status(MediaStatus.PENDING_ATTACH)
+            .expiresAt(LocalDateTime.now().plusHours(1))
+            .build());
+        createdMediaIds.add(file.getId());
+        return file;
+    }
+}

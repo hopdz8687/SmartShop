@@ -20,6 +20,7 @@ public class PublicStoreResponse {
     private String slug;
     private String description;
     private String logoUrl;
+    private String coverUrl;
     private String contactEmail;
     private String contactPhone;
     private StoreStatus status;
@@ -32,6 +33,7 @@ public class PublicStoreResponse {
             .slug(store.getSlug())
             .description(store.getDescription())
             .logoUrl(store.getLogoUrl())
+            .coverUrl(store.getCoverUrl())
             .contactEmail(store.getContactEmail())
             .contactPhone(store.getContactPhone())
             .status(store.getStatus())

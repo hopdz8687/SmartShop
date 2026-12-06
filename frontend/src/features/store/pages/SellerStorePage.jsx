@@ -8,6 +8,7 @@ import {
   Camera,
   CheckCircle2,
   ExternalLink,
+  ImagePlus,
   Loader2,
   Lock,
   RotateCcw,
@@ -30,6 +31,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useMediaUpload } from '@/features/media/hooks/useMediaUpload'
 import {
   getDefaultAcceptForPurpose,
   validateMediaFile,
@@ -42,6 +44,7 @@ import {
   formatDateTime,
   StoreStatusBadge,
 } from '@/features/store/components/StoreStatusBadge'
+import { useUpdateMyStoreCoverMutation } from '@/features/store/hooks/useStore'
 import { updateStoreSchema } from '@/features/store/schemas/storeSchemas'
 
 const MY_STORE_KEY = ['seller', 'store', 'me']
@@ -130,10 +133,37 @@ function LogoUploadPreview({ url, name, onChooseClick }) {
 export function SellerStorePage() {
   const queryClient = useQueryClient()
   const fileInputRef = useRef(null)
+  const coverInputRef = useRef(null)
   const initializedStoreIdRef = useRef(null)
   const [feedback, setFeedback] = useState(null)
   const [logoError, setLogoError] = useState(null)
+  const [coverError, setCoverError] = useState(null)
+  const [coverImgFailed, setCoverImgFailed] = useState(false)
   const [cropFile, setCropFile] = useState(null)
+
+  const updateCoverMutation = useUpdateMyStoreCoverMutation()
+  const coverUpload = useMediaUpload({
+    purpose: 'STORE_COVER',
+    maxFiles: 1,
+    onUploadSuccess: async (payload) => {
+      try {
+        await updateCoverMutation.mutateAsync(payload.mediaId)
+        setCoverError(null)
+        setCoverImgFailed(false)
+        setFeedback({
+          type: 'success',
+          message: 'Đã cập nhật ảnh bìa (banner) cửa hàng thành công.',
+        })
+      } catch (err) {
+        setCoverError(err?.message || 'Không thể lưu ảnh bìa cửa hàng.')
+      } finally {
+        coverUpload.reset()
+      }
+    },
+    onUploadError: (err) => {
+      setCoverError(err?.message || 'Tải lên ảnh bìa thất bại.')
+    },
+  })
 
   const storeQuery = useQuery({
     queryKey: MY_STORE_KEY,
@@ -271,6 +301,17 @@ export function SellerStorePage() {
 
     setLogoError(null)
     setCropFile(file)
+  }
+
+  const handleCoverFileChange = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setCoverError(null)
+    coverUpload.clearValidationError()
+    coverUpload.reset()
+    await coverUpload.uploadFiles([file])
   }
 
   const handleLogoUpdateSuccess = (updatedStore) => {
@@ -565,6 +606,66 @@ export function SellerStorePage() {
                           <AlertDescription>{logoError}</AlertDescription>
                         </Alert>
                       )}
+
+                      <div className="space-y-3 border-t border-border/60 pt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-medium text-foreground">
+                              Ảnh bìa cửa hàng (Banner)
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Hiển thị ở đầu trang Shop công khai (JPG, PNG, WebP tối đa 5MB).
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={coverUpload.isUploading || updateCoverMutation.isPending}
+                            onClick={() => coverInputRef.current?.click()}
+                            className="cursor-pointer"
+                          >
+                            {coverUpload.isUploading || updateCoverMutation.isPending ? (
+                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <ImagePlus className="size-3.5" aria-hidden="true" />
+                            )}
+                            {store.coverUrl ? 'Đổi ảnh bìa' : 'Tải ảnh bìa'}
+                          </Button>
+                        </div>
+
+                        <input
+                          ref={coverInputRef}
+                          type="file"
+                          accept={getDefaultAcceptForPurpose('STORE_COVER')}
+                          onChange={handleCoverFileChange}
+                          className="hidden"
+                          aria-label="Chọn tệp ảnh bìa cửa hàng"
+                        />
+
+                        <div className="relative h-36 w-full overflow-hidden rounded-xl border border-border bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950">
+                          {store.coverUrl && !coverImgFailed ? (
+                            <img
+                              src={store.coverUrl}
+                              alt={`Banner ${store.storeName}`}
+                              onError={() => setCoverImgFailed(true)}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-slate-300">
+                              <ImagePlus className="size-6 opacity-70" aria-hidden="true" />
+                              <span className="text-xs">Chưa có ảnh bìa — đang dùng banner mặc định</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {(coverError || coverUpload.validationError) && (
+                          <Alert variant="destructive">
+                            <AlertCircle className="size-4" aria-hidden="true" />
+                            <AlertDescription>{coverError || coverUpload.validationError}</AlertDescription>
+                          </Alert>
+                        )}
+                      </div>
                     </section>
 
                     {/* Form Actions */}
