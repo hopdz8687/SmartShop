@@ -1276,3 +1276,27 @@
 - **Kiểm tra đã thực hiện & kết quả:** `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest,JwtServiceTest"` → `Tests run: 27, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`).
 - **Ghi chú:** Chưa kiểm thử gửi Gmail SMTP thật sau thay đổi Async (test dùng `@MockitoBean JavaMailSender`).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: EMAIL-02 – Implement Backend Email Verification
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Migration (`V20__add_email_verification_tokens.sql`):** Tạo bảng `email_verification_tokens` (`id`, `user_id`, `email`, `token_hash` `CHAR(64) UNIQUE`, `expires_at`, `used_at`, `created_at`) với FK tới `users(id)` và index `(user_id, created_at)`, `(expires_at)`. Giữ nguyên `users.email_verified` của các tài khoản cũ (`FALSE`).
+  - **Entity, Repository, Config & DTO (`EmailVerificationToken`, `EmailVerificationTokenRepository`, `EmailVerificationProperties`, `ConfirmEmailVerificationRequest`):** Lưu SHA-256 hash của raw token (`SecureRandom` 32 bytes Base64URL), thời hạn 30 phút, cooldown 60 giây, tối đa 5 lần/giờ (đếm toàn bộ lịch sử gửi trong bảng theo `created_at` kể cả token đã bị thay thế).
+  - **Services & Async Mail (`EmailVerificationService`, `EmailVerificationMailService`):**
+    - Tái sử dụng `AsyncConfig` (`@Async("mailTaskExecutor")`) + `TransactionSynchronizationManager.afterCommit()` để gửi email bất đồng bộ sau khi commit transaction.
+    - Khóa `User` (`lockByIdForUpdate`) trước khi kiểm tra rate limit và khóa `EmailVerificationToken FOR UPDATE` (qua scalar `findUserIdByTokenHash`) khi xác nhận, chống concurrency và deadlock.
+    - Xác nhận token bắt buộc `token.user_id == currentUser.id` (`403 EMAIL_VERIFICATION_FORBIDDEN` nếu khác user), không đổi email và không tăng `tokenVersion`.
+    - Lỗi SMTP sau commit được bắt an toàn và vô hiệu hóa riêng `tokenId` thất bại trong `PROPAGATION_REQUIRES_NEW`.
+  - **API & Security (`EmailVerificationController`, `SecurityConfig`):**
+    - `POST /api/v1/account/email-verification/request`
+    - `POST /api/v1/account/email-verification/confirm`
+    - *(Tái sử dụng `GET /api/v1/users/me` cho trường `emailVerified`, không tạo endpoint thừa).*
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="EmailVerificationIntegrationTest,PasswordResetIntegrationTest,AuthControllerIntegrationTest,UserProfileIntegrationTest,UserPasswordIntegrationTest"` (dùng `@MockitoBean JavaMailSender` cho SMTP):
+    - **`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Giới hạn / Chưa triển khai:**
+  - Chưa test gửi email thật qua Gmail SMTP cho luồng xác minh email; chưa triển khai `EMAIL-03` (Đổi email) và Frontend (`EMAIL-04`).
+- **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-03.
