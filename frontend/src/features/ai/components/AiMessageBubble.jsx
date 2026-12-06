@@ -57,11 +57,11 @@ export function AiMessageBubble({
         className="flex justify-end gap-2.5"
       >
         <div className="flex max-w-[85%] flex-col items-end gap-1 sm:max-w-[75%]">
-          <div className="rounded-2xl rounded-br-sm bg-primary px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-primary-foreground shadow-xs">
+          <div className="rounded-2xl rounded-br-sm bg-blue-600 px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words text-white shadow-xs">
             {message.content}
           </div>
           <span className="px-1 text-[11px] text-muted-foreground tabular-nums">
-            Bạn • {formatTime(message.createdAt)}
+            {formatTime(message.createdAt)}
           </span>
         </div>
         <span
@@ -89,14 +89,12 @@ export function AiMessageBubble({
       </span>
 
       <div className="min-w-0 flex-1 space-y-3">
-        <div className="rounded-2xl rounded-tl-sm border border-border/80 bg-card p-4 shadow-xs">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+        <div className="py-0.5">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-foreground">
-                Trợ lý SmartShop
-              </span>
+              <span className="text-xs font-semibold text-foreground">Hợp AI</span>
               {message.mode === 'search' && (
-                <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">
+                <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-600">
                   Tìm kiếm nhanh
                 </span>
               )}

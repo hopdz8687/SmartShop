@@ -3,8 +3,8 @@ import {
   AlertCircle,
   ArrowDown,
   RefreshCw,
-  RotateCcw,
   Sparkles,
+  SquarePen,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -228,48 +228,40 @@ export function AiAssistantPage() {
     messages.length > 0 || isLoading || Boolean(requestError)
 
   return (
-    <AppShell>
-      <div className="flex h-[calc(100dvh-8.5rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm sm:h-[calc(100vh-9.5rem)] sm:min-h-[540px]">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-card px-4 py-3.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-              <Sparkles className="size-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
-                  Hợp AI • SmartShop
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                  <span
-                    className={`size-1.5 rounded-full ${
-                      isLoading
-                        ? 'bg-amber-500 motion-safe:animate-pulse'
-                        : 'bg-emerald-500'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  {isLoading ? 'Đang xử lý' : 'Sẵn sàng'}
-                </span>
-              </div>
-              <p className="truncate text-xs text-muted-foreground">
-                Trò chuyện tự nhiên, hỏi đáp kiến thức và tìm kiếm, tư vấn, so sánh sản phẩm SmartShop
-              </p>
+    <AppShell fullViewport>
+      <div className="flex h-full min-h-0 flex-col bg-background">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background px-3 sm:h-14 sm:px-6">
+          <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-2xs">
+                <Sparkles className="size-3.5" aria-hidden="true" />
+              </span>
+              <h1 className="truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
+                Hợp AI
+              </h1>
+              <span
+                title={isLoading ? 'Đang xử lý' : 'Sẵn sàng'}
+                className={`size-2 shrink-0 rounded-full ${
+                  isLoading
+                    ? 'bg-amber-500 motion-safe:animate-pulse'
+                    : 'bg-emerald-500'
+                }`}
+                aria-label={isLoading ? 'Đang xử lý' : 'Sẵn sàng'}
+              />
             </div>
-          </div>
 
-          {hasConversation && (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={handleResetConversation}
-              className="cursor-pointer gap-1.5"
+              aria-label="Đoạn chat mới"
+              className="h-8 cursor-pointer gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
-              <RotateCcw className="size-3.5" aria-hidden="true" />
-              <span>Cuộc trò chuyện mới</span>
+              <SquarePen className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Đoạn chat mới</span>
             </Button>
-          )}
+          </div>
         </header>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -277,7 +269,7 @@ export function AiAssistantPage() {
             ref={scrollContainerRef}
             onScroll={handleMessagesScroll}
             aria-live="polite"
-            className="flex-1 overflow-y-auto bg-background/45 px-3 py-4 sm:px-6 sm:py-6"
+            className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6"
           >
             {!hasConversation ? (
               <AiWelcomeScreen
@@ -286,7 +278,7 @@ export function AiAssistantPage() {
                 disabled={isLoading}
               />
             ) : (
-              <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
+              <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
                 {messages.map((msg, index) => (
                   <AiMessageBubble
                     key={msg.id}

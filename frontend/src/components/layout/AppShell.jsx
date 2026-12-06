@@ -29,7 +29,7 @@ function desktopNavLinkClass({ isActive }) {
     : 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 }
 
-export function AppShell({ children }) {
+export function AppShell({ children, fullViewport = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, isAuthenticated, logout } = useAuth()
@@ -123,7 +123,13 @@ export function AppShell({ children }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div
+      className={
+        fullViewport
+          ? 'flex h-dvh flex-col overflow-hidden bg-background text-foreground'
+          : 'min-h-screen bg-background text-foreground'
+      }
+    >
       <header
         className={`sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur transition-transform duration-200 ${
           headerVisible ? 'translate-y-0' : '-translate-y-full'
@@ -362,7 +368,15 @@ export function AppShell({ children }) {
         totalUnreadCount={totalUnreadCount}
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">{children}</main>
+      <main
+        className={
+          fullViewport
+            ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+            : 'mx-auto max-w-6xl px-4 py-6 sm:px-6'
+        }
+      >
+        {children}
+      </main>
     </div>
   )
 }
