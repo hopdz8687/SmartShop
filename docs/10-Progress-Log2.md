@@ -1634,3 +1634,27 @@
   - Browser test runtime trực quan trên trình duyệt live: chưa chạy.
 - **Vấn đề còn tồn tại:** Chưa kiểm thử runtime trên trình duyệt live; hoàn thiện UI/UX & kiểm thử tổng thể thuộc `PROFILE-08`.
 - **Trạng thái:** `PROFILE-07 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-08.1 – SOCIAL PROFILE UI/UX VISUAL POLISH
+
+- **Ngày thực hiện:** 2026-12-07
+- **File chỉnh sửa:**
+  - `frontend/src/features/profile/components/ProfileHeader.jsx`
+  - `frontend/src/features/profile/pages/ProfilePage.jsx`
+  - `frontend/src/features/profile/components/ProfileVideosTab.jsx`
+  - `frontend/src/features/profile/components/FollowListDialog.jsx`
+  - `frontend/src/features/profile/components/EditProfileDialog.jsx`
+  - `docs/10-Progress-Log2.md` (append)
+- **Những cải tiến UI/UX:**
+  - **ProfileHeader:** Tinh chỉnh viền avatar (`border-2 border-white ring-2 ring-blue-100`), chiều cao nút `h-9` đồng bộ cho nút Chỉnh sửa / Theo dõi / Nhắn tin, thêm `break-words` cho bio và thông báo lỗi chống tràn ngang trên mobile `375px`, thu gọn spacing 4 chỉ số thống kê (`text-[10.5px] sm:text-xs`) để không rớt/mất chữ trên màn hình nhỏ.
+  - **ProfilePage Tabs:** Nâng cấp thanh 2 tab (`Bài đăng` / `Video ngắn`) vào khung `rounded-2xl border border-slate-200/80 bg-white shadow-xs` với nền active nhẹ `bg-blue-50/40`, badge đếm nổi bật khi active (`bg-blue-100/80 text-blue-700`) và focus-visible ring.
+  - **ProfileVideosTab:** Tinh chỉnh khoảng cách lưới `gap-2.5 sm:gap-3.5`, `min-w-0` + `break-words` trên caption để không phá vỡ card 2 cột trên mobile.
+  - **FollowListDialog & EditProfileDialog:** Bổ sung `focus-visible:ring-2 focus-visible:ring-blue-500` cho nút đóng và tinh chỉnh `min-w-[100px] sm:min-w-[108px]` cho nút Follow trong danh sách để tên/username thoáng hơn trên `375px`.
+- **Responsive & Browser:** Đã rà soát cấu trúc Tailwind responsive cho các breakpoint Mobile (`375px–430px`), Tablet (`768px`) và Desktop (`1024px–1440px`); chưa chạy kiểm thử trình duyệt live.
+- **Kiểm tra đã chạy & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-08.1 – Completed – Awaiting Review`.

@@ -85,8 +85,8 @@ export function ProfileHeader({
     <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs sm:p-6">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:gap-7">
         {/* Avatar */}
-        <div className="flex items-center gap-4 sm:block">
-          <div className="relative size-20 shrink-0 overflow-hidden rounded-full border-2 border-blue-100 bg-blue-50 shadow-xs sm:size-24">
+        <div className="flex items-center gap-3.5 sm:block">
+          <div className="relative size-20 shrink-0 overflow-hidden rounded-full border-2 border-white bg-blue-50 ring-2 ring-blue-100 shadow-xs sm:size-24">
             {showAvatarImage ? (
               <img
                 src={trimmedAvatar}
@@ -157,7 +157,7 @@ export function ProfileHeader({
                 variant="outline"
                 size="sm"
                 onClick={onEditProfile}
-                className="w-full cursor-pointer gap-1.5 rounded-xl border-slate-200 font-medium text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:w-auto"
+                className="h-9 w-full cursor-pointer gap-1.5 rounded-xl border-slate-200 font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500 sm:w-auto"
               >
                 <Pencil className="size-3.5" aria-hidden="true" />
                 Chỉnh sửa hồ sơ
@@ -177,7 +177,7 @@ export function ProfileHeader({
                       ? `Bỏ theo dõi ${profile.fullName}`
                       : `Theo dõi ${profile.fullName}`
                   }
-                  className={`min-w-[132px] flex-1 cursor-pointer gap-1.5 rounded-xl font-semibold sm:flex-initial ${
+                  className={`h-9 min-w-[128px] flex-1 cursor-pointer gap-1.5 rounded-xl font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-initial ${
                     profile.followingByMe
                       ? 'border-slate-300 bg-white text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-600'
                       : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -201,7 +201,7 @@ export function ProfileHeader({
                     disabled={isMessagePending}
                     onClick={onMessage}
                     aria-label={`Nhắn tin cho ${profile.fullName}`}
-                    className="flex-1 cursor-pointer gap-1.5 rounded-xl border-slate-200 bg-white font-semibold text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-initial"
+                    className="h-9 flex-1 cursor-pointer gap-1.5 rounded-xl border-slate-200 bg-white font-semibold text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500 sm:flex-initial"
                   >
                     {isMessagePending ? (
                       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -218,14 +218,14 @@ export function ProfileHeader({
           {actionError && (
             <Alert variant="destructive" className="border-red-200 bg-red-50 py-2 text-red-800">
               <AlertCircle className="size-4" aria-hidden="true" />
-              <AlertDescription className="text-xs text-current/90">
+              <AlertDescription className="text-xs break-words text-current/90">
                 {actionError}
               </AlertDescription>
             </Alert>
           )}
 
           {profile?.bio ? (
-            <p className="max-w-2xl whitespace-pre-line text-sm leading-relaxed text-slate-700">
+            <p className="max-w-2xl break-words whitespace-pre-line text-sm leading-relaxed text-slate-700">
               {profile.bio}
             </p>
           ) : (
@@ -241,28 +241,28 @@ export function ProfileHeader({
             </div>
           )}
 
-          <div className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-4 sm:max-w-lg sm:gap-4">
+          <div className="grid grid-cols-4 gap-1 border-t border-slate-100 pt-3.5 sm:max-w-lg sm:gap-4 sm:pt-4">
             {stats.map((stat) =>
               stat.onClick ? (
                 <button
                   key={stat.key}
                   type="button"
                   onClick={stat.onClick}
-                  className="-mx-1.5 cursor-pointer rounded-xl px-1.5 py-1 text-center transition-colors hover:bg-blue-50/70 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:text-left"
+                  className="cursor-pointer rounded-xl px-1 py-1.5 text-center transition-colors hover:bg-blue-50/70 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:px-2 sm:text-left"
                 >
                   <p className="text-base font-bold text-slate-900 tabular-nums sm:text-lg">
                     {formatCompactCount(stat.value)}
                   </p>
-                  <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
+                  <p className="truncate text-[10.5px] leading-tight font-medium text-slate-500 sm:text-xs">
                     {stat.label}
                   </p>
                 </button>
               ) : (
-                <div key={stat.key} className="py-1 text-center sm:text-left">
+                <div key={stat.key} className="px-1 py-1.5 text-center sm:px-2 sm:text-left">
                   <p className="text-base font-bold text-slate-900 tabular-nums sm:text-lg">
                     {formatCompactCount(stat.value)}
                   </p>
-                  <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
+                  <p className="truncate text-[10.5px] leading-tight font-medium text-slate-500 sm:text-xs">
                     {stat.label}
                   </p>
                 </div>

@@ -186,7 +186,7 @@ function FollowListDialogBody({
             type="button"
             onClick={onClose}
             aria-label="Đóng danh sách"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -285,7 +285,7 @@ function FollowListDialogBody({
                         variant={item.followingByMe ? 'outline' : 'default'}
                         disabled={pendingTargetId != null}
                         onClick={() => handleToggleFollow(item)}
-                        className={`h-8 min-w-[108px] shrink-0 cursor-pointer gap-1 rounded-xl px-2.5 text-xs font-semibold ${
+                        className={`h-8 min-w-[100px] shrink-0 cursor-pointer gap-1 rounded-xl px-2.5 text-xs font-semibold sm:min-w-[108px] ${
                           item.followingByMe
                             ? 'border-slate-300 bg-white text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-600'
                             : 'bg-blue-600 text-white hover:bg-blue-700'

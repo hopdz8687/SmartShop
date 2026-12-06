@@ -220,7 +220,7 @@ function EditProfileDialogBody({ profile, onClose }) {
               onClick={handleClose}
               disabled={updateMutation.isPending}
               aria-label="Đóng"
-              className="flex size-8 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+              className="flex size-8 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
             >
               <X className="size-4" aria-hidden="true" />
             </button>

@@ -129,7 +129,7 @@ export function ProfilePage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-4xl space-y-5">
+      <div className="mx-auto max-w-4xl space-y-4 sm:space-y-5">
         {isInvalidId || statusCode === 404 ? (
           <Card className="border-slate-200/80 shadow-xs">
             <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
@@ -198,22 +198,28 @@ export function ProfilePage() {
                 <div
                   role="tablist"
                   aria-label="Nội dung trang cá nhân"
-                  className="grid grid-cols-2 border-b border-slate-200 bg-white/80"
+                  className="grid grid-cols-2 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs"
                 >
                   <button
                     type="button"
                     role="tab"
                     aria-selected={activeTab === 'posts'}
                     onClick={() => setActiveTab('posts')}
-                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-4 ${
                       activeTab === 'posts'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        ? 'border-blue-600 bg-blue-50/40 text-blue-600'
+                        : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-800'
                     }`}
                   >
-                    <LayoutGrid className="size-4" aria-hidden="true" />
+                    <LayoutGrid className="size-4 shrink-0" aria-hidden="true" />
                     <span>Bài đăng</span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        activeTab === 'posts'
+                          ? 'bg-blue-100/80 text-blue-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
                       {profile.postCount ?? 0}
                     </span>
                   </button>
@@ -223,15 +229,21 @@ export function ProfilePage() {
                     role="tab"
                     aria-selected={activeTab === 'videos'}
                     onClick={() => setActiveTab('videos')}
-                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-4 ${
                       activeTab === 'videos'
-                        ? 'border-blue-600 text-blue-600'
-                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                        ? 'border-blue-600 bg-blue-50/40 text-blue-600'
+                        : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-800'
                     }`}
                   >
-                    <Film className="size-4" aria-hidden="true" />
+                    <Film className="size-4 shrink-0" aria-hidden="true" />
                     <span>Video ngắn</span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        activeTab === 'videos'
+                          ? 'bg-blue-100/80 text-blue-700'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
                       {profile.videoCount ?? 0}
                     </span>
                   </button>

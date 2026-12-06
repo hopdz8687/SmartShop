@@ -110,12 +110,12 @@ export function ProfileVideosTab({ userId, profile }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3">
         {videos.map((video) => (
           <Link
             key={video.id}
             to={`/videos/${video.id}`}
-            className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs transition-all hover:border-blue-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs transition-all hover:border-blue-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <div className="relative aspect-[9/12] w-full overflow-hidden bg-slate-950">
               {video.media?.url ? (
@@ -161,7 +161,7 @@ export function ProfileVideosTab({ userId, profile }) {
 
             {video.caption && (
               <div className="p-2.5 sm:p-3">
-                <p className="line-clamp-2 text-xs leading-snug font-medium text-slate-800 group-hover:text-blue-600 sm:text-sm">
+                <p className="line-clamp-2 break-words text-xs leading-snug font-medium text-slate-800 group-hover:text-blue-600 sm:text-sm">
                   {video.caption}
                 </p>
               </div>
