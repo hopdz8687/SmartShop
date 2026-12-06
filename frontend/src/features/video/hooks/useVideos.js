@@ -12,6 +12,8 @@ export const videoKeys = {
   feed: (size = 6) => ['videos', 'feed', size],
   detail: (videoId) => ['videos', 'detail', String(videoId)],
   myVideos: (page = 0, size = 12) => ['videos', 'me', page, size],
+  userVideosGroup: (userId) => ['videos', 'user', String(userId)],
+  userVideos: (userId, size = 12) => ['videos', 'user', String(userId), size],
   comments: (videoId, page = 0, size = 20, replyLimit = 2) => [
     'videos',
     'comments',
@@ -66,6 +68,28 @@ export function useMyVideosQuery({ page = 0, size = 12 } = {}) {
       return res.data
     },
     placeholderData: keepPreviousData,
+  })
+}
+
+export function usePublicUserVideosInfiniteQuery(userId, { size = 12 } = {}) {
+  const numericId = Number(userId)
+  const isValidId = Number.isInteger(numericId) && numericId > 0
+
+  return useInfiniteQuery({
+    queryKey: videoKeys.userVideos(userId, size),
+    queryFn: async ({ pageParam }) => {
+      const res = await videoApi.getUserVideos(numericId, {
+        page: pageParam,
+        size,
+      })
+      return res.data
+    },
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => {
+      if (!lastPage || lastPage.last) return undefined
+      return Number(lastPage.number ?? 0) + 1
+    },
+    enabled: isValidId,
   })
 }
 
@@ -335,6 +359,7 @@ export function useDeleteVideoMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: videoKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['profile', 'detail'] })
     },
   })
 }
@@ -349,6 +374,7 @@ export function usePublishVideoMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: videoKeys.all })
+      queryClient.invalidateQueries({ queryKey: ['profile', 'detail'] })
     },
   })
 }

@@ -94,6 +94,18 @@ public class VideoController {
         return ResponseEntity.ok(ApiResponse.ok("My videos retrieved", videos));
     }
 
+    @GetMapping("/users/{userId:\\d+}/videos")
+    public ResponseEntity<ApiResponse<Page<VideoResponse>>> getPublicUserVideos(
+        @PathVariable("userId") Long userId,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<VideoResponse> videos = videoService.getPublicUserVideos(userId, viewerUserId, page, size);
+        return ResponseEntity.ok(ApiResponse.ok("User videos retrieved", videos));
+    }
+
     @PostMapping("/videos/{videoId}/likes")
     public ResponseEntity<ApiResponse<VideoLikeResponse>> likeVideo(
         @PathVariable("videoId") Long videoId,

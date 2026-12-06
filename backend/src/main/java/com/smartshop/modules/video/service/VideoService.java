@@ -175,6 +175,17 @@ public class VideoService {
         if (userId == null) {
             throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
         }
+        return loadUserVideosPage(userId, userId, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<VideoResponse> getPublicUserVideos(Long userId, Long viewerUserId, Integer page, Integer size) {
+        userRepository.findByIdAndStatusAndDeletedAtIsNull(userId, UserStatus.ACTIVE)
+            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+        return loadUserVideosPage(userId, viewerUserId, page, size);
+    }
+
+    private Page<VideoResponse> loadUserVideosPage(Long targetUserId, Long viewerUserId, Integer page, Integer size) {
         int effectivePage = page == null ? 0 : page;
         if (effectivePage < 0) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "Page index must be >= 0");
@@ -182,8 +193,8 @@ public class VideoService {
         int effectiveSize = resolveBoundedSize(size, DEFAULT_MY_VIDEOS_SIZE, MAX_MY_VIDEOS_SIZE);
         Pageable pageable = PageRequest.of(effectivePage, effectiveSize);
 
-        Page<Video> videoPage = videoRepository.findByUserIdOrderByCreatedAtDescIdDesc(userId, pageable);
-        List<VideoResponse> hydrated = hydrateVideos(videoPage.getContent(), userId);
+        Page<Video> videoPage = videoRepository.findByUserIdOrderByCreatedAtDescIdDesc(targetUserId, pageable);
+        List<VideoResponse> hydrated = hydrateVideos(videoPage.getContent(), viewerUserId);
         return new PageImpl<>(hydrated, pageable, videoPage.getTotalElements());
     }
 

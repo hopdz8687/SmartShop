@@ -1506,3 +1506,31 @@
   - Chưa chạy browser test trực quan trên trình duyệt live.
 - **Hạn chế còn lại:** Tab `Video ngắn` đang ở trạng thái placeholder (thuộc `PROFILE-04`); điều hướng tác giả toàn hệ thống thuộc `PROFILE-07`.
 - **Trạng thái:** `PROFILE-03 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-04 – IMPLEMENT PROFILE VIDEOS TAB
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Triển khai tab **Video ngắn** trên trang cá nhân `/users/:userId`, hiển thị danh sách video công khai của đúng người dùng đó từ module Video Reels và mở `/videos/:videoId` khi nhấn vào video.
+- **Backend API mới (`VideoController.java`, `VideoService.java`):**
+  - Thêm endpoint `GET /api/v1/users/{userId:\d+}/videos?page=0&size=12` trả `ApiResponse<Page<VideoResponse>>`.
+  - Mở rộng `VideoService.getPublicUserVideos(userId, viewerUserId, page, size)` kiểm tra target user tồn tại, `status == ACTIVE` và `deletedAt == null` (nếu không trả `404`), validate `page >= 0` (`INVALID_PAGE`), giới hạn `size` qua `resolveBoundedSize` (`INVALID_PAGE_SIZE`), tái sử dụng `VideoRepository.findByUserIdOrderByCreatedAtDescIdDesc()` và `hydrateVideos()` để dựng `VideoResponse` kèm `likedByMe` theo optional JWT.
+- **Security (`SecurityConfig.java`):**
+  - Đặt `.requestMatchers(HttpMethod.GET, "/api/v1/users/me/videos").hasAnyRole("CUSTOMER", "SELLER")` **trước** `.requestMatchers(HttpMethod.GET, "/api/v1/users/{userId}/profile", "/api/v1/users/{userId}/videos").permitAll()` để đảm bảo `/users/me/videos` vẫn được bảo vệ chặt chẽ.
+- **Frontend API & Hooks (`videoApi.js`, `useVideos.js`):**
+  - Thêm `videoApi.getUserVideos(userId, { page, size })`.
+  - Thêm `videoKeys.userVideosGroup(userId)`, `videoKeys.userVideos(userId, size)` và `usePublicUserVideosInfiniteQuery(userId, { size: 12 })` (bắt đầu từ `page = 0`, dừng khi `last === true`, không dùng chung key với `myVideos` hoặc `feed`).
+  - Mở rộng `useDeleteVideoMutation()` invalidate thêm `['profile', 'detail']` bên cạnh `videoKeys.all` để cập nhật cả danh sách video lẫn `profile.videoCount` không cần F5.
+- **`ProfileVideosTab.jsx` & `ProfilePage.jsx`:**
+  - Tạo `ProfileVideosTab.jsx` hiển thị lưới responsive (2 cột Mobile, 3 cột Desktop), thumbnail `aspect-[9/12]` dùng `muted`, `playsInline`, `preload="metadata"` (không autoplay), overlay Play + `likeCount` + `commentCount` + `formatRelativeTime` + caption, click mở `/videos/:videoId`.
+  - Hỗ trợ Loading skeleton grid, Empty state (`"Người dùng chưa đăng video ngắn nào."` + CTA `Đăng video` chỉ cho `isOwnProfile`), Error alert với nút `Thử lại`, và nút `Xem thêm video` chống gọi trùng.
+  - Thay placeholder trong `ProfilePage.jsx` bằng `<ProfileVideosTab key={profile.id} userId={profile.id} profile={profile} />`.
+- **Kiểm tra đã chạy & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=PublicUserVideosIntegrationTest,VideoShoppingIntegrationTest,PublicProfileIntegrationTest,SocialProfileEditIntegrationTest,UserProfileIntegrationTest"`: **`Tests run: 20, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`/`video`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - Chưa chạy browser test trực quan trên trình duyệt live.
+- **Hạn chế còn lại:** Chưa có nút Follow/Nhắn tin (`PROFILE-05`), danh sách Followers/Following (`PROFILE-06`), điều hướng tác giả toàn hệ thống (`PROFILE-07`).
+- **Trạng thái:** `PROFILE-04 – Completed – Awaiting Review`.

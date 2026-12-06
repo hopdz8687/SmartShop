@@ -22,6 +22,13 @@ export const videoApi = {
     return res.data
   },
 
+  async getUserVideos(userId, { page = 0, size = 12 } = {}) {
+    const res = await apiClient.get(`/users/${userId}/videos`, {
+      params: { page, size },
+    })
+    return res.data
+  },
+
   async deleteVideo(videoId) {
     const res = await apiClient.delete(`/videos/${videoId}`)
     return res.data

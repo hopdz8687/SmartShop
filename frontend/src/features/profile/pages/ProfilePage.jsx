@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { EditProfileDialog } from '@/features/profile/components/EditProfileDialog'
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
 import { ProfilePostsTab } from '@/features/profile/components/ProfilePostsTab'
+import { ProfileVideosTab } from '@/features/profile/components/ProfileVideosTab'
 import { usePublicProfileQuery } from '@/features/profile/hooks/useProfile'
 
 function ProfileHeaderSkeleton() {
@@ -153,19 +154,11 @@ export function ProfilePage() {
                     profile={profile}
                   />
                 ) : (
-                  <Card className="border-slate-200/80 shadow-xs">
-                    <CardContent className="flex flex-col items-center justify-center gap-2.5 py-14 text-center">
-                      <span className="flex size-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                        <Film className="size-6" aria-hidden="true" />
-                      </span>
-                      <p className="text-sm font-semibold text-slate-900">
-                        Tab Video ngắn
-                      </p>
-                      <p className="max-w-xs text-xs text-slate-500">
-                        Danh sách video ngắn của người dùng sẽ được tích hợp ở bước tiếp theo.
-                      </p>
-                    </CardContent>
-                  </Card>
+                  <ProfileVideosTab
+                    key={profile.id}
+                    userId={profile.id}
+                    profile={profile}
+                  />
                 )}
               </div>
 
