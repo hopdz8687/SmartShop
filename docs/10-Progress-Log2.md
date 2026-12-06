@@ -1300,3 +1300,25 @@
 - **Giới hạn / Chưa triển khai:**
   - Chưa test gửi email thật qua Gmail SMTP cho luồng xác minh email; chưa triển khai `EMAIL-03` (Đổi email) và Frontend (`EMAIL-04`).
 - **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-03.
+
+---
+
+### TASK: EMAIL-03 – Implement Backend Email Change
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Migration (`V21__add_email_change_requests.sql`):** Tạo bảng `email_change_requests` (`id`, `user_id` FK `users(id)`, `old_email`, `new_email`, `token_hash` `CHAR(64) UNIQUE`, `status` `ENUM('PENDING','COMPLETED','CANCELLED','EXPIRED','FAILED')`, `expires_at`, `used_at`, `cancelled_at`, `created_at`, `updated_at`) với index `(user_id, status, created_at)`, `(new_email, status)`, `(expires_at)`.
+  - **Entity, Repository, Config & DTOs:** `EmailChangeStatus`, `EmailChangeRequest`, `EmailChangeRequestRepository`, `EmailChangeProperties`, `CreateEmailChangeRequest`, `ConfirmEmailChangeRequest`, `EmailChangeStatusResponse` (không trả `tokenHash` hoặc raw token).
+  - **Xác thực mật khẩu & Token/Rate Limit:** Kiểm tra `passwordHash` local tồn tại trước khi gọi `passwordEncoder.matches()`, token `SecureRandom` 32 bytes (Base64URL), DB chỉ lưu `SHA-256` hash, thời hạn 15 phút, cooldown 60 giây và tối đa 5 lần/giờ (kiểm tra theo cả `user_id` lẫn `new_email` trên lịch sử gửi bền vững), hủy yêu cầu `PENDING` cũ khi tạo mới.
+  - **Locking, Race Condition & JWT `tokenVersion` (`EmailChangeService`):**
+    - Khóa `User` (`lockByIdForUpdate`) trước khi kiểm tra rate limit & tạo yêu cầu; khi confirm dùng scalar `findUserIdByTokenHash`, kiểm tra chủ sở hữu (`token.user_id == currentUser.id`, `403 EMAIL_CHANGE_FORBIDDEN`), khóa `User` trước rồi khóa `EmailChangeRequest FOR UPDATE` sau (tránh deadlock).
+    - Chống 2 tài khoản cùng confirm 1 `newEmail` bằng `existsByEmailAndIdNot` dưới lock + bắt `DataIntegrityViolationException` từ `uk_users_email` (`409 EMAIL_ALREADY_EXISTS`).
+    - Confirm thành công: cập nhật `user.email`, đặt `emailVerified = true`, tăng `user.tokenVersion` (vô hiệu hóa JWT cũ ngay lập tức theo Phương án A), đánh dấu `COMPLETED` + `usedAt`, vô hiệu hóa các `EmailVerificationToken` cũ chưa dùng.
+  - **Async Email (`EmailChangeMailService`):** Tái sử dụng `mailTaskExecutor` + `TransactionSynchronizationManager.afterCommit()` gửi link xác nhận tới `newEmail`, và gửi cảnh báo bảo mật tới `oldEmail` + thông báo thành công tới `newEmail` sau khi confirm commit (lỗi gửi thông báo được log an toàn, không làm rollback giao dịch đổi email).
+  - **API & Security (`EmailChangeController`, `SecurityConfig`):** `GET /api/v1/account/email-change/status`, `POST /api/v1/account/email-change/request`, `POST /api/v1/account/email-change/confirm`, `DELETE /api/v1/account/email-change/request` (tất cả yêu cầu xác thực `CUSTOMER`/`SELLER`/`ADMIN`).
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="EmailChangeIntegrationTest,EmailVerificationIntegrationTest,PasswordResetIntegrationTest,AuthControllerIntegrationTest,UserProfileIntegrationTest,UserPasswordIntegrationTest"` (dùng `@MockitoBean JavaMailSender` cho SMTP):
+    - **`Tests run: 24, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Giới hạn / Chưa triển khai:**
+  - Chưa test gửi email thật qua Gmail SMTP cho luồng đổi email; chưa triển khai Frontend (`EMAIL-04`).
+- **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-04.
