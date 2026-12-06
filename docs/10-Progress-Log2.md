@@ -1601,3 +1601,36 @@
   - Browser test trực quan trên trình duyệt live: chưa chạy.
 - **Vấn đề còn tồn tại:** Chưa triển khai điều hướng hồ sơ toàn hệ thống (`PROFILE-07`) và hoàn thiện UI/UX tổng thể (`PROFILE-08`).
 - **Trạng thái:** `PROFILE-06 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-07 – UNIFY SOCIAL PROFILE NAVIGATION ACROSS SMARTSHOP
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Chuẩn hóa điều hướng tới Social Profile (`/users/{userId}`) cho mọi thực thể `USER` trên toàn hệ thống, giữ nguyên `/stores/{storeId}` cho `STORE`.
+- **File chỉnh sửa:**
+  - `frontend/src/features/social/components/SocialPostHeader.jsx`
+  - `frontend/src/features/social/components/SocialPostCard.jsx`
+  - `frontend/src/features/social/pages/SocialFeedPage.jsx`
+  - `frontend/src/features/profile/components/ProfilePostsTab.jsx`
+  - `frontend/src/features/social/components/SocialCommentNode.jsx`
+  - `frontend/src/features/video/components/VideoPlayerStage.jsx`
+  - `frontend/src/features/video/components/VideoCommentItem.jsx`
+  - `frontend/src/features/chat/utils/participantDisplay.js`
+  - `frontend/src/features/chat/components/ChatThread.jsx`
+  - `frontend/src/features/auth/pages/AccountPage.jsx`
+  - `docs/10-Progress-Log2.md` (append)
+- **Hành vi điều hướng đã triển khai:**
+  - **Social Feed (`SocialPostHeader.jsx`, `SocialPostCard.jsx`, `SocialFeedPage.jsx`, `ProfilePostsTab.jsx`):** Avatar và tên tác giả chuyển thành `<Link to="/users/{author.id}">` (không còn lọc tại chỗ khi click tác giả; vẫn giữ khả năng đọc `?authorUserId=` trên `SocialFeedPage` nếu truy cập trực tiếp).
+  - **Social Comments (`SocialCommentNode.jsx`):** Avatar và tên người bình luận (cả bình luận gốc lẫn reply lồng nhau) bọc `<Link to="/users/{comment.author.id}">` khi có `author.id` hợp lệ.
+  - **Video Reels (`VideoPlayerStage.jsx`):** Avatar và tên `video.publisher` bọc `<Link to="/users/{video.publisher.id}">` kèm `e.stopPropagation()` để không kích hoạt play/pause hay double-tap trên video surface.
+  - **Video Comments (`VideoCommentItem.jsx`):** Cập nhật `CommentRow` bọc avatar và tên `comment.author` bằng `<Link to="/users/{comment.author.id}">` cho cả bình luận gốc và replies.
+  - **Chat (`participantDisplay.js`, `ChatThread.jsx`):** Bổ sung `counterpartyUserId` từ `counterparty.userId` (khi `identityType === 'USER'`) hoặc `conversation.customerId` (khi legacy store-side view). Trong `ChatThread.jsx`, nếu đối phương là `STORE` giữ nguyên link `/stores/{storeId}`; nếu là `USER` (và có `counterpartyUserId` hợp lệ) bọc avatar & tên bằng `<Link to="/users/{counterpartyUserId}">`.
+  - **AccountPage (`AccountPage.jsx`):** Thêm liên kết `"Xem trang cá nhân"` trỏ tới `/users/{user.id}` trong card thông tin tài khoản khi `user?.id` hợp lệ.
+- **Kiểm tra đã chạy & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài các file đã sửa).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - Browser test runtime trực quan trên trình duyệt live: chưa chạy.
+- **Vấn đề còn tồn tại:** Chưa kiểm thử runtime trên trình duyệt live; hoàn thiện UI/UX & kiểm thử tổng thể thuộc `PROFILE-08`.
+- **Trạng thái:** `PROFILE-07 – Completed – Awaiting Review`.

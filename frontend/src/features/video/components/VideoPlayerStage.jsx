@@ -465,7 +465,26 @@ export function VideoPlayerStage({
       >
         {/* Publisher */}
         <div className="flex items-center gap-2.5">
-          {video.publisher?.avatarUrl ? (
+          {video.publisher?.id != null ? (
+            <Link
+              to={`/users/${video.publisher.id}`}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Xem trang cá nhân của ${video.publisher.fullName || 'Người dùng SmartShop'}`}
+              className="shrink-0 rounded-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              {video.publisher?.avatarUrl ? (
+                <img
+                  src={video.publisher.avatarUrl}
+                  alt={video.publisher.fullName || 'Người đăng'}
+                  className="size-9 rounded-full border border-white/40 object-cover"
+                />
+              ) : (
+                <span className="flex size-9 items-center justify-center rounded-full border border-white/30 bg-primary text-xs font-bold text-primary-foreground">
+                  {getPublisherInitials(video.publisher?.fullName)}
+                </span>
+              )}
+            </Link>
+          ) : video.publisher?.avatarUrl ? (
             <img
               src={video.publisher.avatarUrl}
               alt={video.publisher.fullName || 'Người đăng'}
@@ -478,9 +497,20 @@ export function VideoPlayerStage({
           )}
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <p className="truncate text-sm font-bold text-white drop-shadow">
-                {video.publisher?.fullName || 'Người dùng SmartShop'}
-              </p>
+              {video.publisher?.id != null ? (
+                <Link
+                  to={`/users/${video.publisher.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  aria-label={`Xem trang cá nhân của ${video.publisher.fullName || 'Người dùng SmartShop'}`}
+                  className="truncate rounded-sm text-sm font-bold text-white drop-shadow hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  {video.publisher?.fullName || 'Người dùng SmartShop'}
+                </Link>
+              ) : (
+                <p className="truncate text-sm font-bold text-white drop-shadow">
+                  {video.publisher?.fullName || 'Người dùng SmartShop'}
+                </p>
+              )}
               {isOwner && (
                 <span className="rounded-full bg-primary/90 px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
                   Của bạn

@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -22,7 +21,6 @@ import { GuestLoginPromptDialog } from '@/features/video/components/GuestLoginPr
 import { useAuth } from '@/hooks/useAuth'
 
 export function ProfilePostsTab({ userId, profile }) {
-  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { isAuthenticated, user } = useAuth()
 
@@ -49,14 +47,6 @@ export function ProfilePostsTab({ userId, profile }) {
 
   const handleReact = (vars) => reactionMutation.mutateAsync(vars)
   const handleShare = (vars) => shareMutation.mutateAsync(vars)
-
-  const handleAuthorClick = useCallback(
-    (targetAuthorId) => {
-      if (!targetAuthorId || Number(targetAuthorId) === authorUserId) return
-      navigate(`/users/${targetAuthorId}`)
-    },
-    [authorUserId, navigate],
-  )
 
   const handleReportPost = useCallback((post) => {
     if (!post?.id) return
@@ -147,7 +137,6 @@ export function ProfilePostsTab({ userId, profile }) {
               isAuthenticated={isAuthenticated}
               isReacting={String(reactingPostId) === String(post.id)}
               isSharing={String(sharingPostId) === String(post.id)}
-              onAuthorClick={handleAuthorClick}
               onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
               onReact={handleReact}
               onShare={handleShare}

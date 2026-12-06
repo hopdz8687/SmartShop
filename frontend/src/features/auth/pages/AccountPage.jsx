@@ -266,6 +266,14 @@ export function AccountPage() {
                       {user?.fullName || 'Tài khoản'}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+                    {user?.id != null && (
+                      <Link
+                        to={`/users/${user.id}`}
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+                      >
+                        Xem trang cá nhân
+                      </Link>
+                    )}
                   </div>
                 </div>
 

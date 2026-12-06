@@ -509,11 +509,18 @@ export function ChatThread({
     counterpartyAvatarUrl,
     counterpartyRoleLabel,
     counterpartyStoreId,
+    counterpartyUserId,
     isStoreCounterparty,
     myIdentityType,
     myIdentityLabel,
     myDisplayName,
   } = resolveParticipantDisplay(conversation, currentUserId)
+  const counterpartyProfileTo =
+    isStoreCounterparty && counterpartyStoreId
+      ? `/stores/${counterpartyStoreId}`
+      : !isStoreCounterparty && counterpartyUserId
+        ? `/users/${counterpartyUserId}`
+        : null
   const isClosed = conversation.status !== 'OPEN'
   const canSend =
     !isClosed &&
@@ -539,26 +546,46 @@ export function ChatThread({
           </Button>
 
           <div className="relative shrink-0">
-            <ParticipantAvatar
-              url={counterpartyAvatarUrl}
-              alt={counterpartyName}
-              isStore={isStoreCounterparty}
-              sizeClass="size-9"
-              iconClass="size-4"
-            />
+            {counterpartyProfileTo ? (
+              <Link
+                to={counterpartyProfileTo}
+                aria-label={
+                  isStoreCounterparty
+                    ? `Xem cửa hàng ${counterpartyName}`
+                    : `Xem trang cá nhân của ${counterpartyName}`
+                }
+                className="block rounded-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <ParticipantAvatar
+                  url={counterpartyAvatarUrl}
+                  alt={counterpartyName}
+                  isStore={isStoreCounterparty}
+                  sizeClass="size-9"
+                  iconClass="size-4"
+                />
+              </Link>
+            ) : (
+              <ParticipantAvatar
+                url={counterpartyAvatarUrl}
+                alt={counterpartyName}
+                isStore={isStoreCounterparty}
+                sizeClass="size-9"
+                iconClass="size-4"
+              />
+            )}
             <span
               title={isClosed ? 'Cuộc hội thoại đã đóng' : 'Đang mở'}
-              className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white ${
+              className={`pointer-events-none absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white ${
                 isClosed ? 'bg-slate-400' : 'bg-emerald-500'
               }`}
             />
           </div>
 
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {isStoreCounterparty && counterpartyStoreId ? (
+            {counterpartyProfileTo ? (
               <Link
-                to={`/stores/${counterpartyStoreId}`}
-                className="truncate text-sm font-semibold text-slate-900 hover:text-blue-600 hover:underline"
+                to={counterpartyProfileTo}
+                className="truncate rounded-sm text-sm font-semibold text-slate-900 hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {counterpartyName}
               </Link>

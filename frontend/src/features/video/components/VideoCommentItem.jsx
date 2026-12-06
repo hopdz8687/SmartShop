@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ChevronDown,
   ChevronUp,
@@ -56,42 +57,67 @@ function CommentRow({
   onReply,
   onDelete,
 }) {
+  const authorId = comment.author?.id
+  const authorName = comment.author?.fullName || 'Người dùng SmartShop'
+  const authorProfileTo = authorId != null && authorId !== '' ? `/users/${authorId}` : null
   const isOwnComment =
     currentUserId != null &&
-    comment.author?.id != null &&
-    String(comment.author.id) === String(currentUserId)
+    authorId != null &&
+    String(authorId) === String(currentUserId)
   const isLiking = String(likingCommentId) === String(comment.id)
   const isDeleting = String(deletingCommentId) === String(comment.id)
   const likeCount = Number(comment.likeCount ?? 0)
   const likedByMe = Boolean(comment.likedByMe)
 
+  const avatarNode = comment.author?.avatarUrl ? (
+    <img
+      src={comment.author.avatarUrl}
+      alt={authorName}
+      className={cn(
+        'shrink-0 rounded-full border border-border object-cover',
+        depth === 0 ? 'size-8' : 'size-7',
+      )}
+    />
+  ) : (
+    <span
+      className={cn(
+        'flex shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground',
+        depth === 0 ? 'size-8 text-xs' : 'size-7 text-[11px]',
+      )}
+    >
+      {getPublisherInitials(comment.author?.fullName)}
+    </span>
+  )
+
   return (
     <div className="group flex items-start gap-2.5">
-      {comment.author?.avatarUrl ? (
-        <img
-          src={comment.author.avatarUrl}
-          alt={comment.author.fullName || 'Người dùng'}
-          className={cn(
-            'shrink-0 rounded-full border border-border object-cover',
-            depth === 0 ? 'size-8' : 'size-7',
-          )}
-        />
-      ) : (
-        <span
-          className={cn(
-            'flex shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground',
-            depth === 0 ? 'size-8 text-xs' : 'size-7 text-[11px]',
-          )}
+      {authorProfileTo ? (
+        <Link
+          to={authorProfileTo}
+          aria-label={`Xem trang cá nhân của ${authorName}`}
+          className="shrink-0 rounded-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
-          {getPublisherInitials(comment.author?.fullName)}
-        </span>
+          {avatarNode}
+        </Link>
+      ) : (
+        avatarNode
       )}
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate text-xs font-semibold text-foreground">
-            {comment.author?.fullName || 'Người dùng SmartShop'}
-          </span>
+          {authorProfileTo ? (
+            <Link
+              to={authorProfileTo}
+              aria-label={`Xem trang cá nhân của ${authorName}`}
+              className="truncate rounded-sm text-xs font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {authorName}
+            </Link>
+          ) : (
+            <span className="truncate text-xs font-semibold text-foreground">
+              {authorName}
+            </span>
+          )}
           <span className="shrink-0 text-[11px] text-muted-foreground">
             {formatRelativeTime(comment.createdAt)}
           </span>

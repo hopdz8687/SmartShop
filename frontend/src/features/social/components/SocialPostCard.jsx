@@ -15,7 +15,6 @@ export function SocialPostCard({
   expandContentByDefault = false,
   isReacting = false,
   isSharing = false,
-  onAuthorClick,
   onRequireAuth,
   onReact,
   onShare,
@@ -49,7 +48,6 @@ export function SocialPostCard({
         showStatusBadge={showStatusBadge}
         isOwner={isOwner}
         isAuthenticated={isAuthenticated}
-        onAuthorClick={onAuthorClick}
         onReportPost={onReportPost}
         onDeletePost={onDeletePost}
       />

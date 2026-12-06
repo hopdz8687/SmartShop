@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ChevronDown,
   ChevronUp,
@@ -211,6 +212,8 @@ export function SocialCommentNode({
   const topReactions = getTopCommentReactions(comment?.reactionBreakdown)
 
   const author = comment?.author
+  const authorId = author?.id
+  const authorProfileTo = authorId != null && authorId !== '' ? `/users/${authorId}` : null
   const authorName = author?.fullName || 'Người dùng SmartShop'
   const showAvatarImage = Boolean(author?.avatarUrl) && !avatarFailed
   const isOwner =
@@ -399,25 +402,54 @@ export function SocialCommentNode({
       aria-label={`Bình luận của ${authorName}`}
     >
       <div className="flex items-start gap-2.5">
-        <div className="relative mt-0.5 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-border">
-          {showAvatarImage ? (
-            <img
-              src={author.avatarUrl}
-              alt={authorName}
-              className="size-full object-cover"
-              onError={() => setAvatarFailed(true)}
-            />
-          ) : (
-            <span>{getInitials(authorName)}</span>
-          )}
-        </div>
+        {authorProfileTo ? (
+          <Link
+            to={authorProfileTo}
+            aria-label={`Xem trang cá nhân của ${authorName}`}
+            className="relative mt-0.5 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {showAvatarImage ? (
+              <img
+                src={author.avatarUrl}
+                alt={authorName}
+                className="size-full object-cover"
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              <span>{getInitials(authorName)}</span>
+            )}
+          </Link>
+        ) : (
+          <div className="relative mt-0.5 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-semibold text-primary ring-1 ring-border">
+            {showAvatarImage ? (
+              <img
+                src={author.avatarUrl}
+                alt={authorName}
+                className="size-full object-cover"
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              <span>{getInitials(authorName)}</span>
+            )}
+          </div>
+        )}
 
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="text-xs font-semibold text-foreground sm:text-sm">
-                {authorName}
-              </span>
+              {authorProfileTo ? (
+                <Link
+                  to={authorProfileTo}
+                  aria-label={`Xem trang cá nhân của ${authorName}`}
+                  className="rounded-sm text-xs font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:text-sm"
+                >
+                  {authorName}
+                </Link>
+              ) : (
+                <span className="text-xs font-semibold text-foreground sm:text-sm">
+                  {authorName}
+                </span>
+              )}
               {relativeTime && (
                 <time
                   dateTime={comment?.createdAt}

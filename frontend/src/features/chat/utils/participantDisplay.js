@@ -11,6 +11,7 @@ export function resolveParticipantDisplay(conversation, currentUserId) {
       counterpartyIdentityLabel: null,
       counterpartyRoleLabel: null,
       counterpartyStoreId: null,
+      counterpartyUserId: null,
       isStoreCounterparty: false,
       myIdentityType: null,
       myIdentityLabel: null,
@@ -54,6 +55,7 @@ export function resolveParticipantDisplay(conversation, currentUserId) {
   let counterpartyIdentityLabel = null
   let counterpartyRoleLabel = null
   let counterpartyStoreId = null
+  let counterpartyUserId = null
 
   if (hasCounterparty) {
     counterpartyName = counterparty.displayName || 'Cuộc trò chuyện'
@@ -69,6 +71,8 @@ export function resolveParticipantDisplay(conversation, currentUserId) {
     counterpartyRoleLabel = counterparty.roleLabel || null
     counterpartyStoreId =
       counterpartyIdentityType === 'STORE' ? counterparty.storeId || null : null
+    counterpartyUserId =
+      counterpartyIdentityType === 'USER' ? counterparty.userId || null : null
   } else if (isLegacyOnly) {
     if (hasLegacyCustomerPair) {
       counterpartyName =
@@ -80,6 +84,7 @@ export function resolveParticipantDisplay(conversation, currentUserId) {
       counterpartyIdentityType = isLegacyCustomerSide ? 'STORE' : 'USER'
       counterpartyIdentityLabel = isLegacyCustomerSide ? 'Cửa hàng' : 'Cá nhân'
       counterpartyStoreId = isLegacyCustomerSide ? conversation.storeId || null : null
+      counterpartyUserId = !isLegacyCustomerSide ? conversation.customerId || null : null
     } else if (conversation.storeName && !conversation.customerName) {
       counterpartyName = conversation.storeName
       counterpartyAvatarUrl = conversation.storeLogoUrl || null
@@ -107,6 +112,7 @@ export function resolveParticipantDisplay(conversation, currentUserId) {
     counterpartyIdentityLabel,
     counterpartyRoleLabel,
     counterpartyStoreId,
+    counterpartyUserId,
     isStoreCounterparty,
     myIdentityType,
     myIdentityLabel,

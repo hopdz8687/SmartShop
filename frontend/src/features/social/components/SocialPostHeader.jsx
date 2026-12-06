@@ -18,7 +18,6 @@ export function SocialPostHeader({
   showStatusBadge = false,
   isOwner = false,
   isAuthenticated = false,
-  onAuthorClick,
   onReportPost,
   onDeletePost,
 }) {
@@ -43,39 +42,18 @@ export function SocialPostHeader({
   const author = post?.author
   const authorName = author?.fullName || 'Người dùng SmartShop'
   const authorId = author?.id
+  const hasValidAuthorId = authorId != null && authorId !== ''
+  const profileTo = hasValidAuthorId ? `/users/${authorId}` : null
   const showAvatarImage = Boolean(author?.avatarUrl) && !avatarFailed
-
-  const handleAuthorSelect = () => {
-    if (onAuthorClick && authorId) {
-      onAuthorClick(authorId, authorName)
-    }
-  }
 
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
-        {onAuthorClick && authorId ? (
-          <button
-            type="button"
-            onClick={handleAuthorSelect}
-            className="relative flex size-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border transition-opacity hover:opacity-90"
-            aria-label={`Xem bài viết của ${authorName}`}
-          >
-            {showAvatarImage ? (
-              <img
-                src={author.avatarUrl}
-                alt={authorName}
-                className="size-full object-cover"
-                onError={() => setAvatarFailed(true)}
-              />
-            ) : (
-              <span>{getInitials(authorName)}</span>
-            )}
-          </button>
-        ) : (
+        {profileTo ? (
           <Link
-            to={authorId ? `/feed?authorUserId=${authorId}` : '/feed'}
-            className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border transition-opacity hover:opacity-90"
+            to={profileTo}
+            aria-label={`Xem trang cá nhân của ${authorName}`}
+            className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {showAvatarImage ? (
               <img
@@ -88,25 +66,35 @@ export function SocialPostHeader({
               <span>{getInitials(authorName)}</span>
             )}
           </Link>
+        ) : (
+          <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border">
+            {showAvatarImage ? (
+              <img
+                src={author.avatarUrl}
+                alt={authorName}
+                className="size-full object-cover"
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              <span>{getInitials(authorName)}</span>
+            )}
+          </div>
         )}
 
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            {onAuthorClick && authorId ? (
-              <button
-                type="button"
-                onClick={handleAuthorSelect}
-                className="cursor-pointer truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
-              >
-                {authorName}
-              </button>
-            ) : (
+            {profileTo ? (
               <Link
-                to={authorId ? `/feed?authorUserId=${authorId}` : '/feed'}
-                className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                to={profileTo}
+                aria-label={`Xem trang cá nhân của ${authorName}`}
+                className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
               >
                 {authorName}
               </Link>
+            ) : (
+              <span className="truncate text-sm font-semibold text-foreground">
+                {authorName}
+              </span>
             )}
 
             {showStatusBadge && post?.status === 'HIDDEN' && (

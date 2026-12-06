@@ -78,12 +78,6 @@ export function SocialFeedPage() {
     setSearchParams(next, { replace: true })
   }
 
-  const handleAuthorFilter = (targetAuthorId) => {
-    const next = new URLSearchParams(searchParams)
-    next.set('authorUserId', String(targetAuthorId))
-    setSearchParams(next)
-  }
-
   const handleClearAuthorFilter = () => {
     const next = new URLSearchParams(searchParams)
     next.delete('authorUserId')
@@ -267,7 +261,6 @@ export function SocialFeedPage() {
                     isAuthenticated={isAuthenticated}
                     isReacting={String(reactingPostId) === String(post.id)}
                     isSharing={String(sharingPostId) === String(post.id)}
-                    onAuthorClick={(id) => handleAuthorFilter(id)}
                     onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
                     onReact={handleReact}
                     onShare={handleShare}
