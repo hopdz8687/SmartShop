@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, UserX } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -5,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EditProfileDialog } from '@/features/profile/components/EditProfileDialog'
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
 import { usePublicProfileQuery } from '@/features/profile/hooks/useProfile'
 
@@ -36,9 +38,11 @@ export function ProfilePage() {
   const numericId = Number(userId)
   const isInvalidId = !Number.isInteger(numericId) || numericId <= 0
 
+  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const profileQuery = usePublicProfileQuery(userId)
   const profile = profileQuery.data
   const statusCode = profileQuery.error?.status
+  const canEditOwnProfile = Boolean(profile?.isOwnProfile)
 
   return (
     <AppShell>
@@ -87,7 +91,23 @@ export function ProfilePage() {
             </AlertDescription>
           </Alert>
         ) : (
-          profile && <ProfileHeader profile={profile} />
+          profile && (
+            <>
+              <ProfileHeader
+                profile={profile}
+                onEditProfile={
+                  canEditOwnProfile ? () => setEditDialogOpen(true) : undefined
+                }
+              />
+              {canEditOwnProfile && (
+                <EditProfileDialog
+                  open={editDialogOpen}
+                  profile={profile}
+                  onClose={() => setEditDialogOpen(false)}
+                />
+              )}
+            </>
+          )
         )}
       </div>
     </AppShell>

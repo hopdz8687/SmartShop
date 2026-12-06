@@ -1407,3 +1407,33 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `5 warnings` pre-existing ngoài `profile`).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-01-REVIEW-FIX – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-02 – IMPLEMENT EDIT SOCIAL PROFILE
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Backend (`PUT /api/v1/users/me` mở rộng, tương thích ngược `AccountPage`):**
+    - Mở rộng `UpdateProfileRequest` thêm optional `username`, `bio` (`@Size(max = 500)`).
+    - Thêm `existsByUsernameAndIdNot(String username, Long id)` vào `UserRepository`.
+    - `UserService.updateProfile`:
+      - `fullName` bắt buộc, trim, tối đa 150 ký tự.
+      - Nếu `username != null`: trim + lowercase (`Locale.ROOT`), không rỗng, khớp `^[a-z0-9._]{3,30}$` (`INVALID_USERNAME`), kiểm tra trùng trừ chính mình (`USERNAME_ALREADY_TAKEN`, `409 Conflict`), bắt `DataIntegrityViolationException` từ `uk_users_username` trả `USERNAME_ALREADY_TAKEN` (không nhầm sang lỗi trùng email).
+      - Nếu `bio != null`: trim, chuỗi rỗng chuẩn hóa thành `null`, tối đa 500 ký tự (`INVALID_BIO`).
+      - Giữ nguyên `phone` khi gọi từ Social Profile (không truyền `phone`) và vẫn cho phép `AccountPage` cập nhật/xóa `phone` như cũ; không thay đổi `email`, `passwordHash`, `tokenVersion`, `emailVerified`, `roles`.
+    - Tái sử dụng `POST /api/v1/media/upload` (`USER_AVATAR`) và `PUT /api/v1/users/me/avatar` (`UserService.updateAvatar`), không tạo API upload mới.
+  - **Frontend (`frontend/src/features/profile/`):**
+    - Tạo `profileSchemas.js` (Zod schema cho `fullName`, `username`, `bio` khớp quy tắc Backend) và `EditProfileDialog.jsx` (React Hook Form + Zod, hiển thị lỗi từng trường, xử lý `USERNAME_ALREADY_TAKEN`, disable chống gửi trùng, hủy/đóng không lưu thay đổi chưa submit, tích hợp đổi avatar qua `validateMediaFile(..., 'USER_AVATAR')` + `AvatarCropDialog`).
+    - Bổ sung `useUpdateSocialProfileMutation` trong `useProfile.js` cập nhật trực tiếp cache `profileKeys.detail(userId)`, invalidate query và đồng bộ `useAuth().updateCurrentUser(...)` không cần F5.
+    - Cập nhật `ProfileHeader.jsx` và `ProfilePage.jsx` chỉ hiển thị nút `Chỉnh sửa hồ sơ` và chỉ cho phép mở `EditProfileDialog` khi `profile.isOwnProfile === true`.
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/profile/SocialProfileEditIntegrationTest.java`, `frontend/src/features/profile/schemas/profileSchemas.js`, `frontend/src/features/profile/components/EditProfileDialog.jsx`.
+  - Chỉnh sửa: `UserRepository.java`, `UpdateProfileRequest.java`, `UserService.java`, `useProfile.js`, `ProfileHeader.jsx`, `ProfilePage.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=SocialProfileEditIntegrationTest,PublicProfileIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest"`: **`Tests run: 19, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `6 warnings` pre-existing / React Compiler `watch()` warning ở `EditProfileDialog.jsx`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-02 – Implementation Completed – Awaiting Review`.

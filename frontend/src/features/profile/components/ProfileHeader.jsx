@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Calendar, User } from 'lucide-react'
+import { Calendar, Pencil, User } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 
 function formatCompactCount(value) {
   const num = Number(value) || 0
@@ -30,11 +31,12 @@ function getInitials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-export function ProfileHeader({ profile }) {
-  const [avatarFailed, setAvatarFailed] = useState(false)
+export function ProfileHeader({ profile, onEditProfile }) {
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState(null)
   const trimmedAvatar = profile?.avatarUrl?.trim()
-  const showAvatarImage = Boolean(trimmedAvatar) && !avatarFailed
+  const showAvatarImage = Boolean(trimmedAvatar) && failedAvatarUrl !== trimmedAvatar
   const joinedLabel = formatJoinedDate(profile?.createdAt)
+  const canEditOwnProfile = Boolean(profile?.isOwnProfile && onEditProfile)
 
   const stats = [
     { label: 'Bài đăng', value: profile?.postCount ?? 0 },
@@ -53,7 +55,7 @@ export function ProfileHeader({ profile }) {
               <img
                 src={trimmedAvatar}
                 alt={profile?.fullName || 'Ảnh đại diện'}
-                onError={() => setAvatarFailed(true)}
+                onError={() => setFailedAvatarUrl(trimmedAvatar)}
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -91,24 +93,39 @@ export function ProfileHeader({ profile }) {
 
         {/* Info & Stats */}
         <div className="min-w-0 flex-1 space-y-4">
-          <div className="hidden sm:block">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900">
-                {profile?.fullName}
-              </h1>
-              {profile?.isOwnProfile && (
-                <Badge
-                  variant="secondary"
-                  className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700"
-                >
-                  Trang của bạn
-                </Badge>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="hidden min-w-0 sm:block">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900">
+                  {profile?.fullName}
+                </h1>
+                {profile?.isOwnProfile && (
+                  <Badge
+                    variant="secondary"
+                    className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700"
+                  >
+                    Trang của bạn
+                  </Badge>
+                )}
+              </div>
+              {profile?.username && (
+                <p className="mt-0.5 text-sm font-medium text-slate-500">
+                  @{profile.username}
+                </p>
               )}
             </div>
-            {profile?.username && (
-              <p className="mt-0.5 text-sm font-medium text-slate-500">
-                @{profile.username}
-              </p>
+
+            {canEditOwnProfile && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onEditProfile}
+                className="w-full cursor-pointer gap-1.5 rounded-xl border-slate-200 font-medium text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:w-auto"
+              >
+                <Pencil className="size-3.5" aria-hidden="true" />
+                Chỉnh sửa hồ sơ
+              </Button>
             )}
           </div>
 

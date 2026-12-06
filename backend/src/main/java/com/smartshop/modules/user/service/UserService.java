@@ -1,6 +1,7 @@
 package com.smartshop.modules.user.service;
 
 import com.smartshop.common.exception.BusinessException;
+import com.smartshop.common.exception.DuplicateResourceException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaEntityType;
@@ -15,15 +16,20 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 @Service
 public class UserService {
+
+    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-z0-9._]{3,30}$");
 
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
@@ -66,11 +72,36 @@ public class UserService {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_FULL_NAME", "Full name must not exceed 150 characters");
         }
 
-        String normalizedPhone = normalizeOptionalPhone(request.getPhone());
+        if (request.getUsername() != null) {
+            String normalizedUsername = normalizeAndValidateUsername(request.getUsername());
+            if (!normalizedUsername.equals(user.getUsername())
+                && userRepository.existsByUsernameAndIdNot(normalizedUsername, userId)) {
+                throw new DuplicateResourceException("USERNAME_ALREADY_TAKEN", "Username is already taken");
+            }
+            user.setUsername(normalizedUsername);
+        }
+
+        if (request.getBio() != null) {
+            String trimmedBio = request.getBio().trim();
+            if (trimmedBio.length() > 500) {
+                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_BIO", "Bio must not exceed 500 characters");
+            }
+            user.setBio(trimmedBio.isEmpty() ? null : trimmedBio);
+        }
+
+        if (request.getPhone() != null || (request.getUsername() == null && request.getBio() == null)) {
+            String normalizedPhone = normalizeOptionalPhone(request.getPhone());
+            user.setPhone(normalizedPhone);
+        }
 
         user.setFullName(trimmedFullName);
-        user.setPhone(normalizedPhone);
-        User saved = userRepository.saveAndFlush(user);
+
+        User saved;
+        try {
+            saved = userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new DuplicateResourceException("USERNAME_ALREADY_TAKEN", "Username is already taken");
+        }
 
         return UserResponse.from(saved, loadRoleNames(saved.getId()));
     }
@@ -175,6 +206,21 @@ public class UserService {
             .stream()
             .map(ur -> ur.getRole().getName())
             .toList();
+    }
+
+    private String normalizeAndValidateUsername(String rawUsername) {
+        String normalized = rawUsername.trim().toLowerCase(Locale.ROOT);
+        if (normalized.isEmpty()) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_USERNAME", "Username must not be blank");
+        }
+        if (!USERNAME_PATTERN.matcher(normalized).matches()) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_USERNAME",
+                "Username must be 3-30 characters and contain only lowercase letters, numbers, dots, or underscores"
+            );
+        }
+        return normalized;
     }
 
     private String normalizeOptionalPhone(String rawPhone) {

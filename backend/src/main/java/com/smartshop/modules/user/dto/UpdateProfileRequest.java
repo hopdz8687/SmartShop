@@ -21,4 +21,10 @@ public class UpdateProfileRequest {
 
     @Size(max = 20, message = "Phone must not exceed 20 characters")
     private String phone;
+
+    @Size(max = 50, message = "Username must not exceed 50 characters")
+    private String username;
+
+    @Size(max = 500, message = "Bio must not exceed 500 characters")
+    private String bio;
 }
