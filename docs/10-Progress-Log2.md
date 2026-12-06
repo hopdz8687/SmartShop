@@ -1185,3 +1185,21 @@
   - Tạo mới: `docs/auth/FORGOT-PASSWORD-DESIGN.md`
   - Cập nhật (append): `docs/10-Progress-Log2.md`
 - **Trạng thái:** DESIGN_COMPLETED – AWAITING OWNER REVIEW.
+
+---
+
+### TASK: FORGOT-PASSWORD-02 – Backend Core, Database & Email Integration
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Dependency & Config (`pom.xml`, `application.properties`, `test/application.properties`):** Thêm `spring-boot-starter-mail` và cấu hình SMTP + `app.auth.password-reset.*` hoàn toàn qua environment variables.
+  - **Migration (`V19__add_password_reset_tokens.sql`):** Tạo bảng `password_reset_tokens` (`id`, `user_id`, `token_hash` `CHAR(64) UNIQUE`, `expires_at`, `used_at`, `created_at`) với FK tới `users(id)` và index `(user_id, created_at)`, `(expires_at)`.
+  - **Backend (`PasswordResetProperties`, `PasswordResetToken`, `PasswordResetTokenRepository`, `ForgotPasswordRequest`, `VerifyResetTokenResponse`, `ResetPasswordRequest`, `PasswordResetMailService`, `PasswordResetService`, `AuthController`, `SecurityConfig`):**
+    - `POST /api/v1/auth/forgot-password`: tạo token `SecureRandom` 32 bytes (Base64URL), lưu `SHA-256` hash, vô hiệu hóa token cũ chưa dùng, gửi link qua `JavaMailSender`, luôn trả `200 OK` trung tính với email không tồn tại / `LOCKED` / đã xóa mềm, áp dụng cooldown 60s, giới hạn 5 lần/giờ/email và rate limit theo IP (`429 TOO_MANY_REQUESTS`), rollback khi gửi mail thất bại (`503 EMAIL_DELIVERY_FAILED`).
+    - `GET /api/v1/auth/reset-password/verify?token=...`: xác minh token hợp lệ, chưa dùng, còn hạn và tài khoản `ACTIVE` (`deletedAt == null`).
+    - `POST /api/v1/auth/reset-password`: dùng scalar lookup `findUserIdByTokenHash` + khóa `User` trước `PasswordResetToken FOR UPDATE` (chống deadlock & stale L1 cache), cập nhật mật khẩu bằng `BCryptPasswordEncoder`, tăng `tokenVersion`, đánh dấu token đã dùng trong cùng transaction.
+  - **Integration Tests (`PasswordResetIntegrationTest.java`):** Kiểm thử đầy đủ tạo token hash, gửi mail mock, neutral response cho missing/locked/deleted, token hết hạn/đã dùng/sai, mismatch password, tăng `tokenVersion` vô hiệu hóa JWT cũ, vô hiệu hóa token cũ khi cấp mới, cooldown + hourly limit, race condition 2 luồng đồng thời, và rollback khi SMTP lỗi.
+- **Tài liệu:** Cập nhật `docs/auth/FORGOT-PASSWORD-DESIGN.md` và append `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Trạng thái:** COMPLETED – Awaiting owner review (Frontend sẽ triển khai ở `FORGOT-PASSWORD-03`).

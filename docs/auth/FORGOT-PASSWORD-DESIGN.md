@@ -216,3 +216,23 @@ Trong `@Transactional`:
 4. `MAIL_FROM` (địa chỉ hiển thị người gửi, thường trùng `MAIL_USERNAME`).
 5. `APP_FRONTEND_BASE_URL` (ví dụ `http://localhost:5173` ở dev, hoặc domain frontend thực tế khi deploy/ngrok).
 6. Xác nhận chính sách rate-limit mặc định (`60s` cooldown, tối đa `5` yêu cầu/giờ/email, token hết hạn `15` phút).
+
+---
+
+## 11. Trạng thái triển khai Backend (`FORGOT-PASSWORD-02` – Đã hoàn thành)
+
+- **Migration:** `backend/src/main/resources/db/migration/V19__add_password_reset_tokens.sql`.
+- **Thành phần đã triển khai:**
+  - `PasswordResetProperties`, `PasswordResetToken`, `PasswordResetTokenRepository`.
+  - `ForgotPasswordRequest`, `VerifyResetTokenResponse`, `ResetPasswordRequest`.
+  - `PasswordResetMailService` (dùng `ObjectProvider<JavaMailSender>` để ứng dụng vẫn khởi động bình thường khi chưa cấu hình `MAIL_HOST`).
+  - `PasswordResetService` (khóa `User` trước rồi mới khóa `PasswordResetToken FOR UPDATE` bằng scalar `findUserIdByTokenHash` để tránh stale Hibernate L1 cache và tránh deadlock).
+  - `AuthController` (`POST /api/v1/auth/forgot-password`, `GET /api/v1/auth/reset-password/verify`, `POST /api/v1/auth/reset-password`) & `SecurityConfig` (`.permitAll()` cho đúng 3 endpoint này).
+- **Biến môi trường cần cấu hình để gửi email thật:**
+  - `PASSWORD_RESET_MAIL_ENABLED=true`
+  - `MAIL_HOST` (vd: `smtp.gmail.com`), `MAIL_PORT` (`587`)
+  - `MAIL_USERNAME`, `MAIL_PASSWORD` (App Password)
+  - `MAIL_FROM`, `APP_FRONTEND_BASE_URL` (vd: `http://localhost:5173`)
+- **Kiểm thử Backend (`PasswordResetIntegrationTest`):**
+  - Chạy qua `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"` (`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`).
+- **Giới hạn hiện tại:** Gửi mail thật qua Gmail SMTP chưa chạy end-to-end (test dùng `@MockitoBean JavaMailSender`); Frontend `/forgot-password` và `/reset-password` thuộc `FORGOT-PASSWORD-03`.
