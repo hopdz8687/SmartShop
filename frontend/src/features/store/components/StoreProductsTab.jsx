@@ -151,16 +151,7 @@ export function StoreProductsTab({ storeId }) {
     setMinPriceInput(nextMin)
     setMaxPriceInput(nextMax)
     const priceCheck = validatePriceRange(nextMin, nextMax)
-    if (!priceCheck.valid) {
-      setPriceError(priceCheck.error)
-      return
-    }
-    setPriceError(null)
-    setAppliedPrice({
-      minPrice: priceCheck.minPrice,
-      maxPrice: priceCheck.maxPrice,
-    })
-    setPage(0)
+    setPriceError(priceCheck.valid ? null : priceCheck.error)
   }
 
   const handleSelectCategory = (nextCategoryId) => {

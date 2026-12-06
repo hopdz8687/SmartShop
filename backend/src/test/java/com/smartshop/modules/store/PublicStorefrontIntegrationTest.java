@@ -253,6 +253,71 @@ class PublicStorefrontIntegrationTest {
     }
 
     @Test
+    void priceRangeFilterRequiresSingleVariantMatchingBothBoundsAcrossAllSorts() throws Exception {
+        User seller = createUser("SELLER", UserStatus.ACTIVE);
+        Store store = createStore(seller, StoreStatus.ACTIVE, null);
+        Category category = createCategory();
+
+        // Single product with two variants: 100.000 and 500.000
+        Product multiVariantProduct = createProductWithVariant(
+            store,
+            category,
+            ProductStatus.ACTIVE,
+            "Dual Variant Product",
+            new BigDecimal("100000.00")
+        );
+        variantRepository.saveAndFlush(ProductVariant.builder()
+            .product(multiVariantProduct)
+            .variantName("High Tier")
+            .sku("SKU-HIGH-" + UUID.randomUUID().toString().substring(0, 8))
+            .price(new BigDecimal("500000.00"))
+            .stockQuantity(5)
+            .isDefault(false)
+            .status(VariantStatus.ACTIVE)
+            .build());
+
+        for (String sort : List.of("newest", "price_asc", "price_desc", "best_selling")) {
+            // 200.000 - 300.000: neither 100.000 nor 500.000 is in [200.000, 300.000] -> excluded
+            mockMvc.perform(get("/api/v1/products/search")
+                    .param("storeId", String.valueOf(store.getId()))
+                    .param("minPrice", "200000")
+                    .param("maxPrice", "300000")
+                    .param("sort", sort))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(0))
+                .andExpect(jsonPath("$.data.content").isEmpty());
+
+            // 400.000 - 600.000: 500.000 variant matches -> included
+            mockMvc.perform(get("/api/v1/products/search")
+                    .param("storeId", String.valueOf(store.getId()))
+                    .param("minPrice", "400000")
+                    .param("maxPrice", "600000")
+                    .param("sort", sort))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(multiVariantProduct.getId()));
+
+            // minPrice = 200.000 only: 500.000 variant matches -> included
+            mockMvc.perform(get("/api/v1/products/search")
+                    .param("storeId", String.valueOf(store.getId()))
+                    .param("minPrice", "200000")
+                    .param("sort", sort))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(multiVariantProduct.getId()));
+
+            // maxPrice = 300.000 only: 100.000 variant matches -> included
+            mockMvc.perform(get("/api/v1/products/search")
+                    .param("storeId", String.valueOf(store.getId()))
+                    .param("maxPrice", "300000")
+                    .param("sort", sort))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(multiVariantProduct.getId()));
+        }
+    }
+
+    @Test
     void sellerCanUpdateCoverAndRejectsInvalidPurposeOrNonOwnerMedia() throws Exception {
         User seller = createUser("SELLER", UserStatus.ACTIVE);
         User otherUser = createUser("CUSTOMER", UserStatus.ACTIVE);

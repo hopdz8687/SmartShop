@@ -72,13 +72,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             ORDER BY p.createdAt DESC
             """,
@@ -95,13 +94,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             """
     )
@@ -129,13 +127,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             GROUP BY p.id, p.createdAt
             ORDER BY MIN(v.price) ASC, p.createdAt DESC
@@ -154,13 +151,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             """
     )
@@ -188,13 +184,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             GROUP BY p.id, p.createdAt
             ORDER BY MIN(v.price) DESC, p.createdAt DESC
@@ -213,13 +208,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v2
-                  WHERE v2.product = p AND v2.status = 'ACTIVE' AND v2.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             """
     )
@@ -246,13 +240,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             ORDER BY COALESCE((
                 SELECT SUM(oi.quantity) FROM OrderItem oi
@@ -278,13 +271,12 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:storeId IS NULL OR p.store.id = :storeId)
               AND (:keyword IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
                    OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%'))))
-              AND (:minPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price >= :minPrice
-              ))
-              AND (:maxPrice IS NULL OR EXISTS (
-                  SELECT 1 FROM ProductVariant v
-                  WHERE v.product = p AND v.status = 'ACTIVE' AND v.price <= :maxPrice
+              AND ((:minPrice IS NULL AND :maxPrice IS NULL) OR EXISTS (
+                  SELECT 1 FROM ProductVariant vp
+                  WHERE vp.product = p
+                    AND vp.status = 'ACTIVE'
+                    AND (:minPrice IS NULL OR vp.price >= :minPrice)
+                    AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
             """
     )

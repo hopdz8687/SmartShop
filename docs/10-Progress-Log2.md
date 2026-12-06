@@ -1002,3 +1002,29 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho thao tác tìm kiếm/lọc/sắp xếp/phân trang trên tab Sản phẩm của `StoreDetailPage` và click link Shop trên `ProductCard`.
 - **Trạng thái:** REVIEWING – Awaiting owner review.
+
+---
+
+### TASK: SHOP-03-FIX – Correct Price Range Filtering
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Backend (`ProductRepository.java`):** Hợp nhất hai điều kiện `EXISTS` độc lập (`minPrice` và `maxPrice`) thành một `EXISTS` duy nhất trên cùng một `ProductVariant vp` (`vp.status = 'ACTIVE' AND (:minPrice IS NULL OR vp.price >= :minPrice) AND (:maxPrice IS NULL OR vp.price <= :maxPrice)`) cho cả `value` và `countQuery` của cả 4 query (`searchPublicProductIdsNewest`, `searchPublicProductIdsPriceAsc`, `searchPublicProductIdsPriceDesc`, `searchPublicProductIdsBestSelling`).
+  - **Backend Integration Test (`PublicStorefrontIntegrationTest.java`):** Bổ sung `priceRangeFilterRequiresSingleVariantMatchingBothBoundsAcrossAllSorts()` kiểm thử sản phẩm có 2 biến thể (100.000 và 500.000) qua cả 4 kiểu sắp xếp (`newest`, `price_asc`, `price_desc`, `best_selling`) với khoảng `200.000–300.000`, `400.000–600.000`, `minPrice = 200.000`, `maxPrice = 300.000`.
+  - **Frontend (`StoreProductsTab.jsx`):** Chỉ áp dụng khoảng giá (`appliedPrice`) khi submit form cùng từ khóa (không gọi API liên tục khi đang gõ giá), hiển thị lỗi validation nếu giá âm/không hợp lệ/`minPrice > maxPrice` và giữ nguyên bộ lọc đang áp dụng khi giá nhập tạm thời không hợp lệ.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/catalog/repository/ProductRepository.java`
+  - `backend/src/test/java/com/smartshop/modules/store/PublicStorefrontIntegrationTest.java`
+  - `frontend/src/features/store/components/StoreProductsTab.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PublicStorefrontIntegrationTest,CatalogIntegrationTest"`:
+    - `PublicStorefrontIntegrationTest`: `5/5` pass
+    - `CatalogIntegrationTest`: `5/5` pass
+    - Tổng: **`Tests run: 10, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `3.64s`).
+  - `git diff --check -- backend frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho thao tác nhập/submit khoảng giá trên `StoreProductsTab`.
+- **Trạng thái:** REVIEWING – Awaiting owner review.
