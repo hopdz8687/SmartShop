@@ -1,18 +1,23 @@
 package com.smartshop.modules.auth.service;
 
-import com.smartshop.common.exception.BusinessException;
 import com.smartshop.modules.auth.config.PasswordResetProperties;
+import com.smartshop.modules.auth.repository.PasswordResetTokenRepository;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.HtmlUtils;
+
+import java.time.LocalDateTime;
 
 @Service
 public class PasswordResetMailService {
@@ -21,28 +26,33 @@ public class PasswordResetMailService {
 
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final PasswordResetProperties properties;
+    private final PasswordResetTokenRepository tokenRepository;
+    private final TransactionTemplate requiresNewTxTemplate;
 
     public PasswordResetMailService(
         ObjectProvider<JavaMailSender> mailSenderProvider,
-        PasswordResetProperties properties
+        PasswordResetProperties properties,
+        PasswordResetTokenRepository tokenRepository,
+        PlatformTransactionManager transactionManager
     ) {
         this.mailSenderProvider = mailSenderProvider;
         this.properties = properties;
+        this.tokenRepository = tokenRepository;
+        this.requiresNewTxTemplate = new TransactionTemplate(transactionManager);
+        this.requiresNewTxTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     public boolean isMailReady() {
         return properties.isEnabled() && mailSenderProvider.getIfAvailable() != null;
     }
 
-    public void sendResetPasswordEmail(String toEmail, String fullName, String resetLink) {
+    @Async("mailTaskExecutor")
+    public void sendResetPasswordEmail(Long tokenId, String toEmail, String fullName, String resetLink) {
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (!properties.isEnabled() || mailSender == null) {
-            log.warn("Password reset email requested while mail service is disabled or unconfigured");
-            throw new BusinessException(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                "PASSWORD_RESET_UNAVAILABLE",
-                "Password reset email service is currently unavailable"
-            );
+            log.warn("Password reset email skipped for tokenId={}: mail service is disabled or unconfigured", tokenId);
+            invalidateFailedToken(tokenId);
+            return;
         }
 
         try {
@@ -54,12 +64,21 @@ public class PasswordResetMailService {
             helper.setText(buildEmailHtml(fullName, resetLink), true);
             mailSender.send(message);
         } catch (MessagingException | MailException ex) {
-            log.error("Failed to send password reset email: {}", ex.getMessage());
-            throw new BusinessException(
-                HttpStatus.SERVICE_UNAVAILABLE,
-                "EMAIL_DELIVERY_FAILED",
-                "Unable to send password reset email at this time"
+            log.error("Failed to send password reset email for tokenId={}: {}", tokenId, ex.getMessage());
+            invalidateFailedToken(tokenId);
+        }
+    }
+
+    public void invalidateFailedToken(Long tokenId) {
+        if (tokenId == null) {
+            return;
+        }
+        try {
+            requiresNewTxTemplate.executeWithoutResult(status ->
+                tokenRepository.markTokenAsUsedByIdIfUnused(tokenId, LocalDateTime.now())
             );
+        } catch (Exception ex) {
+            log.error("Failed to invalidate undelivered password reset tokenId={}: {}", tokenId, ex.getMessage());
         }
     }
 

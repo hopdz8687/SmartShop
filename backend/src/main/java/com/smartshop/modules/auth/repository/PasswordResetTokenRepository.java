@@ -31,4 +31,13 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
           AND t.usedAt IS NULL
         """)
     int markAllUnusedAsUsedByUserId(@Param("userId") Long userId, @Param("now") LocalDateTime now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+        UPDATE PasswordResetToken t
+        SET t.usedAt = :now
+        WHERE t.id = :tokenId
+          AND t.usedAt IS NULL
+        """)
+    int markTokenAsUsedByIdIfUnused(@Param("tokenId") Long tokenId, @Param("now") LocalDateTime now);
 }

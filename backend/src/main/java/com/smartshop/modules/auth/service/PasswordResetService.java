@@ -10,10 +10,15 @@ import com.smartshop.modules.auth.repository.PasswordResetTokenRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -36,6 +41,7 @@ import java.util.concurrent.locks.ReentrantLock;
 @Service
 public class PasswordResetService {
 
+    private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
     private static final int TOKEN_BYTE_LENGTH = 32;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String INVALID_TOKEN_MESSAGE = "Invalid or expired password reset token";
@@ -103,10 +109,32 @@ public class PasswordResetService {
             .tokenHash(tokenHash)
             .expiresAt(now.plusMinutes(properties.getExpireMinutes()))
             .build();
-        tokenRepository.saveAndFlush(resetToken);
+        PasswordResetToken savedToken = tokenRepository.saveAndFlush(resetToken);
 
+        Long tokenId = savedToken.getId();
+        String targetEmail = user.getEmail();
+        String targetFullName = user.getFullName();
         String resetLink = buildResetLink(rawToken);
-        mailService.sendResetPasswordEmail(user.getEmail(), user.getFullName(), resetLink);
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    dispatchAsyncResetEmail(tokenId, targetEmail, targetFullName, resetLink);
+                }
+            });
+        } else {
+            dispatchAsyncResetEmail(tokenId, targetEmail, targetFullName, resetLink);
+        }
+    }
+
+    private void dispatchAsyncResetEmail(Long tokenId, String email, String fullName, String resetLink) {
+        try {
+            mailService.sendResetPasswordEmail(tokenId, email, fullName, resetLink);
+        } catch (TaskRejectedException ex) {
+            log.error("Mail executor rejected password reset email task for tokenId={}: {}", tokenId, ex.getMessage());
+            mailService.invalidateFailedToken(tokenId);
+        }
     }
 
     @Transactional(readOnly = true)

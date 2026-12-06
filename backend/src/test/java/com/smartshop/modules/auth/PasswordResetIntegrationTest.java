@@ -2,8 +2,10 @@ package com.smartshop.modules.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartshop.modules.auth.config.PasswordResetProperties;
+import com.smartshop.modules.auth.dto.ForgotPasswordRequest;
 import com.smartshop.modules.auth.entity.PasswordResetToken;
 import com.smartshop.modules.auth.repository.PasswordResetTokenRepository;
+import com.smartshop.modules.auth.service.PasswordResetMailService;
 import com.smartshop.modules.auth.service.PasswordResetService;
 import com.smartshop.modules.user.entity.Role;
 import com.smartshop.modules.user.entity.User;
@@ -30,6 +32,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
@@ -44,15 +48,18 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -85,7 +92,13 @@ class PasswordResetIntegrationTest {
     private PasswordResetService passwordResetService;
 
     @Autowired
+    private PasswordResetMailService passwordResetMailService;
+
+    @Autowired
     private PasswordResetProperties passwordResetProperties;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -282,7 +295,7 @@ class PasswordResetIntegrationTest {
                 .content(objectMapper.writeValueAsString(Map.of("email", activeUser.getEmail()))))
             .andExpect(status().isOk());
 
-        verify(mailSender, times(1)).send(any(MimeMessage.class));
+        verify(mailSender, after(150).times(1)).send(any(MimeMessage.class));
 
         // Backdate first token beyond cooldown -> second request sends mail #2 and invalidates firstToken
         PasswordResetToken firstStored = tokenRepository.findByTokenHash(PasswordResetService.sha256Hex(firstToken))
@@ -307,7 +320,7 @@ class PasswordResetIntegrationTest {
                 .content(objectMapper.writeValueAsString(Map.of("email", activeUser.getEmail()))))
             .andExpect(status().isOk());
 
-        verify(mailSender, times(1)).send(any(MimeMessage.class));
+        verify(mailSender, after(150).times(1)).send(any(MimeMessage.class));
 
         // Also verify issuing a new token via service after clearing old ones marks previous unused token as used
         User secondUser = createUser("pr-second-" + UUID.randomUUID().toString().substring(0, 8) + "@smartshop.local",
@@ -373,7 +386,32 @@ class PasswordResetIntegrationTest {
 
         assertThat(statuses).containsExactlyInAnyOrder(200, 400);
 
-        // Mail delivery failure rolls back created token
+        // Async non-blocking HTTP response + rollback safety + targeted failure invalidation
+        User slowUser = createUser("pr-slow-" + UUID.randomUUID().toString().substring(0, 8) + "@smartshop.local",
+            "Slow User", UserStatus.ACTIVE, null);
+        CountDownLatch smtpStarted = new CountDownLatch(1);
+        CountDownLatch smtpGate = new CountDownLatch(1);
+        doAnswer(inv -> {
+            smtpStarted.countDown();
+            smtpGate.await(5, TimeUnit.SECONDS);
+            return null;
+        }).when(mailSender).send(any(MimeMessage.class));
+
+        long startMs = System.currentTimeMillis();
+        mockMvc.perform(post("/api/v1/auth/forgot-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", slowUser.getEmail()))))
+            .andExpect(status().isOk());
+        long elapsedMs = System.currentTimeMillis() - startMs;
+
+        // HTTP response returned without waiting for SMTP gate to be released
+        assertThat(smtpStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(elapsedMs).isLessThan(1500L);
+        smtpGate.countDown();
+
+        // Async mail failure returns 200 OK to HTTP caller and safely invalidates ONLY the failed token
+        reset(mailSender);
+        when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
         User failUser = createUser("pr-fail-" + UUID.randomUUID().toString().substring(0, 8) + "@smartshop.local",
             "Fail User", UserStatus.ACTIVE, null);
         doThrow(new MailSendException("SMTP timeout")).when(mailSender).send(any(MimeMessage.class));
@@ -381,10 +419,55 @@ class PasswordResetIntegrationTest {
         mockMvc.perform(post("/api/v1/auth/forgot-password")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("email", failUser.getEmail()))))
-            .andExpect(status().isServiceUnavailable())
-            .andExpect(jsonPath("$.errorCode").value("EMAIL_DELIVERY_FAILED"));
+            .andExpect(status().isOk());
 
-        assertThat(tokenRepository.findTopByUserIdOrderByCreatedAtDescIdDesc(failUser.getId())).isEmpty();
+        verify(mailSender, timeout(5000)).send(any(MimeMessage.class));
+        PasswordResetToken failedToken = tokenRepository.findTopByUserIdOrderByCreatedAtDescIdDesc(failUser.getId())
+            .orElseThrow();
+        long waitDeadline = System.currentTimeMillis() + 3000;
+        while (failedToken.getUsedAt() == null && System.currentTimeMillis() < waitDeadline) {
+            Thread.sleep(25);
+            failedToken = tokenRepository.findById(failedToken.getId()).orElseThrow();
+        }
+        assertThat(failedToken.getUsedAt()).isNotNull();
+
+        // Targeted invalidation never touches newer tokens or another user's token
+        PasswordResetToken older = tokenRepository.saveAndFlush(PasswordResetToken.builder()
+            .user(failUser)
+            .tokenHash(PasswordResetService.sha256Hex("older-" + UUID.randomUUID()))
+            .expiresAt(LocalDateTime.now().plusMinutes(15))
+            .build());
+        PasswordResetToken newer = tokenRepository.saveAndFlush(PasswordResetToken.builder()
+            .user(failUser)
+            .tokenHash(PasswordResetService.sha256Hex("newer-" + UUID.randomUUID()))
+            .expiresAt(LocalDateTime.now().plusMinutes(15))
+            .build());
+        PasswordResetToken otherUserToken = tokenRepository.saveAndFlush(PasswordResetToken.builder()
+            .user(slowUser)
+            .tokenHash(PasswordResetService.sha256Hex("other-" + UUID.randomUUID()))
+            .expiresAt(LocalDateTime.now().plusMinutes(15))
+            .build());
+
+        passwordResetMailService.invalidateFailedToken(older.getId());
+        assertThat(tokenRepository.findById(older.getId()).orElseThrow().getUsedAt()).isNotNull();
+        assertThat(tokenRepository.findById(newer.getId()).orElseThrow().getUsedAt()).isNull();
+        assertThat(tokenRepository.findById(otherUserToken.getId()).orElseThrow().getUsedAt()).isNull();
+
+        // Rollback transaction must NEVER send email
+        reset(mailSender);
+        when(mailSender.createMimeMessage()).thenAnswer(inv -> new MimeMessage((Session) null));
+        User rollbackUser = createUser("pr-rb-" + UUID.randomUUID().toString().substring(0, 8) + "@smartshop.local",
+            "Rollback User", UserStatus.ACTIVE, null);
+        TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
+        txTemplate.executeWithoutResult(status -> {
+            passwordResetService.requestPasswordReset(
+                ForgotPasswordRequest.builder().email(rollbackUser.getEmail()).build(),
+                "198.51.100.77"
+            );
+            status.setRollbackOnly();
+        });
+        verify(mailSender, after(200).never()).send(any(MimeMessage.class));
+        assertThat(tokenRepository.findTopByUserIdOrderByCreatedAtDescIdDesc(rollbackUser.getId())).isEmpty();
     }
 
     @Test
@@ -544,7 +627,7 @@ class PasswordResetIntegrationTest {
 
     private String captureSentToken() throws Exception {
         ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mailSender).send(captor.capture());
+        verify(mailSender, timeout(5000)).send(captor.capture());
         String html = String.valueOf(captor.getValue().getContent());
         Matcher matcher = TOKEN_PATTERN.matcher(html);
         assertThat(matcher.find()).isTrue();
