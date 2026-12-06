@@ -1348,3 +1348,32 @@
 - **Phần chưa kiểm thử E2E / Gmail:**
   - Chưa chạy kiểm thử trình duyệt E2E tương tác trực tiếp với backend live và Gmail SMTP thật (`EMAIL-05`).
 - **Trạng thái:** COMPLETED – Awaiting owner review before EMAIL-05.
+
+
+---
+
+### TASK PROFILE-01 – BACKEND & DATABASE NỀN TẢNG HỒ SƠ CÔNG KHAI
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Database Migration (`V22__add_user_social_profile_and_follows.sql`):**
+    - Thêm `username VARCHAR(50)` và `bio VARCHAR(500)` vào bảng `users`, backfill `username = CONCAT('user', id)` cho dữ liệu hiện có rồi áp dụng `NOT NULL` + `UNIQUE (uk_users_username)`.
+    - Tạo bảng `user_follows` (`id`, `follower_user_id`, `following_user_id`, `created_at`) với unique constraint `uk_user_follows_pair`, foreign key tới `users(id)` và index `idx_user_follows_following`, `idx_user_follows_follower`.
+  - **User & Registration (`User.java`, `UserResponse.java`, `UserRepository.java`, `AuthService.java`):**
+    - Ánh xạ `username`, `bio` trong `User` entity (có fallback an toàn trong `@PrePersist` nếu tạo user chưa truyền `username`) và cập nhật `AuthService.register` sinh `username` mặc định `user<id>`.
+    - Bổ sung `username`, `bio` vào `UserResponse` và thêm `existsByUsername`, `findByIdAndStatusAndDeletedAtIsNull` trong `UserRepository`.
+  - **Profile Module (`com.smartshop.modules.profile` + `SecurityConfig.java`):**
+    - Tạo `UserFollow`, `UserFollowRepository`, `PublicUserProfileResponse`, `ProfileService`, `ProfileController` (`GET /api/v1/users/{userId:\d+}/profile`).
+    - Dùng các truy vấn `COUNT` theo index (`SocialPostRepository.countByAuthorUserIdAndStatusAndDeletedAtIsNull`, `VideoRepository.countByUserId`, `UserFollowRepository.countByFollowingUserId`, `countByFollowerUserId`), không tải toàn bộ danh sách để đếm.
+    - Hỗ trợ optional JWT (`@AuthenticationPrincipal CustomUserDetails`) cho guest và user đăng nhập; chỉ trả hồ sơ khi user `ACTIVE` và chưa soft-delete (còn lại trả `404`); không trả PII (`email`, `phone`, `passwordHash`, `tokenVersion`, `emailVerified`).
+    - Cập nhật `SecurityConfig` cho phép `GET /api/v1/users/{userId}/profile` `permitAll()`, giữ nguyên bảo vệ cho `/api/v1/users/me*`.
+  - **Frontend (`frontend/src/features/profile/`, `AppRouter.jsx`):**
+    - Tạo `profileApi.js`, `useProfile.js` (`usePublicProfileQuery`), `ProfileHeader.jsx`, `ProfilePage.jsx` và thêm route công khai `/users/:userId` (hiển thị Avatar, tên hiển thị, `@username`, Bio, thống kê, cùng trạng thái loading, error và 404/tài khoản không khả dụng).
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/resources/db/migration/V22__add_user_social_profile_and_follows.sql`, `backend/src/main/java/com/smartshop/modules/profile/entity/UserFollow.java`, `backend/src/main/java/com/smartshop/modules/profile/repository/UserFollowRepository.java`, `backend/src/main/java/com/smartshop/modules/profile/dto/PublicUserProfileResponse.java`, `backend/src/main/java/com/smartshop/modules/profile/service/ProfileService.java`, `backend/src/main/java/com/smartshop/modules/profile/controller/ProfileController.java`, `backend/src/test/java/com/smartshop/modules/profile/PublicProfileIntegrationTest.java`, `frontend/src/features/profile/api/profileApi.js`, `frontend/src/features/profile/hooks/useProfile.js`, `frontend/src/features/profile/components/ProfileHeader.jsx`, `frontend/src/features/profile/pages/ProfilePage.jsx`.
+  - Chỉnh sửa: `User.java`, `UserResponse.java`, `UserRepository.java`, `AuthService.java`, `SocialPostRepository.java`, `VideoRepository.java`, `SecurityConfig.java`, `AppRouter.jsx`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=PublicProfileIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest"`: Flyway validate/migrate 22 migrations thành công trên `smartshop_test`; **`Tests run: 12, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `5 warnings` pre-existing ngoài `profile`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-01 – Implementation Completed – Awaiting Review`.

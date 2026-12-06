@@ -42,4 +42,6 @@ public interface VideoRepository extends JpaRepository<Video, Long> {
 
     @EntityGraph(attributePaths = {"user", "product", "product.store", "product.category"})
     Page<Video> findByUserIdOrderByCreatedAtDescIdDesc(Long userId, Pageable pageable);
+
+    long countByUserId(Long userId);
 }

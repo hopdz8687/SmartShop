@@ -9,6 +9,7 @@ import { VerifyEmailPage } from '@/features/auth/pages/VerifyEmailPage'
 import { AddressesPage } from '@/features/address/pages/AddressesPage'
 import { AiAssistantPage } from '@/features/ai/pages/AiAssistantPage'
 import { MessagesPage } from '@/features/chat/pages/MessagesPage'
+import { ProfilePage } from '@/features/profile/pages/ProfilePage'
 import { CartPage } from '@/features/cart/pages/CartPage'
 import { AdminCategoriesPage } from '@/features/catalog/pages/AdminCategoriesPage'
 import { ProductDetailPage } from '@/features/catalog/pages/ProductDetailPage'
@@ -63,6 +64,7 @@ export function AppRouter() {
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/products/:id" element={<ProductDetailPage />} />
         <Route path="/stores/:id" element={<StoreDetailPage />} />
+        <Route path="/users/:userId" element={<ProfilePage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 

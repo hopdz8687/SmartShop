@@ -103,4 +103,6 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
         Collection<SocialPostStatus> statuses,
         Pageable pageable
     );
+
+    long countByAuthorUserIdAndStatusAndDeletedAtIsNull(Long authorUserId, SocialPostStatus status);
 }

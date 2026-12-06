@@ -64,6 +64,7 @@ public class SecurityConfig {
                 ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/reset-password/verify").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}", "/api/v1/stores/{storeId}/followers/count").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/users/{userId}/profile").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/search", "/api/v1/products/{id}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/social/posts/me").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")

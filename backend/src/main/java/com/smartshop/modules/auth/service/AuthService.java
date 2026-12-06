@@ -86,6 +86,12 @@ public class AuthService {
             throw new DuplicateResourceException("EMAIL_ALREADY_EXISTS", "Email is already registered");
         }
 
+        String defaultUsername = "user" + savedUser.getId();
+        if (!userRepository.existsByUsername(defaultUsername)) {
+            savedUser.setUsername(defaultUsername);
+            savedUser = userRepository.save(savedUser);
+        }
+
         UserRole userRole = UserRole.builder()
             .id(new UserRoleId(savedUser.getId(), customerRole.getId()))
             .user(savedUser)

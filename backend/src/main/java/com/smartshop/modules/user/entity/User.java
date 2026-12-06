@@ -19,15 +19,17 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
- * JPA entity mapped to {@code users} table (DDL v2.1).
+ * JPA entity mapped to {@code users} table (DDL v2.1 + social profile fields).
  */
 @Entity
 @Table(
     name = "users",
     uniqueConstraints = {
-        @UniqueConstraint(name = "uk_users_email", columnNames = "email")
+        @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
+        @UniqueConstraint(name = "uk_users_username", columnNames = "username")
     },
     indexes = {
         @Index(name = "idx_users_phone", columnList = "phone"),
@@ -54,11 +56,17 @@ public class User {
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
+    @Column(name = "username", nullable = false, length = 50)
+    private String username;
+
     @Column(name = "phone", length = 20)
     private String phone;
 
     @Column(name = "avatar_url", length = 1000)
     private String avatarUrl;
+
+    @Column(name = "bio", length = 500)
+    private String bio;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
@@ -99,6 +107,9 @@ public class User {
         }
         if (this.tokenVersion == null) {
             this.tokenVersion = 0;
+        }
+        if (this.username == null || this.username.isBlank()) {
+            this.username = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
     }
 
