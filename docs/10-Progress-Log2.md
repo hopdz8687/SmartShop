@@ -1437,3 +1437,26 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `6 warnings` pre-existing / React Compiler `watch()` warning ở `EditProfileDialog.jsx`).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-02 – Implementation Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-02 – REVIEW FIX
+
+- **Ngày thực hiện:** 2026-12-07
+- **Nội dung đã sửa:**
+  - **1. Thu hẹp xử lý `DataIntegrityViolationException` (`UserService.java`):**
+    - Thay vì bắt mọi `DataIntegrityViolationException` thành `USERNAME_ALREADY_TAKEN`, bổ sung `UserService.isUsernameUniqueConstraintViolation(Throwable)` duyệt chuỗi cause: kiểm tra `org.hibernate.exception.ConstraintViolationException.getConstraintName()` chứa `uk_users_username` hoặc `SQLException` mã `1062` có thông điệp chứa `uk_users_username`.
+    - Các lỗi constraint/integrity khác được ném lại nguyên bản cho cơ chế xử lý lỗi chung và rollback transaction an toàn.
+  - **2. Phân biệt `bio` bị bỏ qua và `"bio": null` (`UpdateProfileRequest.java`, `UserService.java`):**
+    - Thêm cờ `@JsonIgnore private boolean bioPresent;` và `setBio(String bio)` đặt `bioPresent = true` (bỏ `@AllArgsConstructor` để Jackson 3 dùng `@NoArgsConstructor` + setter).
+    - Khi không gửi `bio` (`bioPresent == false`): giữ nguyên `bio` hiện tại; khi gửi `"bio": null` hoặc `""` / `"   "` (`bioPresent == true`): chuẩn hóa và lưu `NULL`; khi có nội dung: trim và lưu (tối đa 500 ký tự). Giữ nguyên tương thích ngược với `AccountPage` (`{ fullName, phone }`) và bảo toàn `phone` khi gọi từ Social Profile.
+  - **3. Bổ sung kiểm thử (`SocialProfileEditIntegrationTest.java`):**
+    - Bổ sung test `"bio": null` xóa Bio, bỏ qua `bio` giữ nguyên Bio, `""` xóa Bio, và kiểm tra `isUsernameUniqueConstraintViolation` chỉ khớp `uk_users_username` (không nhận nhầm `uk_users_email` hay lỗi integrity khác).
+  - **4. Frontend warning (`EditProfileDialog.jsx`):**
+    - Thay `watch('bio')` bằng `useWatch({ control, name: 'bio', defaultValue: '' })` đặt trước lệnh `return null`, loại bỏ hoàn toàn warning `react(incompatible-library)`.
+- **Kiểm tra đã chạy & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=SocialProfileEditIntegrationTest,PublicProfileIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest"`: **`Tests run: 20, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `6 warnings` — không còn `react(incompatible-library)` ở `EditProfileDialog.jsx`; còn 1 warning `react(set-state-in-effect)` ở `EditProfileDialog.jsx` khi reset state trong `useEffect` theo `open` và 5 warnings pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-02-REVIEW-FIX – Completed – Awaiting Review`.

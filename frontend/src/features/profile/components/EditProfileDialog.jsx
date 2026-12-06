@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, Camera, CheckCircle2, Loader2, User, X } from 'lucide-react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -37,7 +37,7 @@ export function EditProfileDialog({ open, profile, onClose }) {
     handleSubmit,
     reset,
     setError,
-    watch,
+    control,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(editProfileSchema),
@@ -47,6 +47,8 @@ export function EditProfileDialog({ open, profile, onClose }) {
       bio: profile?.bio || '',
     },
   })
+
+  const bioValue = useWatch({ control, name: 'bio', defaultValue: '' }) || ''
 
   useEffect(() => {
     if (!open || !profile) return undefined
@@ -78,7 +80,6 @@ export function EditProfileDialog({ open, profile, onClose }) {
     return null
   }
 
-  const bioValue = watch('bio') || ''
   const trimmedAvatar = profile.avatarUrl?.trim()
   const showAvatarImage = Boolean(trimmedAvatar) && !avatarLoadFailed
 

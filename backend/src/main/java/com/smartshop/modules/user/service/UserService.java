@@ -16,12 +16,14 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -81,15 +83,19 @@ public class UserService {
             user.setUsername(normalizedUsername);
         }
 
-        if (request.getBio() != null) {
-            String trimmedBio = request.getBio().trim();
-            if (trimmedBio.length() > 500) {
-                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_BIO", "Bio must not exceed 500 characters");
+        if (request.isBioPresent()) {
+            if (request.getBio() == null) {
+                user.setBio(null);
+            } else {
+                String trimmedBio = request.getBio().trim();
+                if (trimmedBio.length() > 500) {
+                    throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_BIO", "Bio must not exceed 500 characters");
+                }
+                user.setBio(trimmedBio.isEmpty() ? null : trimmedBio);
             }
-            user.setBio(trimmedBio.isEmpty() ? null : trimmedBio);
         }
 
-        if (request.getPhone() != null || (request.getUsername() == null && request.getBio() == null)) {
+        if (request.getPhone() != null || (request.getUsername() == null && !request.isBioPresent())) {
             String normalizedPhone = normalizeOptionalPhone(request.getPhone());
             user.setPhone(normalizedPhone);
         }
@@ -100,7 +106,10 @@ public class UserService {
         try {
             saved = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
-            throw new DuplicateResourceException("USERNAME_ALREADY_TAKEN", "Username is already taken");
+            if (isUsernameUniqueConstraintViolation(ex)) {
+                throw new DuplicateResourceException("USERNAME_ALREADY_TAKEN", "Username is already taken");
+            }
+            throw ex;
         }
 
         return UserResponse.from(saved, loadRoleNames(saved.getId()));
@@ -206,6 +215,35 @@ public class UserService {
             .stream()
             .map(ur -> ur.getRole().getName())
             .toList();
+    }
+
+    public static boolean isUsernameUniqueConstraintViolation(Throwable throwable) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (current instanceof ConstraintViolationException cve) {
+                String constraintName = cve.getConstraintName();
+                if (constraintName != null
+                    && constraintName.toLowerCase(Locale.ROOT).contains("uk_users_username")) {
+                    return true;
+                }
+                SQLException sqlEx = cve.getSQLException();
+                if (isDuplicateUsernameSqlException(sqlEx)) {
+                    return true;
+                }
+            } else if (current instanceof SQLException sqlEx && isDuplicateUsernameSqlException(sqlEx)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
+    }
+
+    private static boolean isDuplicateUsernameSqlException(SQLException sqlEx) {
+        if (sqlEx == null || sqlEx.getErrorCode() != 1062) {
+            return false;
+        }
+        String msg = sqlEx.getMessage();
+        return msg != null && msg.toLowerCase(Locale.ROOT).contains("uk_users_username");
     }
 
     private String normalizeAndValidateUsername(String rawUsername) {

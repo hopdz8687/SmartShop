@@ -9,11 +9,14 @@ import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.RoleRepository;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.user.repository.UserRoleRepository;
+import com.smartshop.modules.user.service.UserService;
 import com.smartshop.security.JwtService;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,6 +24,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -144,6 +148,55 @@ class SocialProfileEditIntegrationTest {
         User reloaded = userRepository.findById(user.getId()).orElseThrow();
         assertThat(reloaded.getBio()).isNull();
 
+        // Restore bio, then omit bio field -> existing bio must be preserved
+        mockMvc.perform(put("/api/v1/users/me")
+                .header("Authorization", "Bearer " + tokenFor(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "fullName", "Bio User",
+                    "username", user.getUsername(),
+                    "bio", "Restored bio"
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.bio").value("Restored bio"));
+
+        mockMvc.perform(put("/api/v1/users/me")
+                .header("Authorization", "Bearer " + tokenFor(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "fullName", "Bio User Updated",
+                    "username", user.getUsername()
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.bio").value("Restored bio"));
+
+        // Explicit "bio": null must clear bio to NULL
+        Map<String, Object> explicitNullBio = new HashMap<>();
+        explicitNullBio.put("fullName", "Bio User Updated");
+        explicitNullBio.put("username", user.getUsername());
+        explicitNullBio.put("bio", null);
+
+        mockMvc.perform(put("/api/v1/users/me")
+                .header("Authorization", "Bearer " + tokenFor(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(explicitNullBio)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.bio").doesNotExist());
+
+        assertThat(userRepository.findById(user.getId()).orElseThrow().getBio()).isNull();
+
+        // Empty string "" also clears bio
+        mockMvc.perform(put("/api/v1/users/me")
+                .header("Authorization", "Bearer " + tokenFor(user))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "fullName", "Bio User Updated",
+                    "username", user.getUsername(),
+                    "bio", ""
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.bio").doesNotExist());
+
         String tooLongBio = "a".repeat(501);
         mockMvc.perform(put("/api/v1/users/me")
                 .header("Authorization", "Bearer " + tokenFor(user))
@@ -254,5 +307,32 @@ class SocialProfileEditIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void onlyUsernameUniqueConstraintViolationMapsToUsernameConflict() {
+        DataIntegrityViolationException usernameViolation = new DataIntegrityViolationException(
+            "duplicate",
+            new ConstraintViolationException(
+                "could not execute statement",
+                new SQLException("Duplicate entry 'u1' for key 'uk_users_username'", "23000", 1062),
+                "uk_users_username"
+            )
+        );
+        DataIntegrityViolationException emailViolation = new DataIntegrityViolationException(
+            "duplicate",
+            new ConstraintViolationException(
+                "could not execute statement",
+                new SQLException("Duplicate entry 'a@b.c' for key 'uk_users_email'", "23000", 1062),
+                "uk_users_email"
+            )
+        );
+        DataIntegrityViolationException genericIntegrityViolation = new DataIntegrityViolationException(
+            "not-null property references a null or transient value"
+        );
+
+        assertThat(UserService.isUsernameUniqueConstraintViolation(usernameViolation)).isTrue();
+        assertThat(UserService.isUsernameUniqueConstraintViolation(emailViolation)).isFalse();
+        assertThat(UserService.isUsernameUniqueConstraintViolation(genericIntegrityViolation)).isFalse();
     }
 }

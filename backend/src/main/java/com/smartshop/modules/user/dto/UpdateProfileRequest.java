@@ -1,9 +1,8 @@
 package com.smartshop.modules.user.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -11,8 +10,6 @@ import lombok.Setter;
 @Getter
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
-@Builder
 public class UpdateProfileRequest {
 
     @NotBlank(message = "Full name is required")
@@ -27,4 +24,17 @@ public class UpdateProfileRequest {
 
     @Size(max = 500, message = "Bio must not exceed 500 characters")
     private String bio;
+
+    @JsonIgnore
+    private boolean bioPresent;
+
+    public UpdateProfileRequest(String fullName, String phone) {
+        this.fullName = fullName;
+        this.phone = phone;
+    }
+
+    public void setBio(String bio) {
+        this.bio = bio;
+        this.bioPresent = true;
+    }
 }
