@@ -1377,3 +1377,33 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `5 warnings` pre-existing ngoài `profile`).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-01 – Implementation Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-01-REVIEW-FIX – RÀ SOÁT VÀ HOÀN THIỆN NỀN TẢNG HỒ SƠ CÔNG KHAI
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã rà soát & điều chỉnh:**
+  - **1. Thống nhất sinh `username` khi đăng ký (`User.java`, `AuthService.java`):**
+    - Thêm `User.generateDefaultUsername()` sinh `user_<10-hex-chars>` (lowercase, không chứa email), dùng chung cho cả `AuthService.register()` và `User.@PrePersist`.
+    - Loại bỏ bước `existsByUsername` + `save()` thứ hai sau `saveAndFlush` trong `AuthService.register()`, giúp đăng ký chỉ cần 1 lệnh `INSERT` duy nhất trong khi vẫn đảm bảo `NOT NULL UNIQUE` và giữ nguyên dữ liệu backfill `user<id>` của migration `V22`.
+  - **2. Làm rõ ngữ nghĩa `canMessage` (`ProfileController.java`, `ProfileService.java`, `PublicUserProfileResponse.java`):**
+    - Đối chiếu `SecurityConfig` (`/api/v1/conversations/**` yêu cầu `CUSTOMER`/`SELLER`/`ADMIN`) và `ChatService.resolveAndValidateIdentities` (cấm tự nhắn tin với chính mình).
+    - Điều chỉnh `canMessage = viewerUserId != null && viewerHasChatRole && !isOwnProfile`: phản ánh chính xác việc người xem hiện tại đã đăng nhập với role hợp lệ để mở hội thoại 1-1 `USER <-> USER` hay chưa (`false` với Guest và khi xem trang của chính mình; Frontend vẫn có thể dựa vào `!isOwnProfile` để hiển thị nút Nhắn tin và mời Guest đăng nhập khi bấm).
+  - **3. Bổ sung kiểm thử (`PublicProfileIntegrationTest.java`):**
+    - Test JWT sai định dạng hoặc JWT bị thu hồi (`tokenVersion` cũ) không chặn truy cập công khai `GET /api/v1/users/{userId}/profile` (`200 OK`, trả về như Guest).
+    - Test `POST /api/v1/auth/register` sinh `username` mặc định `^user_[a-f0-9]{10}$`, duy nhất và không lộ email.
+- **File chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/user/entity/User.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/service/AuthService.java`
+  - `backend/src/main/java/com/smartshop/modules/profile/dto/PublicUserProfileResponse.java`
+  - `backend/src/main/java/com/smartshop/modules/profile/service/ProfileService.java`
+  - `backend/src/main/java/com/smartshop/modules/profile/controller/ProfileController.java`
+  - `backend/src/test/java/com/smartshop/modules/profile/PublicProfileIntegrationTest.java`
+  - `docs/10-Progress-Log2.md` (append)
+- **Kiểm tra hồi quy đã chạy & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=PublicProfileIntegrationTest,UserProfileIntegrationTest,AuthControllerIntegrationTest"`: **`Tests run: 14, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `5 warnings` pre-existing ngoài `profile`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-01-REVIEW-FIX – Completed – Awaiting Review`.

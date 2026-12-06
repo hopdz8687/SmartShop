@@ -90,6 +90,10 @@ public class User {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    public static String generateDefaultUsername() {
+        return "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    }
+
     @PrePersist
     protected void onCreate() {
         LocalDateTime now = LocalDateTime.now();
@@ -109,7 +113,7 @@ public class User {
             this.tokenVersion = 0;
         }
         if (this.username == null || this.username.isBlank()) {
-            this.username = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            this.username = generateDefaultUsername();
         }
     }
 

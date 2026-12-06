@@ -33,7 +33,11 @@ public class ProfileService {
     }
 
     @Transactional(readOnly = true)
-    public PublicUserProfileResponse getPublicProfile(Long targetUserId, Long viewerUserId) {
+    public PublicUserProfileResponse getPublicProfile(
+        Long targetUserId,
+        Long viewerUserId,
+        boolean viewerHasChatRole
+    ) {
         User target = userRepository.findByIdAndStatusAndDeletedAtIsNull(targetUserId, UserStatus.ACTIVE)
             .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
 
@@ -49,7 +53,7 @@ public class ProfileService {
         boolean followingByMe = viewerUserId != null
             && !isOwnProfile
             && userFollowRepository.existsByFollowerUserIdAndFollowingUserId(viewerUserId, targetUserId);
-        boolean canMessage = !isOwnProfile;
+        boolean canMessage = viewerUserId != null && viewerHasChatRole && !isOwnProfile;
 
         return PublicUserProfileResponse.builder()
             .id(target.getId())

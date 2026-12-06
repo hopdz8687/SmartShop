@@ -27,7 +27,17 @@ public class ProfileController {
         @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         Long viewerUserId = currentUser != null ? currentUser.getUserId() : null;
-        PublicUserProfileResponse response = profileService.getPublicProfile(userId, viewerUserId);
+        boolean viewerHasChatRole = currentUser != null && currentUser.getAuthorities().stream()
+            .anyMatch(a ->
+                "ROLE_CUSTOMER".equals(a.getAuthority())
+                    || "ROLE_SELLER".equals(a.getAuthority())
+                    || "ROLE_ADMIN".equals(a.getAuthority())
+            );
+        PublicUserProfileResponse response = profileService.getPublicProfile(
+            userId,
+            viewerUserId,
+            viewerHasChatRole
+        );
         return ResponseEntity.ok(ApiResponse.ok("Public profile retrieved", response));
     }
 }

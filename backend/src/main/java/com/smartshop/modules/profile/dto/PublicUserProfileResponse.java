@@ -31,6 +31,10 @@ public class PublicUserProfileResponse {
     @JsonProperty("isOwnProfile")
     private boolean isOwnProfile;
 
+    /**
+     * True only when the current authenticated viewer is eligible to start a 1-1 USER conversation
+     * with the target profile (authenticated CUSTOMER/SELLER/ADMIN and not viewing own profile).
+     */
     private boolean canMessage;
     private LocalDateTime createdAt;
 }

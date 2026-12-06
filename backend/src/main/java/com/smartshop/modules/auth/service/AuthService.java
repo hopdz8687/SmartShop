@@ -74,6 +74,7 @@ public class AuthService {
             .email(normalizedEmail)
             .passwordHash(passwordEncoder.encode(request.getPassword()))
             .fullName(request.getFullName().trim())
+            .username(User.generateDefaultUsername())
             .phone(request.getPhone() != null ? request.getPhone().trim() : null)
             .status(UserStatus.ACTIVE)
             .emailVerified(Boolean.FALSE)
@@ -84,12 +85,6 @@ public class AuthService {
             savedUser = userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException ex) {
             throw new DuplicateResourceException("EMAIL_ALREADY_EXISTS", "Email is already registered");
-        }
-
-        String defaultUsername = "user" + savedUser.getId();
-        if (!userRepository.existsByUsername(defaultUsername)) {
-            savedUser.setUsername(defaultUsername);
-            savedUser = userRepository.save(savedUser);
         }
 
         UserRole userRole = UserRole.builder()

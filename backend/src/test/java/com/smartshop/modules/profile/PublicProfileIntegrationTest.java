@@ -1,5 +1,7 @@
 package com.smartshop.modules.profile;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartshop.modules.profile.entity.UserFollow;
 import com.smartshop.modules.profile.repository.UserFollowRepository;
 import com.smartshop.modules.social.entity.SocialPost;
@@ -20,16 +22,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -60,6 +67,7 @@ class PublicProfileIntegrationTest {
     @Autowired
     private UserFollowRepository userFollowRepository;
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -150,7 +158,7 @@ class PublicProfileIntegrationTest {
             .andExpect(jsonPath("$.data.followingCount").value(1))
             .andExpect(jsonPath("$.data.followingByMe").value(false))
             .andExpect(jsonPath("$.data.isOwnProfile").value(false))
-            .andExpect(jsonPath("$.data.canMessage").value(true))
+            .andExpect(jsonPath("$.data.canMessage").value(false))
             .andExpect(jsonPath("$.data.email").doesNotExist())
             .andExpect(jsonPath("$.data.phone").doesNotExist())
             .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
@@ -210,5 +218,73 @@ class PublicProfileIntegrationTest {
 
         mockMvc.perform(get("/api/v1/users/{userId}/profile", deletedUser.getId()))
             .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void invalidOrRevokedJwtDoesNotBlockPublicProfileAccess() throws Exception {
+        User target = createCustomer("public_jwt", UserStatus.ACTIVE, null);
+        User viewer = createCustomer("revoked_jwt", UserStatus.ACTIVE, null);
+        String staleToken = jwtService.generateToken(
+            viewer.getId(),
+            viewer.getEmail(),
+            List.of("CUSTOMER"),
+            viewer.getTokenVersion() + 1
+        );
+
+        // Malformed JWT
+        mockMvc.perform(get("/api/v1/users/{userId}/profile", target.getId())
+                .header("Authorization", "Bearer not-a-valid-jwt"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(target.getId()))
+            .andExpect(jsonPath("$.data.followingByMe").value(false))
+            .andExpect(jsonPath("$.data.isOwnProfile").value(false))
+            .andExpect(jsonPath("$.data.canMessage").value(false));
+
+        // Revoked / mismatched tokenVersion JWT
+        mockMvc.perform(get("/api/v1/users/{userId}/profile", target.getId())
+                .header("Authorization", "Bearer " + staleToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(target.getId()))
+            .andExpect(jsonPath("$.data.followingByMe").value(false))
+            .andExpect(jsonPath("$.data.isOwnProfile").value(false))
+            .andExpect(jsonPath("$.data.canMessage").value(false));
+    }
+
+    @Test
+    void registerAssignsUniqueNonEmailDefaultUsernames() throws Exception {
+        String email1 = "reg_prof1_" + UUID.randomUUID().toString().substring(0, 6) + "@smartshop.local";
+        String email2 = "reg_prof2_" + UUID.randomUUID().toString().substring(0, 6) + "@smartshop.local";
+
+        MvcResult res1 = mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", email1,
+                    "password", "Password123!",
+                    "fullName", "Register One"
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        MvcResult res2 = mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "email", email2,
+                    "password", "Password123!",
+                    "fullName", "Register Two"
+                ))))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        JsonNode data1 = objectMapper.readTree(res1.getResponse().getContentAsString()).path("data");
+        JsonNode data2 = objectMapper.readTree(res2.getResponse().getContentAsString()).path("data");
+
+        String username1 = data1.path("username").asText();
+        String username2 = data2.path("username").asText();
+
+        assertThat(username1).matches("^user_[a-f0-9]{10}$");
+        assertThat(username2).matches("^user_[a-f0-9]{10}$");
+        assertThat(username1).isNotEqualTo(username2);
+        assertThat(username1).doesNotContain("reg_prof1");
+        assertThat(username2).doesNotContain("reg_prof2");
     }
 }
