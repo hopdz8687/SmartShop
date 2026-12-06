@@ -61,7 +61,7 @@ Xây dựng trải nghiệm **Public Shop Storefront** hoàn chỉnh trên Smart
 | Guest Access (`/stores/:id`, `/products`, `/products/:id`) | `NEEDS_EXTENSION` | Backend đã `.permitAll()`; Frontend cần đưa 3 route ra khỏi `<ProtectedRoute />` và redirect Guest sang `/login` khi bấm Chat/Mua hàng. |
 | Shop Home & Featured Products (`soldCount` cao) | `NEEDS_EXTENSION` | `ProductService` đã tính `soldCount`; cần thêm `sort=best_selling` trên `GET /api/v1/products/search` và lọc `p.store.deletedAt IS NULL` + `p.store.user.status = 'ACTIVE'`. |
 | Shop Header, Tabs & Info UI (`StoreDetailPage`) | `NEEDS_EXTENSION` | Tái thiết kế `StoreDetailPage` theo cấu trúc Storefront, giữ tab Sản phẩm (đầy đủ filter thuộc SHOP-03) và tab Đánh giá (`ReviewSection`). |
-| Shop Products Search, Filter & Card Shop Link | `NOT_IMPLEMENTED` | Phạm vi `SHOP-03`. |
+| Shop Products Search, Filter & Card Shop Link | `EXISTING` | Đã hoàn thiện trong `SHOP-03` (`StoreProductsTab.jsx`, `ProductCard.jsx`). |
 | Shop Reviews Tab Polish | `EXISTING` | `ReviewSection(targetType="STORE")` đã hoạt động; tích hợp sâu hơn ở `SHOP-04`. |
 | Follow Shop | `NOT_IMPLEMENTED` | Chưa có bảng/entity/API; phạm vi `SHOP-05`. |
 | Chat Shop Integration | `EXISTING` | `POST /api/v1/conversations` đã hoạt động; tối ưu UX Guest/Seller ở `SHOP-02` & `SHOP-06`. |
@@ -109,7 +109,7 @@ Xây dựng trải nghiệm **Public Shop Storefront** hoàn chỉnh trên Smart
 |---|---|---|
 | **SHOP-01** | Audit Existing Shop Architecture & Plan Storefront | `COMPLETED` |
 | **SHOP-02** | Public Shop Profile, Banner (`STORE_COVER`), Guest Access, Storefront Home (`soldCount`) | `REVIEWING` |
-| **SHOP-03** | Shop Product Listing, Search, Filter, Sort & Product Card Shop Links | `PLANNED` |
+| **SHOP-03** | Shop Product Listing, Search, Filter, Sort & Product Card Shop Links | `REVIEWING` |
 | **SHOP-04** | Shop Reviews & Rating Tab Polish | `PLANNED` |
 | **SHOP-05** | Follow Shop (Migration `store_followers`, API & UI) | `PLANNED` |
 | **SHOP-06** | Chat Shop Integration & UX Polish | `PLANNED` |

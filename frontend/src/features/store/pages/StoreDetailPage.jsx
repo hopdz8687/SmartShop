@@ -6,8 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   Flame,
   Info,
   Loader2,
@@ -30,6 +28,7 @@ import { formatMetricCount } from '@/features/catalog/utils/catalogFormatters'
 import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
 import { ReviewSection } from '@/features/review/components/ReviewSection'
 import { usePublicReviewSummary } from '@/features/review/hooks/usePublicReviews'
+import { StoreProductsTab } from '@/features/store/components/StoreProductsTab'
 import {
   formatDateTime,
   StoreStatusBadge,
@@ -102,7 +101,6 @@ export function StoreDetailPage() {
 
   const rawTab = searchParams.get('tab') || 'home'
   const activeTab = STORE_TABS.some((t) => t.id === rawTab) ? rawTab : 'home'
-  const [productsPage, setProductsPage] = useState(0)
   const [chatError, setChatError] = useState(null)
 
   const isCustomer = (user?.roles || []).includes('CUSTOMER')
@@ -146,20 +144,6 @@ export function StoreDetailPage() {
     enabled: isStoreReady,
   })
 
-  const allProductsQuery = useQuery({
-    queryKey: ['public', 'stores', id, 'all-products', productsPage],
-    queryFn: async () => {
-      const res = await catalogApi.searchPublicProducts({
-        storeId: id,
-        sort: 'newest',
-        page: productsPage,
-        size: 12,
-      })
-      return res.data
-    },
-    enabled: isStoreReady && activeTab === 'products',
-  })
-
   const handleTabChange = (tabId) => {
     setSearchParams(tabId === 'home' ? {} : { tab: tabId }, { replace: true })
   }
@@ -194,9 +178,6 @@ export function StoreDetailPage() {
   )
   const featuredProducts = featuredProductsQuery.data?.content ?? []
   const latestProducts = latestProductsQuery.data?.content ?? []
-  const allProductsPage = allProductsQuery.data
-  const allProducts = allProductsPage?.content ?? []
-  const allProductsTotalPages = allProductsPage?.totalPages ?? 0
 
   return (
     <AppShell>
@@ -497,77 +478,7 @@ export function StoreDetailPage() {
             )}
 
             {/* Tab 2: Danh sách sản phẩm Shop */}
-            {activeTab === 'products' && (
-              <section aria-label="Danh sách sản phẩm của cửa hàng" className="space-y-4">
-                {allProductsQuery.isLoading ? (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                    {Array.from({ length: 8 }).map((_, idx) => (
-                      <Skeleton key={idx} className="h-72 rounded-xl" />
-                    ))}
-                  </div>
-                ) : allProductsQuery.isError ? (
-                  <Alert variant="destructive">
-                    <AlertCircle className="size-4" aria-hidden="true" />
-                    <AlertDescription>
-                      {allProductsQuery.error?.message ||
-                        'Không thể tải danh sách sản phẩm của cửa hàng.'}
-                    </AlertDescription>
-                  </Alert>
-                ) : allProducts.length === 0 ? (
-                  <Card className="border-dashed border-border/80">
-                    <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center">
-                      <Package className="size-9 text-muted-foreground/50" aria-hidden="true" />
-                      <p className="font-medium text-foreground">
-                        Cửa hàng chưa có sản phẩm nào đang mở bán
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Vui lòng quay lại sau hoặc khám phá thêm các cửa hàng khác trên SmartShop.
-                      </p>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <>
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                      {allProducts.map((product) => (
-                        <ProductCard key={product.id} product={product} />
-                      ))}
-                    </div>
-
-                    {allProductsTotalPages > 1 && (
-                      <div className="flex items-center justify-between border-t border-border/60 pt-4">
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          Trang {productsPage + 1} / {allProductsTotalPages}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={productsPage <= 0}
-                            onClick={() => setProductsPage((p) => Math.max(0, p - 1))}
-                            className="cursor-pointer"
-                          >
-                            <ChevronLeft className="size-4" aria-hidden="true" />
-                            Trước
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={productsPage + 1 >= allProductsTotalPages}
-                            onClick={() => setProductsPage((p) => p + 1)}
-                            className="cursor-pointer"
-                          >
-                            Sau
-                            <ChevronRight className="size-4" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
-            )}
+            {activeTab === 'products' && <StoreProductsTab storeId={store.id} />}
 
             {/* Tab 3: Đánh giá cửa hàng */}
             {activeTab === 'reviews' && (

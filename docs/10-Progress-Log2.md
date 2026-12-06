@@ -968,3 +968,37 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live và R2 storage thực tế cho luồng cắt/upload ảnh bìa và kiểm tra trực quan Store Header trên desktop/mobile.
 - **Trạng thái:** REVIEWING – Awaiting owner review.
+
+---
+
+### TASK: SHOP-03 – Shop Product Listing, Search, Filter & Sort
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Tái sử dụng Backend API (không sửa production Backend):** `GET /api/v1/products/search` đã hỗ trợ đầy đủ `storeId`, `keyword`, `categoryId`, `minPrice`, `maxPrice`, `sort` (`newest`, `best_selling`, `price_asc`, `price_desc`), `page`, `size`; `GET /api/v1/categories` trả danh mục công khai.
+  - **Frontend – `ProductCard.jsx`:** Refactor cấu trúc thẻ để liên kết trang chi tiết sản phẩm (`/products/:id`) và liên kết tên Shop (`/stores/:storeId`) hoạt động độc lập, không tạo nested `<a>` / `<Link>`; giữ nguyên hiển thị giá, ảnh, đánh giá và số lượng đã bán trên cả `ProductsPage` và `StoreDetailPage`.
+  - **Frontend – `StoreProductsTab.jsx` & `StoreDetailPage.jsx`:**
+    - Tìm kiếm theo tên sản phẩm / thương hiệu (chỉ gọi API khi submit / Enter, không gọi liên tục theo từng ký tự, tự động về trang đầu).
+    - Lọc danh mục từ `catalogApi.getPublicCategories()` (có `"Tất cả danh mục"`, loading/error/retry).
+    - Lọc khoảng giá (kiểm tra giá không âm hợp lệ và `minPrice <= maxPrice`, hiển thị lỗi và không gửi giá trị không hợp lệ lên API).
+    - Sắp xếp: `newest`, `best_selling`, `price_asc`, `price_desc`.
+    - Phân trang (`Trước` / `Sau`, số trang hiện tại / tổng trang), hiển thị số lượng tìm thấy, loading skeleton, empty state kèm `"Xóa bộ lọc"`, error state kèm `"Thử lại"`.
+  - **Backend Integration Test:** Bổ sung `storeProductSearchFiltersByStoreCategoryPriceSortAndPagination()` trong `PublicStorefrontIntegrationTest.java`.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/store/components/StoreProductsTab.jsx`
+  - Chỉnh sửa: `frontend/src/features/catalog/components/ProductCard.jsx`
+  - Chỉnh sửa: `frontend/src/features/store/pages/StoreDetailPage.jsx`
+  - Chỉnh sửa (test): `backend/src/test/java/com/smartshop/modules/store/PublicStorefrontIntegrationTest.java`
+  - Cập nhật: `docs/trangchushop/SHOP-MODULE-OVERVIEW.md` (`SHOP-03: REVIEWING`)
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PublicStorefrontIntegrationTest,CatalogIntegrationTest"`:
+    - `PublicStorefrontIntegrationTest`: `4/4` pass
+    - `CatalogIntegrationTest`: `5/5` pass
+    - Tổng: **`Tests run: 9, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.90s`).
+  - `git diff --check -- backend frontend`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho thao tác tìm kiếm/lọc/sắp xếp/phân trang trên tab Sản phẩm của `StoreDetailPage` và click link Shop trên `ProductCard`.
+- **Trạng thái:** REVIEWING – Awaiting owner review.

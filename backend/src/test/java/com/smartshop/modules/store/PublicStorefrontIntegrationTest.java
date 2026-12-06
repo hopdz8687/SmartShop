@@ -194,6 +194,65 @@ class PublicStorefrontIntegrationTest {
     }
 
     @Test
+    void storeProductSearchFiltersByStoreCategoryPriceSortAndPagination() throws Exception {
+        User seller1 = createUser("SELLER", UserStatus.ACTIVE);
+        User seller2 = createUser("SELLER", UserStatus.ACTIVE);
+        Store store1 = createStore(seller1, StoreStatus.ACTIVE, null);
+        Store store2 = createStore(seller2, StoreStatus.ACTIVE, null);
+
+        Category catPhones = createCategory();
+        Category catLaptops = createCategory();
+
+        Product cheapPhone = createProductWithVariant(store1, catPhones, ProductStatus.ACTIVE, "Alpha Phone Lite", new BigDecimal("100000.00"));
+        Product midPhone = createProductWithVariant(store1, catPhones, ProductStatus.ACTIVE, "Alpha Phone Pro", new BigDecimal("250000.00"));
+        Product laptop = createProductWithVariant(store1, catLaptops, ProductStatus.ACTIVE, "Alpha Laptop", new BigDecimal("500000.00"));
+        createProductWithVariant(store1, catPhones, ProductStatus.INACTIVE, "Alpha Hidden", new BigDecimal("150000.00"));
+        createProductWithVariant(store2, catPhones, ProductStatus.ACTIVE, "Alpha Other Shop Phone", new BigDecimal("120000.00"));
+
+        // Store isolation + pagination (size=2, 3 active products in store1)
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(store1.getId()))
+                .param("keyword", "Alpha")
+                .param("sort", "price_asc")
+                .param("page", "0")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(3))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content.length()").value(2))
+            .andExpect(jsonPath("$.data.content[0].id").value(cheapPhone.getId()))
+            .andExpect(jsonPath("$.data.content[1].id").value(midPhone.getId()));
+
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(store1.getId()))
+                .param("keyword", "Alpha")
+                .param("sort", "price_asc")
+                .param("page", "1")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(laptop.getId()));
+
+        // Category + Price range + price_desc
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(store1.getId()))
+                .param("categoryId", String.valueOf(catPhones.getId()))
+                .param("minPrice", "150000")
+                .param("maxPrice", "300000")
+                .param("sort", "price_desc"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(midPhone.getId()));
+
+        // best_selling + newest succeed for Guest
+        mockMvc.perform(get("/api/v1/products/search")
+                .param("storeId", String.valueOf(store1.getId()))
+                .param("sort", "best_selling"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(3));
+    }
+
+    @Test
     void sellerCanUpdateCoverAndRejectsInvalidPurposeOrNonOwnerMedia() throws Exception {
         User seller = createUser("SELLER", UserStatus.ACTIVE);
         User otherUser = createUser("CUSTOMER", UserStatus.ACTIVE);
@@ -304,6 +363,16 @@ class PublicStorefrontIntegrationTest {
     }
 
     private Product createProductWithVariant(Store store, Category category, ProductStatus status, String name) {
+        return createProductWithVariant(store, category, status, name, new BigDecimal("199000.00"));
+    }
+
+    private Product createProductWithVariant(
+        Store store,
+        Category category,
+        ProductStatus status,
+        String name,
+        BigDecimal price
+    ) {
         String uid = UUID.randomUUID().toString().substring(0, 8);
         Product product = productRepository.saveAndFlush(Product.builder()
             .store(store)
@@ -316,7 +385,7 @@ class PublicStorefrontIntegrationTest {
             .product(product)
             .variantName("Default")
             .sku("SKU-" + uid)
-            .price(new BigDecimal("199000.00"))
+            .price(price)
             .stockQuantity(10)
             .isDefault(true)
             .status(VariantStatus.ACTIVE)
