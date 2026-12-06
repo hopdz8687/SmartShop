@@ -43,6 +43,7 @@ import { AdminReturnsPage } from '@/features/returns/pages/AdminReturnsPage'
 import { AdminReturnDetailPage } from '@/features/returns/pages/AdminReturnDetailPage'
 import { AdminReconciliationPage } from '@/features/payment/pages/AdminReconciliationPage'
 import { AdminReconciliationDetailPage } from '@/features/payment/pages/AdminReconciliationDetailPage'
+import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage'
 import { VnPayReturnPage } from '@/features/payment/pages/VnPayReturnPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
@@ -107,6 +108,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
+          <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/categories" element={<AdminCategoriesPage />} />
           <Route path="/admin/shipments" element={<AdminShipmentsPage />} />
           <Route path="/admin/payments" element={<AdminCodPaymentsPage />} />

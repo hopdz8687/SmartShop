@@ -141,10 +141,18 @@ Tất cả endpoint dưới `/api/v1/admin/users` được bảo vệ bởi `Sec
 
 ---
 
-## 5. Điểm cần lưu ý cho Frontend (`ADMIN-ACCOUNT-03` / `04`)
+## 5. Tích hợp Frontend (`ADMIN-ACCOUNT-03` – Đã triển khai)
 
-- Dùng `GET /api/v1/admin/users` với `keyword`, `role`, `status`, `includeDeleted`, `page`, `size`.
-- Không hiển thị/cho phép chỉnh sửa `roles` trong form cập nhật; chỉ hiển thị badge Role dạng read-only.
-- Ẩn/disable nút Khóa và Xóa đối với dòng có `user.id === currentUser.id` (backend vẫn kiểm tra và trả `409 CANNOT_LOCK_SELF` / `CANNOT_DELETE_SELF`).
-- Hiển thị nút `Mở khóa` chỉ khi `!user.deleted && user.status === 'LOCKED'`.
-- Khi gọi `DELETE /api/v1/admin/users/{id}`, hiển thị cảnh báo rõ thao tác sẽ ẩn danh email và khóa vĩnh viễn phiên đăng nhập của tài khoản đó.
+- **Route & Điều hướng:**
+  - Route `/admin/users` (`AdminUsersPage`) được bảo vệ trong `<ProtectedRoute allowedRoles={['ADMIN']} />` tại `frontend/src/routes/AppRouter.jsx`.
+  - Mục điều hướng `Tài khoản` (`/admin/users`) nằm trong nhóm `Quản trị` tại `frontend/src/components/layout/navigationConfig.js`.
+- **API, Validation & Hooks (`frontend/src/features/admin/`):**
+  - `api/adminUserApi.js`: tái sử dụng `apiClient` cho 7 endpoint `/admin/users*`.
+  - `schemas/adminUserSchemas.js`: `adminUpdateUserSchema`, `adminResetPasswordSchema` (Zod).
+  - `hooks/useAdminUsers.js`: `adminUserKeys`, `useAdminUsersQuery`, `useAdminUserDetailQuery`, `useUpdateAdminUserMutation`, `useResetAdminUserPasswordMutation`, `useLockAdminUserMutation`, `useUnlockAdminUserMutation`, `useSoftDeleteAdminUserMutation`.
+- **Pages & Components (`frontend/src/features/admin/`):**
+  - `pages/AdminUsersPage.jsx`: danh sách phân trang server-side, tìm kiếm debounce theo tên/email/ID, lọc theo `role`, `status`, `includeDeleted`, làm mới, loading/empty/error states, bảng desktop + card mobile.
+  - `components/AdminUserDetailDialog.jsx`: xem chi tiết tài khoản (không hiển thị mật khẩu/hash).
+  - `components/AdminUserEditDialog.jsx`: sửa `fullName` và `email` (Vai trò chỉ đọc, không cho sửa).
+  - `components/AdminUserPasswordDialog.jsx`: đặt mật khẩu mới + xác nhận 2 bước + nút hiện/ẩn mật khẩu.
+  - `components/AdminUserConfirmActionDialog.jsx`: hộp thoại xác nhận khóa, mở khóa và xóa mềm (ẩn nút Khóa/Xóa với chính tài khoản đang đăng nhập).

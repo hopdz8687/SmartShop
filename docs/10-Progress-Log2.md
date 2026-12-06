@@ -1142,3 +1142,32 @@
   - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="AdminUserIntegrationTest,UserPasswordIntegrationTest,JwtServiceTest,AuthControllerIntegrationTest,UserProfileIntegrationTest"`:
     - **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: ADMIN-ACCOUNT-03 – Admin Account Management Frontend
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **API, Validation & React Query (`frontend/src/features/admin/`):**
+    - `adminUserApi.js` kết nối `/api/v1/admin/users*` qua `apiClient` hiện có.
+    - `adminUserSchemas.js` với `adminUpdateUserSchema` và `adminResetPasswordSchema` (Zod).
+    - `useAdminUsers.js` với `adminUserKeys`, `useAdminUsersQuery` (`keepPreviousData`), `useAdminUserDetailQuery` và các mutation tự invalidate cache `adminUserKeys.all`.
+  - **UI Pages & Dialogs (`frontend/src/features/admin/`):**
+    - `AdminUsersPage.jsx` tại `/admin/users`: server-side pagination, tìm kiếm debounce theo tên/email/ID, lọc `role`, `status`, `includeDeleted`, nút làm mới, loading/empty/error states, responsive desktop table + mobile cards.
+    - `AdminUserDetailDialog.jsx`: xem chi tiết tài khoản (không hiển thị mật khẩu/hash).
+    - `AdminUserEditDialog.jsx`: chỉnh sửa họ tên & email, vai trò chỉ đọc (không cho phép sửa Role).
+    - `AdminUserPasswordDialog.jsx`: đặt mật khẩu mới + xác nhận mật khẩu + nút hiện/ẩn + bước xác nhận trước khi gửi.
+    - `AdminUserConfirmActionDialog.jsx`: xác nhận khóa, mở khóa và xóa mềm (cảnh báo rõ xóa mềm/ẩn danh email; ẩn nút Khóa/Xóa với tài khoản đang đăng nhập).
+  - **Routing & Navigation:** Đăng ký `/admin/users` trong `<ProtectedRoute allowedRoles={['ADMIN']} />` tại `AppRouter.jsx` và thêm mục `Tài khoản` vào nhóm `Quản trị` trong `navigationConfig.js`.
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `adminUserApi.js`, `adminUserSchemas.js`, `useAdminUsers.js`, `AdminUserBadges.jsx`, `AdminUserModalFrame.jsx`, `AdminUserDetailDialog.jsx`, `AdminUserEditDialog.jsx`, `AdminUserPasswordDialog.jsx`, `AdminUserConfirmActionDialog.jsx`, `AdminUsersPage.jsx`.
+  - Chỉnh sửa: `AppRouter.jsx`, `navigationConfig.js`, `docs/admin/ADMIN-ACCOUNT-IMPLEMENTATION.md`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (1 warning `only-export-components` ở `AdminUserBadges.jsx` do export helper `formatAdminDateTime`, 4 warnings pre-existing).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `3.02s`).
+  - `git diff --check -- frontend`: exit code `0`.
+- **Phần chưa kiểm thử tự động:**
+  - Chưa chạy kiểm thử trình duyệt E2E tương tác trực tiếp với backend live cho trang `/admin/users` (frontend chưa có unit/E2E test runner trong `package.json`).
+- **Trạng thái:** COMPLETED – Awaiting owner review.

@@ -24,6 +24,7 @@ import {
   Truck,
   User as UserIcon,
   UserCheck,
+  Users,
 } from 'lucide-react'
 
 export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, isAdmin }) {
@@ -96,6 +97,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
       id: 'admin',
       label: 'Quản trị',
       items: [
+        { to: '/admin/users', label: 'Tài khoản', icon: Users },
         { to: '/admin/categories', label: 'Danh mục', icon: FolderTree },
         { to: '/admin/seller-applications', label: 'Duyệt Seller', icon: ClipboardCheck },
         { to: '/admin/shipments', label: 'Giao hàng', icon: Truck },
