@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
 import { EditProfileDialog } from '@/features/profile/components/EditProfileDialog'
+import { FollowListDialog } from '@/features/profile/components/FollowListDialog'
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
 import { ProfilePostsTab } from '@/features/profile/components/ProfilePostsTab'
 import { ProfileVideosTab } from '@/features/profile/components/ProfileVideosTab'
@@ -50,6 +51,7 @@ export function ProfilePage() {
   const isInvalidId = !Number.isInteger(numericId) || numericId <= 0
 
   const [editDialogOpen, setEditDialogOpen] = useState(false)
+  const [followListType, setFollowListType] = useState(null)
   const [activeTab, setActiveTab] = useState('posts')
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [followError, setFollowError] = useState(null)
@@ -187,6 +189,8 @@ export function ProfilePage() {
                 onMessage={handleMessage}
                 isMessagePending={openConversationMutation.isPending}
                 messageError={messageError}
+                onOpenFollowers={() => setFollowListType('followers')}
+                onOpenFollowing={() => setFollowListType('following')}
               />
 
               {/* Profile Content Tabs */}
@@ -255,6 +259,15 @@ export function ProfilePage() {
                   onClose={() => setEditDialogOpen(false)}
                 />
               )}
+
+              <FollowListDialog
+                open={Boolean(followListType)}
+                type={followListType}
+                userId={profile.id}
+                profileName={profile.fullName}
+                onClose={() => setFollowListType(null)}
+                onRequireAuth={(action) => setGuestPromptAction(action)}
+              />
             </>
           )
         )}

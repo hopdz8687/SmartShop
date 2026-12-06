@@ -52,6 +52,8 @@ export function ProfileHeader({
   onMessage,
   isMessagePending = false,
   messageError = null,
+  onOpenFollowers,
+  onOpenFollowing,
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null)
   const trimmedAvatar = profile?.avatarUrl?.trim()
@@ -63,10 +65,20 @@ export function ProfileHeader({
   const actionError = followError || messageError
 
   const stats = [
-    { label: 'Bài đăng', value: profile?.postCount ?? 0 },
-    { label: 'Video', value: profile?.videoCount ?? 0 },
-    { label: 'Người theo dõi', value: profile?.followerCount ?? 0 },
-    { label: 'Đang theo dõi', value: profile?.followingCount ?? 0 },
+    { key: 'posts', label: 'Bài đăng', value: profile?.postCount ?? 0 },
+    { key: 'videos', label: 'Video', value: profile?.videoCount ?? 0 },
+    {
+      key: 'followers',
+      label: 'Người theo dõi',
+      value: profile?.followerCount ?? 0,
+      onClick: onOpenFollowers,
+    },
+    {
+      key: 'following',
+      label: 'Đang theo dõi',
+      value: profile?.followingCount ?? 0,
+      onClick: onOpenFollowing,
+    },
   ]
 
   return (
@@ -230,16 +242,32 @@ export function ProfileHeader({
           )}
 
           <div className="grid grid-cols-4 gap-2 border-t border-slate-100 pt-4 sm:max-w-lg sm:gap-4">
-            {stats.map((stat) => (
-              <div key={stat.label} className="text-center sm:text-left">
-                <p className="text-base font-bold text-slate-900 tabular-nums sm:text-lg">
-                  {formatCompactCount(stat.value)}
-                </p>
-                <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
-                  {stat.label}
-                </p>
-              </div>
-            ))}
+            {stats.map((stat) =>
+              stat.onClick ? (
+                <button
+                  key={stat.key}
+                  type="button"
+                  onClick={stat.onClick}
+                  className="-mx-1.5 cursor-pointer rounded-xl px-1.5 py-1 text-center transition-colors hover:bg-blue-50/70 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:text-left"
+                >
+                  <p className="text-base font-bold text-slate-900 tabular-nums sm:text-lg">
+                    {formatCompactCount(stat.value)}
+                  </p>
+                  <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
+                    {stat.label}
+                  </p>
+                </button>
+              ) : (
+                <div key={stat.key} className="py-1 text-center sm:text-left">
+                  <p className="text-base font-bold text-slate-900 tabular-nums sm:text-lg">
+                    {formatCompactCount(stat.value)}
+                  </p>
+                  <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">
+                    {stat.label}
+                  </p>
+                </div>
+              ),
+            )}
           </div>
         </div>
       </div>

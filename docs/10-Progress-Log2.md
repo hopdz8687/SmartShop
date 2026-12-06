@@ -1561,3 +1561,43 @@
   - Chưa chạy browser test trực quan trên trình duyệt live.
 - **Hạn chế còn lại:** Chưa triển khai danh sách Followers / Following (`PROFILE-06`), điều hướng tác giả toàn hệ thống (`PROFILE-07`).
 - **Trạng thái:** `PROFILE-05 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-06 – IMPLEMENT FOLLOWERS / FOLLOWING LIST
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu đã hoàn thành:** Triển khai đầy đủ API công khai và giao diện modal danh sách **Người theo dõi (Followers)** và **Đang theo dõi (Following)** có phân trang, hỗ trợ Follow/Unfollow trực tiếp, Guest prompt và điều hướng tới `/users/{id}`.
+- **File tạo mới:**
+  - `backend/src/main/java/com/smartshop/modules/profile/dto/UserFollowListItemResponse.java`
+  - `backend/src/test/java/com/smartshop/modules/profile/UserFollowListIntegrationTest.java`
+  - `frontend/src/features/profile/components/FollowListDialog.jsx`
+- **File chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/profile/repository/UserFollowRepository.java`
+  - `backend/src/main/java/com/smartshop/modules/profile/service/ProfileService.java`
+  - `backend/src/main/java/com/smartshop/modules/profile/controller/ProfileController.java`
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`
+  - `frontend/src/features/profile/api/profileApi.js`
+  - `frontend/src/features/profile/hooks/useProfile.js`
+  - `frontend/src/features/profile/components/ProfileHeader.jsx`
+  - `frontend/src/features/profile/pages/ProfilePage.jsx`
+  - `docs/10-Progress-Log2.md` (append)
+- **API mới & DTO:**
+  - `GET /api/v1/users/{userId:\d+}/followers?page=0&size=20` (`permitAll()`, optional JWT)
+  - `GET /api/v1/users/{userId:\d+}/following?page=0&size=20` (`permitAll()`, optional JWT)
+  - Trả về `ApiResponse<Page<UserFollowListItemResponse>>` gồm: `id`, `fullName`, `username`, `avatarUrl`, `followingByMe`, `isOwnProfile` (không trả `email`, `phone` hay thông tin bảo mật).
+- **Phân trang & tối ưu query / tính `followingByMe`:**
+  - Phân trang trực tiếp tại DB (`findActiveFollowers`, `findActiveFollowing`) bằng JPQL `JOIN` với `users` lọc `u.status = ACTIVE AND u.deletedAt IS NULL`, sắp xếp `uf.createdAt DESC, uf.id DESC`, `page >= 0`, `size` mặc định 20 và tối đa 50.
+  - Tính `followingByMe` cho toàn bộ trang hiện tại bằng **1 truy vấn batch duy nhất** `findFollowingUserIdsIn(viewerUserId, targetIds)` (tránh N+1 query); Guest nhận `followingByMe = false`; item là chính mình nhận `isOwnProfile = true, followingByMe = false`.
+- **Tích hợp `FollowListDialog`:**
+  - `ProfileHeader` biến 2 chỉ số `Người theo dõi` và `Đang theo dõi` thành nút bấm mở `FollowListDialog` tương ứng trên `ProfilePage`.
+  - `FollowListDialog` có skeleton loading, empty state, error + nút `Thử lại`, vùng cuộn riêng, nút `Xem thêm`, khóa scroll nền & đóng bằng `Escape`; tái sử dụng `useFollowUserMutation` / `useUnfollowUserMutation` và đồng bộ cache cả list lẫn `profileKeys.detail(...)`; Guest bấm Follow mở `GuestLoginPromptDialog`.
+- **Kết quả kiểm tra:**
+  - Backend: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=UserFollowListIntegrationTest,UserFollowIntegrationTest,PublicProfileIntegrationTest,SocialProfileEditIntegrationTest,PublicUserVideosIntegrationTest,ChatIntegrationTest"` → **`Tests run: 25, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend:
+    - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
+    - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - Browser test trực quan trên trình duyệt live: chưa chạy.
+- **Vấn đề còn tồn tại:** Chưa triển khai điều hướng hồ sơ toàn hệ thống (`PROFILE-07`) và hoàn thiện UI/UX tổng thể (`PROFILE-08`).
+- **Trạng thái:** `PROFILE-06 – Completed – Awaiting Review`.

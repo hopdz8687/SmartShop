@@ -15,4 +15,18 @@ export const profileApi = {
     const res = await apiClient.delete(`/users/${userId}/follow`)
     return res.data
   },
+
+  async getFollowers(userId, { page = 0, size = 20 } = {}) {
+    const res = await apiClient.get(`/users/${userId}/followers`, {
+      params: { page, size },
+    })
+    return res.data
+  },
+
+  async getFollowing(userId, { page = 0, size = 20 } = {}) {
+    const res = await apiClient.get(`/users/${userId}/following`, {
+      params: { page, size },
+    })
+    return res.data
+  },
 }
