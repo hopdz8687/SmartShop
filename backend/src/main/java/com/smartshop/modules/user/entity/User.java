@@ -69,6 +69,10 @@ public class User {
     @Builder.Default
     private Boolean emailVerified = Boolean.FALSE;
 
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private Integer tokenVersion = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -92,6 +96,9 @@ public class User {
         }
         if (this.emailVerified == null) {
             this.emailVerified = Boolean.FALSE;
+        }
+        if (this.tokenVersion == null) {
+            this.tokenVersion = 0;
         }
     }
 

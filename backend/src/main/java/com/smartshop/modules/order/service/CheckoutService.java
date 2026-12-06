@@ -44,6 +44,7 @@ import com.smartshop.modules.order.repository.OrderRepository;
 import com.smartshop.modules.order.repository.PaymentRepository;
 import com.smartshop.modules.order.repository.SellerOrderRepository;
 import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -438,7 +439,11 @@ public class CheckoutService {
             if (variant.getStatus() != VariantStatus.ACTIVE
                 || product.getDeletedAt() != null
                 || product.getStatus() != ProductStatus.ACTIVE
+                || product.getStore().getDeletedAt() != null
                 || product.getStore().getStatus() != StoreStatus.ACTIVE
+                || product.getStore().getUser() == null
+                || product.getStore().getUser().getDeletedAt() != null
+                || product.getStore().getUser().getStatus() != UserStatus.ACTIVE
                 || product.getCategory().getStatus() != CategoryStatus.ACTIVE) {
                 throw new BusinessException(
                     HttpStatus.CONFLICT,

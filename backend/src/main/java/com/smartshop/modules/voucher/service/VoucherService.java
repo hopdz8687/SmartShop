@@ -4,6 +4,7 @@ import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.voucher.dto.PublicVoucherResponse;
@@ -521,7 +522,12 @@ public class VoucherService {
         }
         if (voucher.getScopeType() == VoucherScopeType.STORE) {
             Store store = voucher.getStore();
-            return store != null && store.getDeletedAt() == null && store.getStatus() == StoreStatus.ACTIVE;
+            return store != null
+                && store.getDeletedAt() == null
+                && store.getStatus() == StoreStatus.ACTIVE
+                && store.getUser() != null
+                && store.getUser().getDeletedAt() == null
+                && store.getUser().getStatus() == UserStatus.ACTIVE;
         }
         return true;
     }

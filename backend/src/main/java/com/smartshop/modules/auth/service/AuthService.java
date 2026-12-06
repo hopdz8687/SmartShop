@@ -111,7 +111,8 @@ public class AuthService {
         String token = jwtService.generateToken(
             userDetails.getUserId(),
             userDetails.getEmail(),
-            userDetails.getRoleNames()
+            userDetails.getRoleNames(),
+            userDetails.getTokenVersion()
         );
 
         return AuthResponse.builder()

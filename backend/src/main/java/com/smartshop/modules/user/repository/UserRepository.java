@@ -2,6 +2,7 @@ package com.smartshop.modules.user.repository;
 
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -16,10 +17,64 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailAndIdNot(String email, Long id);
+
     long countByStatus(UserStatus status);
 
     @Query(value = "SELECT * FROM users WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<User> lockByIdForUpdate(@Param("id") Long id);
+
+    @Query(value = """
+        SELECT DISTINCT u.id FROM users u
+        INNER JOIN user_roles ur ON ur.user_id = u.id
+        INNER JOIN roles r ON r.id = ur.role_id
+        WHERE r.name = 'ADMIN'
+          AND u.deleted_at IS NULL
+          AND u.status = 'ACTIVE'
+        FOR UPDATE
+        """, nativeQuery = true)
+    List<Long> lockActiveAdminIds();
+
+    @Query(
+        value = """
+            SELECT u FROM User u
+            WHERE (:includeDeleted = true OR u.deletedAt IS NULL)
+              AND (:status IS NULL OR u.status = :status)
+              AND (:role IS NULL OR EXISTS (
+                  SELECT 1 FROM UserRole ur
+                  WHERE ur.user.id = u.id AND ur.role.name = :role
+              ))
+              AND (
+                  :keyword IS NULL
+                  OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR (:idKeyword IS NOT NULL AND u.id = :idKeyword)
+              )
+            """,
+        countQuery = """
+            SELECT COUNT(u) FROM User u
+            WHERE (:includeDeleted = true OR u.deletedAt IS NULL)
+              AND (:status IS NULL OR u.status = :status)
+              AND (:role IS NULL OR EXISTS (
+                  SELECT 1 FROM UserRole ur
+                  WHERE ur.user.id = u.id AND ur.role.name = :role
+              ))
+              AND (
+                  :keyword IS NULL
+                  OR LOWER(u.fullName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR LOWER(u.email) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR (:idKeyword IS NOT NULL AND u.id = :idKeyword)
+              )
+            """
+    )
+    Page<User> searchForAdmin(
+        @Param("keyword") String keyword,
+        @Param("idKeyword") Long idKeyword,
+        @Param("role") String role,
+        @Param("status") UserStatus status,
+        @Param("includeDeleted") boolean includeDeleted,
+        Pageable pageable
+    );
 
     @Query("""
         SELECT u FROM User u

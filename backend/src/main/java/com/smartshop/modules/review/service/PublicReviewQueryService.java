@@ -27,6 +27,7 @@ import com.smartshop.modules.review.repository.ReviewReplyRepository;
 import com.smartshop.modules.review.repository.StoreReviewRepository;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
+import com.smartshop.modules.user.entity.UserStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -221,7 +222,13 @@ public class PublicReviewQueryService {
     }
 
     private void requireActiveStore(Long storeId) {
-        if (storeId == null || storeRepository.findByIdAndStatusAndDeletedAtIsNull(storeId, StoreStatus.ACTIVE).isEmpty()) {
+        boolean active = storeId != null
+            && storeRepository.findByIdAndStatusAndDeletedAtIsNull(storeId, StoreStatus.ACTIVE)
+                .filter(s -> s.getUser() != null
+                    && s.getUser().getDeletedAt() == null
+                    && s.getUser().getStatus() == UserStatus.ACTIVE)
+                .isPresent();
+        if (!active) {
             throw new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found: " + storeId);
         }
     }

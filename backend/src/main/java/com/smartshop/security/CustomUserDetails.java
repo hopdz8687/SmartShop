@@ -18,6 +18,7 @@ public class CustomUserDetails implements UserDetails {
     private final String passwordHash;
     private final UserStatus status;
     private final boolean deleted;
+    private final int tokenVersion;
     private final List<String> roleNames;
     private final List<GrantedAuthority> authorities;
 
@@ -27,6 +28,7 @@ public class CustomUserDetails implements UserDetails {
         this.passwordHash = user.getPasswordHash();
         this.status = user.getStatus();
         this.deleted = user.getDeletedAt() != null;
+        this.tokenVersion = user.getTokenVersion() != null ? user.getTokenVersion() : 0;
         this.roleNames = List.copyOf(roleNames);
         this.authorities = roleNames.stream()
             .<GrantedAuthority>map(role -> new SimpleGrantedAuthority("ROLE_" + role))

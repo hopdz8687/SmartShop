@@ -26,6 +26,7 @@ import com.smartshop.modules.media.entity.MediaVisibility;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.repository.UserRepository;
 import org.springframework.http.HttpStatus;
@@ -161,7 +162,11 @@ public class CartService {
         if (variant.getStatus() != VariantStatus.ACTIVE
             || product.getDeletedAt() != null
             || product.getStatus() != ProductStatus.ACTIVE
+            || product.getStore().getDeletedAt() != null
             || product.getStore().getStatus() != StoreStatus.ACTIVE
+            || product.getStore().getUser() == null
+            || product.getStore().getUser().getDeletedAt() != null
+            || product.getStore().getUser().getStatus() != UserStatus.ACTIVE
             || product.getCategory().getStatus() != CategoryStatus.ACTIVE) {
             throw new BusinessException(
                 HttpStatus.BAD_REQUEST,
@@ -176,7 +181,11 @@ public class CartService {
         return variant.getStatus() == VariantStatus.ACTIVE
             && product.getDeletedAt() == null
             && product.getStatus() == ProductStatus.ACTIVE
+            && product.getStore().getDeletedAt() == null
             && product.getStore().getStatus() == StoreStatus.ACTIVE
+            && product.getStore().getUser() != null
+            && product.getStore().getUser().getDeletedAt() == null
+            && product.getStore().getUser().getStatus() == UserStatus.ACTIVE
             && product.getCategory().getStatus() == CategoryStatus.ACTIVE
             && variant.getStockQuantity() >= quantity;
     }

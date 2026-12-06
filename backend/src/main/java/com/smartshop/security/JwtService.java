@@ -19,6 +19,7 @@ import java.util.List;
 @Service
 public class JwtService {
 
+    public static final String CLAIM_TOKEN_VERSION = "tokenVersion";
     private static final int MIN_HS256_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
@@ -47,6 +48,10 @@ public class JwtService {
     }
 
     public String generateToken(Long userId, String email, List<String> roles) {
+        return generateToken(userId, email, roles, 0);
+    }
+
+    public String generateToken(Long userId, String email, List<String> roles, int tokenVersion) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + jwtProperties.getExpirationMs());
 
@@ -54,6 +59,7 @@ public class JwtService {
             .subject(String.valueOf(userId))
             .claim("email", email)
             .claim("roles", roles)
+            .claim(CLAIM_TOKEN_VERSION, tokenVersion)
             .issuedAt(now)
             .expiration(expiry)
             .signWith(signingKey, Jwts.SIG.HS256)
@@ -77,11 +83,23 @@ public class JwtService {
         } catch (NumberFormatException ex) {
             throw new JwtException("Invalid subject claim");
         }
+        Object rawVersion = claims.get(CLAIM_TOKEN_VERSION);
+        if (!(rawVersion instanceof Number versionNumber) || versionNumber.intValue() < 0) {
+            throw new JwtException("Missing or invalid tokenVersion claim");
+        }
         return claims;
     }
 
     public Long extractUserId(Claims claims) {
         return Long.parseLong(claims.getSubject());
+    }
+
+    public int extractTokenVersion(Claims claims) {
+        Object rawVersion = claims.get(CLAIM_TOKEN_VERSION);
+        if (!(rawVersion instanceof Number versionNumber)) {
+            throw new JwtException("Missing or invalid tokenVersion claim");
+        }
+        return versionNumber.intValue();
     }
 
     public long getExpirationMs() {

@@ -57,10 +57,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             Claims claims = jwtService.parseAndValidateClaims(token);
             Long userId = jwtService.extractUserId(claims);
+            int tokenVersion = jwtService.extractTokenVersion(claims);
 
             if (SecurityContextHolder.getContext().getAuthentication() == null) {
                 CustomUserDetails userDetails = userDetailsService.loadUserById(userId);
-                if (userDetails.isEnabled() && userDetails.isAccountNonLocked()) {
+                if (userDetails.isEnabled()
+                    && userDetails.isAccountNonLocked()
+                    && tokenVersion == userDetails.getTokenVersion()) {
                     UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(
                             userDetails,

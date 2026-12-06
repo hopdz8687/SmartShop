@@ -344,6 +344,9 @@ public class VideoService {
             && product.getStore() != null
             && product.getStore().getDeletedAt() == null
             && product.getStore().getStatus() == StoreStatus.ACTIVE
+            && product.getStore().getUser() != null
+            && product.getStore().getUser().getDeletedAt() == null
+            && product.getStore().getUser().getStatus() == UserStatus.ACTIVE
             && product.getCategory() != null
             && product.getCategory().getStatus() == CategoryStatus.ACTIVE;
     }

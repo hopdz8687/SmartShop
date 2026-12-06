@@ -1093,3 +1093,30 @@
   - Tạo mới: `docs/admin/ADMIN-ACCOUNT-OVERVIEW.md`
   - Cập nhật (append): `docs/10-Progress-Log2.md`
 - **Trạng thái:** AUDIT_COMPLETED – AWAITING OWNER REVIEW.
+
+---
+
+### TASK: ADMIN-ACCOUNT-02 – Backend Core & Security
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Database & Entity (`V18__add_user_token_version.sql`, `User.java`, `CustomUserDetails.java`):** Thêm cột `token_version INT NOT NULL DEFAULT 0` trên bảng `users` và đồng bộ qua `CustomUserDetails`.
+  - **JWT Version & Security (`JwtService.java`, `JwtAuthenticationFilter.java`, `AuthService.java`):**
+    - Phát hành JWT kèm claim `tokenVersion`, bắt buộc kiểm tra claim này tồn tại và khớp với `user.tokenVersion` trong DB ở `JwtAuthenticationFilter`. Token thiếu claim `tokenVersion` hoặc có `tokenVersion` cũ bị từ chối ngay (`401 UNAUTHORIZED`).
+  - **Admin User API (`UserRepository.java`, `AdminUserResponse.java`, `AdminUpdateUserRequest.java`, `AdminResetPasswordRequest.java`, `AdminUserService.java`, `AdminUserController.java`):**
+    - `GET /api/v1/admin/users`: phân trang, tìm theo tên/email/ID, lọc theo `role`, `status`, `includeDeleted`, batch load role tránh N+1.
+    - `GET /api/v1/admin/users/{userId}`: chi tiết tài khoản (không trả `passwordHash`).
+    - `PATCH /api/v1/admin/users/{userId}`: cập nhật `fullName` & `email` (chặn email trùng `409 EMAIL_ALREADY_EXISTS`, không nhận/không sửa `roles`).
+    - `PATCH /api/v1/admin/users/{userId}/password`: đặt lại mật khẩu bằng `BCryptPasswordEncoder` và tăng `tokenVersion` vô hiệu hóa JWT cũ ngay lập tức.
+    - `PATCH /api/v1/admin/users/{userId}/lock` & `/unlock`: khóa/mở khóa, chặn tự khóa (`409 CANNOT_LOCK_SELF`), chặn khóa Admin active cuối cùng (`409 CANNOT_LOCK_LAST_ADMIN`).
+    - `DELETE /api/v1/admin/users/{userId}`: xóa mềm (`deleted_at` + `status = INACTIVE`), ẩn danh email sang `deleted.<userId>.<uuid>@deleted.smartshop.invalid`, tăng `tokenVersion`, chặn tự xóa (`409 CANNOT_DELETE_SELF`) và Admin active cuối cùng (`409 CANNOT_DELETE_LAST_ADMIN`).
+  - **Seller Suspension (`PublicReviewQueryService.java`, `CartService.java`, `CheckoutService.java`, `SocialPostService.java`, `VideoService.java`, `VoucherService.java`, `VoucherRepository.java`):** Đồng bộ kiểm tra `store.user.deletedAt IS NULL AND store.user.status = ACTIVE` cùng với các query sẵn có ở `StoreService`, `StoreFollowService`, `ProductRepository`, `StoreRepository` mà không ghi đè trạng thái riêng của `Store`/`Product`.
+  - **Integration Test (`AdminUserIntegrationTest.java`):** Kiểm thử phân quyền `ADMIN`/non-`ADMIN`, legacy JWT thiếu `tokenVersion`, tìm kiếm/lọc, cập nhật không đổi role, reset password + vô hiệu hóa JWT cũ, lock/unlock, soft delete + anonymize email + đăng ký lại email cũ, chặn tự khóa/xóa & Admin cuối cùng, và Seller suspension trên Store/Product public.
+- **File chính đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/resources/db/migration/V18__add_user_token_version.sql`, `AdminUserResponse.java`, `AdminUpdateUserRequest.java`, `AdminResetPasswordRequest.java`, `AdminUserService.java`, `AdminUserController.java`, `AdminUserIntegrationTest.java`, `docs/admin/ADMIN-ACCOUNT-IMPLEMENTATION.md`.
+  - Chỉnh sửa: `User.java`, `UserRepository.java`, `CustomUserDetails.java`, `JwtService.java`, `JwtAuthenticationFilter.java`, `AuthService.java`, `PublicReviewQueryService.java`, `CartService.java`, `CheckoutService.java`, `SocialPostService.java`, `VideoService.java`, `VoucherService.java`, `VoucherRepository.java`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="AdminUserIntegrationTest,JwtServiceTest,AuthControllerIntegrationTest,UserPasswordIntegrationTest,UserProfileIntegrationTest,PublicStorefrontIntegrationTest"`:
+    - **`Tests run: 28, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Trạng thái:** COMPLETED – Awaiting owner review (Frontend sẽ triển khai ở `ADMIN-ACCOUNT-03` / `04`).
