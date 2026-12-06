@@ -31,20 +31,19 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useMediaUpload } from '@/features/media/hooks/useMediaUpload'
 import {
   getDefaultAcceptForPurpose,
   validateMediaFile,
 } from '@/features/media/utils/mediaValidation'
 import { CONVERSATIONS_QUERY_KEY } from '@/features/chat/hooks/useChat'
 import { storeApi } from '@/features/store/api/storeApi'
+import { StoreCoverCropDialog } from '@/features/store/components/StoreCoverCropDialog'
 import { StoreLogoCropDialog } from '@/features/store/components/StoreLogoCropDialog'
 import { StorePreviewCard } from '@/features/store/components/StorePreviewCard'
 import {
   formatDateTime,
   StoreStatusBadge,
 } from '@/features/store/components/StoreStatusBadge'
-import { useUpdateMyStoreCoverMutation } from '@/features/store/hooks/useStore'
 import { updateStoreSchema } from '@/features/store/schemas/storeSchemas'
 
 const MY_STORE_KEY = ['seller', 'store', 'me']
@@ -140,30 +139,7 @@ export function SellerStorePage() {
   const [coverError, setCoverError] = useState(null)
   const [coverImgFailed, setCoverImgFailed] = useState(false)
   const [cropFile, setCropFile] = useState(null)
-
-  const updateCoverMutation = useUpdateMyStoreCoverMutation()
-  const coverUpload = useMediaUpload({
-    purpose: 'STORE_COVER',
-    maxFiles: 1,
-    onUploadSuccess: async (payload) => {
-      try {
-        await updateCoverMutation.mutateAsync(payload.mediaId)
-        setCoverError(null)
-        setCoverImgFailed(false)
-        setFeedback({
-          type: 'success',
-          message: 'Đã cập nhật ảnh bìa (banner) cửa hàng thành công.',
-        })
-      } catch (err) {
-        setCoverError(err?.message || 'Không thể lưu ảnh bìa cửa hàng.')
-      } finally {
-        coverUpload.reset()
-      }
-    },
-    onUploadError: (err) => {
-      setCoverError(err?.message || 'Tải lên ảnh bìa thất bại.')
-    },
-  })
+  const [coverCropFile, setCoverCropFile] = useState(null)
 
   const storeQuery = useQuery({
     queryKey: MY_STORE_KEY,
@@ -303,15 +279,34 @@ export function SellerStorePage() {
     setCropFile(file)
   }
 
-  const handleCoverFileChange = async (event) => {
+  const handleCoverFileChange = (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
 
+    const check = validateMediaFile(file, 'STORE_COVER')
+    if (!check.valid) {
+      setCoverError(check.message)
+      return
+    }
+
     setCoverError(null)
-    coverUpload.clearValidationError()
-    coverUpload.reset()
-    await coverUpload.uploadFiles([file])
+    setCoverCropFile(file)
+  }
+
+  const handleCoverUpdateSuccess = (updatedStore) => {
+    setCoverCropFile(null)
+    setCoverError(null)
+    setCoverImgFailed(false)
+    queryClient.setQueryData(MY_STORE_KEY, updatedStore)
+    if (updatedStore?.id) {
+      queryClient.setQueryData(['public', 'stores', String(updatedStore.id)], updatedStore)
+      queryClient.invalidateQueries({ queryKey: ['public', 'store', updatedStore.id] })
+    }
+    setFeedback({
+      type: 'success',
+      message: 'Đã cập nhật ảnh bìa (banner) cửa hàng thành công.',
+    })
   }
 
   const handleLogoUpdateSuccess = (updatedStore) => {
@@ -621,15 +616,13 @@ export function SellerStorePage() {
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={coverUpload.isUploading || updateCoverMutation.isPending}
-                            onClick={() => coverInputRef.current?.click()}
+                            onClick={() => {
+                              setCoverError(null)
+                              coverInputRef.current?.click()
+                            }}
                             className="cursor-pointer"
                           >
-                            {coverUpload.isUploading || updateCoverMutation.isPending ? (
-                              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <ImagePlus className="size-3.5" aria-hidden="true" />
-                            )}
+                            <ImagePlus className="size-3.5" aria-hidden="true" />
                             {store.coverUrl ? 'Đổi ảnh bìa' : 'Tải ảnh bìa'}
                           </Button>
                         </div>
@@ -659,10 +652,10 @@ export function SellerStorePage() {
                           )}
                         </div>
 
-                        {(coverError || coverUpload.validationError) && (
+                        {coverError && (
                           <Alert variant="destructive">
                             <AlertCircle className="size-4" aria-hidden="true" />
-                            <AlertDescription>{coverError || coverUpload.validationError}</AlertDescription>
+                            <AlertDescription>{coverError}</AlertDescription>
                           </Alert>
                         )}
                       </div>
@@ -722,6 +715,13 @@ export function SellerStorePage() {
         file={cropFile}
         onClose={() => setCropFile(null)}
         onSuccess={handleLogoUpdateSuccess}
+      />
+
+      <StoreCoverCropDialog
+        open={Boolean(coverCropFile)}
+        file={coverCropFile}
+        onClose={() => setCoverCropFile(null)}
+        onSuccess={handleCoverUpdateSuccess}
       />
     </AppShell>
   )

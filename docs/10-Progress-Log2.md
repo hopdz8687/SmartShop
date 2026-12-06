@@ -942,3 +942,29 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live và R2 storage thực tế cho giao diện Storefront và upload banner trên desktop/tablet/mobile.
 - **Trạng thái:** Awaiting project owner review (`REVIEWING`).
+
+---
+
+### TASK: SHOP-02-FIX – Refine Store Header, About Tab & Cover Image Cropping
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Tinh chỉnh Store Header & Tab Trang chủ / Thông tin Shop (`frontend/src/features/store/pages/StoreDetailPage.jsx`):**
+    - Tách `-mt-10 sm:-mt-12` chỉ áp dụng cho `StoreAvatar`, đưa tên Shop, `StoreStatusBadge`, `@slug` và nút `Chat với Shop` nằm gọn trong vùng nền trắng bên dưới ảnh bìa (không còn đè/chồng lên ảnh bìa trên desktop và mobile).
+    - Bỏ dòng mô tả ngắn dưới tên Shop trên Store Header.
+    - Xóa card `"Giới thiệu cửa hàng"` khỏi tab `Trang chủ`; giữ phần mô tả đầy đủ trong tab `Thông tin Shop` (kèm fallback `"Cửa hàng chưa cập nhật mô tả."`).
+  - **Cắt ảnh bìa Shop (`frontend/src/features/store/components/StoreCoverCropDialog.jsx` & `SellerStorePage.jsx`):**
+    - Tạo `StoreCoverCropDialog.jsx` tái sử dụng kiến trúc Canvas crop sẵn có (không cài thêm dependency): kéo ảnh chọn vùng hiển thị, phóng to/thu nhỏ (`1x–3x`), xem trước đúng tỷ lệ banner `4:1` (xuất ảnh `1600x400` WebP/JPEG), nút `Hủy` và `Xác nhận`, thanh tiến trình upload và xử lý lỗi giữ nguyên ảnh bìa cũ.
+    - Tích hợp vào `SellerStorePage.jsx`: chỉ gọi `POST /media/upload` (`purpose: 'STORE_COVER'`) và `PUT /seller/stores/me/cover` sau khi chủ Shop bấm `Xác nhận` trong hộp thoại cắt ảnh.
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/store/components/StoreCoverCropDialog.jsx`
+  - Chỉnh sửa: `frontend/src/features/store/pages/StoreDetailPage.jsx`
+  - Chỉnh sửa: `frontend/src/features/store/pages/SellerStorePage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.08s`).
+  - `git diff --check -- frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live và R2 storage thực tế cho luồng cắt/upload ảnh bìa và kiểm tra trực quan Store Header trên desktop/mobile.
+- **Trạng thái:** REVIEWING – Awaiting owner review.

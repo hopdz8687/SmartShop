@@ -249,33 +249,30 @@ export function StoreDetailPage() {
               />
 
               <CardContent className="relative px-4 pb-0 pt-0 sm:px-6">
-                <div className="-mt-10 flex flex-col gap-4 pb-5 sm:-mt-12 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-end sm:justify-between">
                   <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
-                    <StoreAvatar
-                      key={store.logoUrl || 'default-logo'}
-                      url={store.logoUrl}
-                      name={store.storeName}
-                    />
-                    <div className="min-w-0 space-y-1.5 pt-1">
+                    <div className="-mt-10 sm:-mt-12">
+                      <StoreAvatar
+                        key={store.logoUrl || 'default-logo'}
+                        url={store.logoUrl}
+                        name={store.storeName}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1 pt-1 sm:pt-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h1 className="truncate text-xl font-bold text-foreground sm:text-2xl">
+                        <h1 className="break-words text-xl font-bold text-foreground sm:text-2xl">
                           {store.storeName}
                         </h1>
                         <StoreStatusBadge status={store.status} />
                       </div>
-                      <p className="text-xs font-mono text-muted-foreground">
+                      <p className="truncate text-xs font-mono text-muted-foreground">
                         @{store.slug}
                       </p>
-                      {store.description && (
-                        <p className="line-clamp-2 max-w-2xl text-sm text-muted-foreground">
-                          {store.description}
-                        </p>
-                      )}
                     </div>
                   </div>
 
                   {/* Shop Actions */}
-                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:pt-3">
                     {(!isAuthenticated || isCustomer) && (
                       <Button
                         type="button"
@@ -399,19 +396,6 @@ export function StoreDetailPage() {
             {/* Tab 1: Trang chủ Shop */}
             {activeTab === 'home' && (
               <div className="space-y-6">
-                {store.description && (
-                  <Card className="border-border/80 shadow-xs">
-                    <CardContent className="space-y-1.5 p-5">
-                      <h2 className="text-sm font-bold text-foreground">
-                        Giới thiệu cửa hàng
-                      </h2>
-                      <p className="whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-                        {store.description}
-                      </p>
-                    </CardContent>
-                  </Card>
-                )}
-
                 {/* Sản phẩm nổi bật (soldCount cao) */}
                 <section aria-labelledby="featured-products-heading" className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
