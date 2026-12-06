@@ -63,7 +63,7 @@ Xây dựng trải nghiệm **Public Shop Storefront** hoàn chỉnh trên Smart
 | Shop Header, Tabs & Info UI (`StoreDetailPage`) | `NEEDS_EXTENSION` | Tái thiết kế `StoreDetailPage` theo cấu trúc Storefront, giữ tab Sản phẩm (đầy đủ filter thuộc SHOP-03) và tab Đánh giá (`ReviewSection`). |
 | Shop Products Search, Filter & Card Shop Link | `EXISTING` | Đã hoàn thiện trong `SHOP-03` (`StoreProductsTab.jsx`, `ProductCard.jsx`). |
 | Shop Reviews Tab Polish | `EXISTING` | `ReviewSection(targetType="STORE")` đã hoạt động; tích hợp sâu hơn ở `SHOP-04`. |
-| Follow Shop | `NOT_IMPLEMENTED` | Chưa có bảng/entity/API; phạm vi `SHOP-05`. |
+| Follow Shop | `EXISTING` | Đã hoàn thiện trong `SHOP-05` (bảng `store_followers`, `StoreFollowService`, API follow/unfollow/status/count, UI Follow trên `StoreDetailPage`). |
 | Chat Shop Integration | `EXISTING` | `POST /api/v1/conversations` đã hoạt động; tối ưu UX Guest/Seller ở `SHOP-02` & `SHOP-06`. |
 
 ---
@@ -95,7 +95,7 @@ Xây dựng trải nghiệm **Public Shop Storefront** hoàn chỉnh trên Smart
 - `GET /api/v1/products/search` *(đã có, mở rộng `sort=best_selling`)* — `.permitAll()`, sắp xếp theo số lượng đã bán ròng (`OrderItem` thuộc `SellerOrderStatus.DELIVERED` và chưa `ReturnRequestStatus.REFUNDED`) giảm dần, tie-break `p.createdAt DESC, p.id DESC`.
 - `GET /api/v1/stores/{storeId}/reviews` & `/summary` *(đã có)* — `.permitAll()`.
 - `POST /api/v1/conversations` *(đã có)* — `CUSTOMER`, `SELLER`, `ADMIN`.
-- `GET/PUT/DELETE /api/v1/stores/{storeId}/follow*` *(đề xuất cho SHOP-05)*.
+- `GET /api/v1/stores/{storeId}/followers/count` (`.permitAll()`) và `GET/POST/DELETE /api/v1/stores/{storeId}/follow*` (`hasRole('CUSTOMER')`) *(đã hoàn thiện trong SHOP-05)*.
 
 ### 3. Quyền truy cập & Guest Access
 - **Frontend `AppRouter.jsx`:** `/products`, `/products/:id`, `/stores/:id` là public routes. `/cart`, `/checkout`, `/account`, `/messages`, `/seller/*`, `/admin/*` vẫn giữ trong `<ProtectedRoute />`.
@@ -111,7 +111,7 @@ Xây dựng trải nghiệm **Public Shop Storefront** hoàn chỉnh trên Smart
 | **SHOP-02** | Public Shop Profile, Banner (`STORE_COVER`), Guest Access, Storefront Home (`soldCount`) | `REVIEWING` |
 | **SHOP-03** | Shop Product Listing, Search, Filter, Sort & Product Card Shop Links | `REVIEWING` |
 | **SHOP-04** | Shop Reviews & Rating Tab Polish | `PLANNED` |
-| **SHOP-05** | Follow Shop (Migration `store_followers`, API & UI) | `PLANNED` |
+| **SHOP-05** | Follow Shop (Migration `store_followers`, API & UI) | `REVIEWING` |
 | **SHOP-06** | Chat Shop Integration & UX Polish | `PLANNED` |
 | **SHOP-07** | Responsive, Performance & E2E Testing | `PLANNED` |
 

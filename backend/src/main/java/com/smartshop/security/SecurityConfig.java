@@ -56,7 +56,7 @@ public class SecurityConfig {
             )
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}", "/api/v1/stores/{storeId}/followers/count").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/categories").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/search", "/api/v1/products/{id}").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/social/posts/me").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
@@ -99,6 +99,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/v1/videos/{videoId}/comments").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(HttpMethod.DELETE, "/api/v1/videos/{videoId}/comments/{commentId}").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/seller-applications").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.GET, "/api/v1/stores/{storeId}/follow/status").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.POST, "/api/v1/stores/{storeId}/follow").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/stores/{storeId}/follow").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/seller-applications/*/cancel").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.PUT, "/api/v1/seller-orders/*/cancel").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.POST, "/api/v1/seller-orders/*/returns").hasRole("CUSTOMER")

@@ -1028,3 +1028,45 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho thao tác nhập/submit khoảng giá trên `StoreProductsTab`.
 - **Trạng thái:** REVIEWING – Awaiting owner review.
+
+---
+
+### TASK: SHOP-05 – Follow Shop (Database, API & Frontend UI)
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **Database (`V17__add_store_followers.sql`):** Tạo bảng `store_followers` (`id`, `store_id`, `user_id`, `created_at`) kèm khóa ngoại tới `stores` và `users`, ràng buộc duy nhất `uk_store_followers_store_user (store_id, user_id)` và các index `idx_store_followers_store_id`, `idx_store_followers_user_id`.
+  - **Backend (`StoreFollower`, `StoreFollowerRepository`, `StoreFollowService`, `PublicStoreController`, `SecurityConfig`):**
+    - Public endpoint: `GET /api/v1/stores/{storeId}/followers/count` trả `StoreFollowerCountResponse { storeId, followerCount }`.
+    - `CUSTOMER` endpoints: `GET /api/v1/stores/{storeId}/follow/status`, `POST /api/v1/stores/{storeId}/follow` (idempotent qua `INSERT IGNORE`), `DELETE /api/v1/stores/{storeId}/follow` (safe no-op khi chưa follow), trả `StoreFollowStatusResponse { storeId, following, followerCount }`.
+    - Phân quyền & validation: Guest nhận `401`, `SELLER`-only nhận `403`, tự follow Shop của mình (`store.user.id == actorUserId`) trả `409 CANNOT_FOLLOW_OWN_STORE`, Shop không tồn tại/không active/chủ Shop bị khóa trả `404 STORE_NOT_FOUND`.
+  - **Backend Integration Test (`StoreFollowIntegrationTest.java`):** Kiểm thử luồng follow/unfollow/status/count, idempotency, phân quyền Guest/Seller/Customer, self-follow và store không khả dụng.
+  - **Frontend (`storeApi.js`, `useStore.js`, `StoreDetailPage.jsx`):**
+    - Hiển thị chỉ số `Người theo dõi` (`followerCount`) và nút `Theo dõi` / `Đang theo dõi` trên trang Shop.
+    - Guest bấm theo dõi sẽ chuyển hướng sang `/login` kèm `state={{ from: location }}`.
+    - Seller xem chính Shop của mình hiển thị liên kết `Quản lý cửa hàng` (`/seller/store`) thay cho nút Follow/Chat.
+    - Query keys React Query tách theo `storeId` và `userId` (`storeKeys.followerCount`, `storeKeys.followStatus`).
+- **File đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/resources/db/migration/V17__add_store_followers.sql`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/entity/StoreFollower.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/repository/StoreFollowerRepository.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/dto/StoreFollowerCountResponse.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/dto/StoreFollowStatusResponse.java`
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/service/StoreFollowService.java`
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/store/StoreFollowIntegrationTest.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/store/controller/PublicStoreController.java`
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/security/SecurityConfig.java`
+  - Chỉnh sửa: `frontend/src/features/store/api/storeApi.js`
+  - Chỉnh sửa: `frontend/src/features/store/hooks/useStore.js`
+  - Chỉnh sửa: `frontend/src/features/store/pages/StoreDetailPage.jsx`
+  - Cập nhật: `docs/trangchushop/SHOP-MODULE-OVERVIEW.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="StoreFollowIntegrationTest,PublicStorefrontIntegrationTest,StoreAndSellerIntegrationTest"`:
+    - Tổng: **`Tests run: 31, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.48s`).
+  - `git diff --check -- backend frontend`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng bấm Theo dõi / Bỏ theo dõi và redirect Guest trên `StoreDetailPage`.
+- **Trạng thái:** REVIEWING – Awaiting owner review.

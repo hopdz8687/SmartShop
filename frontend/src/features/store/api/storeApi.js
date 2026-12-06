@@ -64,4 +64,24 @@ export const storeApi = {
     const response = await apiClient.put('/seller/stores/me/cover', { mediaId })
     return response.data
   },
+
+  async getStoreFollowerCount(storeId) {
+    const response = await apiClient.get(`/stores/${storeId}/followers/count`)
+    return response.data
+  },
+
+  async getStoreFollowStatus(storeId) {
+    const response = await apiClient.get(`/stores/${storeId}/follow/status`)
+    return response.data
+  },
+
+  async followStore(storeId) {
+    const response = await apiClient.post(`/stores/${storeId}/follow`)
+    return response.data
+  },
+
+  async unfollowStore(storeId) {
+    const response = await apiClient.delete(`/stores/${storeId}/follow`)
+    return response.data
+  },
 }

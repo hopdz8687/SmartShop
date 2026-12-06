@@ -1,0 +1,17 @@
+package com.smartshop.modules.store.dto;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class StoreFollowStatusResponse {
+
+    private Long storeId;
+    private boolean following;
+    private long followerCount;
+}

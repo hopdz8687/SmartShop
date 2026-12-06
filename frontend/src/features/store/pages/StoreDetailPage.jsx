@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  CheckCircle2,
+  ExternalLink,
   Flame,
   Info,
   Loader2,
@@ -16,6 +18,9 @@ import {
   Sparkles,
   Star,
   Store,
+  UserCheck,
+  UserPlus,
+  Users,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -33,7 +38,14 @@ import {
   formatDateTime,
   StoreStatusBadge,
 } from '@/features/store/components/StoreStatusBadge'
-import { usePublicStoreQuery } from '@/features/store/hooks/useStore'
+import {
+  useFollowStoreMutation,
+  useMyStoreQuery,
+  usePublicStoreQuery,
+  useStoreFollowStatusQuery,
+  useStoreFollowerCountQuery,
+  useUnfollowStoreMutation,
+} from '@/features/store/hooks/useStore'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/lib/utils'
 
@@ -102,13 +114,29 @@ export function StoreDetailPage() {
   const rawTab = searchParams.get('tab') || 'home'
   const activeTab = STORE_TABS.some((t) => t.id === rawTab) ? rawTab : 'home'
   const [chatError, setChatError] = useState(null)
+  const [followFeedback, setFollowFeedback] = useState(null)
 
-  const isCustomer = (user?.roles || []).includes('CUSTOMER')
+  const roles = user?.roles || []
+  const isCustomer = roles.includes('CUSTOMER')
+  const isSeller = roles.includes('SELLER')
   const openConversationMutation = useOpenConversationMutation()
 
   const storeQuery = usePublicStoreQuery(id)
   const store = storeQuery.data
   const isStoreReady = Boolean(store?.id)
+
+  const myStoreQuery = useMyStoreQuery(isAuthenticated && isSeller)
+  const isOwnStore = Boolean(
+    myStoreQuery.data?.id && store?.id && String(myStoreQuery.data.id) === String(store.id),
+  )
+
+  const followerCountQuery = useStoreFollowerCountQuery(store?.id, isStoreReady)
+  const followStatusQuery = useStoreFollowStatusQuery(store?.id, {
+    userId: user?.id,
+    enabled: isStoreReady && isAuthenticated && isCustomer && !isOwnStore,
+  })
+  const followMutation = useFollowStoreMutation(store?.id, user?.id)
+  const unfollowMutation = useUnfollowStoreMutation(store?.id, user?.id)
 
   const reviewSummaryQuery = usePublicReviewSummary({
     targetType: 'STORE',
@@ -153,7 +181,7 @@ export function StoreDetailPage() {
       navigate('/login', { state: { from: location } })
       return
     }
-    if (!store?.id || !isCustomer || openConversationMutation.isPending) return
+    if (!store?.id || !isCustomer || isOwnStore || openConversationMutation.isPending) return
     setChatError(null)
     openConversationMutation.mutate(store.id, {
       onSuccess: (res) => {
@@ -167,6 +195,47 @@ export function StoreDetailPage() {
       },
     })
   }
+
+  const isFollowing = Boolean(followStatusQuery.data?.following)
+  const isMutatingFollow = followMutation.isPending || unfollowMutation.isPending
+
+  const handleToggleFollow = async () => {
+    if (!isAuthenticated) {
+      navigate('/login', { state: { from: location } })
+      return
+    }
+    if (!store?.id || !isCustomer || isOwnStore || isMutatingFollow) return
+    setFollowFeedback(null)
+    try {
+      if (isFollowing) {
+        await unfollowMutation.mutateAsync()
+        setFollowFeedback({
+          type: 'success',
+          message: `Đã bỏ theo dõi ${store.storeName}.`,
+        })
+      } else {
+        await followMutation.mutateAsync()
+        setFollowFeedback({
+          type: 'success',
+          message: `Đã theo dõi ${store.storeName}.`,
+        })
+      }
+    } catch (err) {
+      setFollowFeedback({
+        type: 'error',
+        message: err?.message || 'Không thể cập nhật trạng thái theo dõi. Vui lòng thử lại.',
+      })
+    }
+  }
+
+  const followerCount = Math.max(
+    0,
+    Number(
+      followStatusQuery.data?.followerCount ??
+        followerCountQuery.data?.followerCount ??
+        0,
+    ),
+  )
 
   const reviewSummary = reviewSummaryQuery.data
   const totalReviews = Number(reviewSummary?.totalVisibleReviews ?? 0)
@@ -254,27 +323,62 @@ export function StoreDetailPage() {
 
                   {/* Shop Actions */}
                   <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:pt-3">
-                    {(!isAuthenticated || isCustomer) && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={openConversationMutation.isPending}
-                        onClick={handleChatWithStore}
-                        className="cursor-pointer gap-1.5"
-                      >
-                        {openConversationMutation.isPending ? (
-                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <MessageSquare className="size-4" aria-hidden="true" />
-                        )}
-                        Chat với Shop
+                    {isOwnStore ? (
+                      <Button asChild variant="outline" size="sm" className="cursor-pointer gap-1.5">
+                        <Link to="/seller/store">
+                          <ExternalLink className="size-4" aria-hidden="true" />
+                          Quản lý cửa hàng
+                        </Link>
                       </Button>
+                    ) : (
+                      <>
+                        {(!isAuthenticated || isCustomer) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isFollowing ? 'outline' : 'secondary'}
+                            disabled={
+                              isMutatingFollow ||
+                              (isAuthenticated && isCustomer && followStatusQuery.isLoading)
+                            }
+                            onClick={handleToggleFollow}
+                            aria-pressed={isFollowing}
+                            className="cursor-pointer gap-1.5"
+                          >
+                            {isMutatingFollow ? (
+                              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                            ) : isFollowing ? (
+                              <UserCheck className="size-4 text-primary" aria-hidden="true" />
+                            ) : (
+                              <UserPlus className="size-4" aria-hidden="true" />
+                            )}
+                            {isFollowing ? 'Đang theo dõi' : 'Theo dõi'}
+                          </Button>
+                        )}
+
+                        {(!isAuthenticated || isCustomer) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={openConversationMutation.isPending}
+                            onClick={handleChatWithStore}
+                            className="cursor-pointer gap-1.5"
+                          >
+                            {openConversationMutation.isPending ? (
+                              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <MessageSquare className="size-4" aria-hidden="true" />
+                            )}
+                            Chat với Shop
+                          </Button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
 
                 {/* Store Metrics & Public Contact Strip */}
-                <div className="grid grid-cols-2 gap-3 border-t border-border/60 py-4 text-xs sm:grid-cols-4 lg:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3 border-t border-border/60 py-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
                   <div className="flex items-center gap-2">
                     <Star
                       className={`size-4 shrink-0 ${
@@ -290,6 +394,16 @@ export function StoreDetailPage() {
                         {totalReviews > 0
                           ? `${averageRating.toFixed(1)}/5 (${formatMetricCount(totalReviews)})`
                           : 'Chưa có đánh giá'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Users className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-muted-foreground">Người theo dõi</p>
+                      <p className="truncate font-semibold text-foreground tabular-nums">
+                        {formatMetricCount(followerCount)}
                       </p>
                     </div>
                   </div>
@@ -343,6 +457,24 @@ export function StoreDetailPage() {
                   <Alert variant="destructive" className="mb-4">
                     <AlertCircle className="size-4" aria-hidden="true" />
                     <AlertDescription>{chatError}</AlertDescription>
+                  </Alert>
+                )}
+
+                {followFeedback && (
+                  <Alert
+                    variant={followFeedback.type === 'error' ? 'destructive' : 'default'}
+                    className={cn(
+                      'mb-4',
+                      followFeedback.type === 'success' &&
+                        'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+                    )}
+                  >
+                    {followFeedback.type === 'success' ? (
+                      <CheckCircle2 className="size-4" aria-hidden="true" />
+                    ) : (
+                      <AlertCircle className="size-4" aria-hidden="true" />
+                    )}
+                    <AlertDescription>{followFeedback.message}</AlertDescription>
                   </Alert>
                 )}
 
