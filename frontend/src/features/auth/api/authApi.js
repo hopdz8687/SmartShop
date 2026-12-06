@@ -35,4 +35,21 @@ export const authApi = {
     const { data } = await apiClient.put('/users/me/password', payload)
     return data
   },
+
+  async forgotPassword(payload) {
+    const { data } = await apiClient.post('/auth/forgot-password', payload)
+    return data
+  },
+
+  async verifyResetToken(token) {
+    const { data } = await apiClient.get('/auth/reset-password/verify', {
+      params: { token },
+    })
+    return data
+  },
+
+  async resetPassword(payload) {
+    const { data } = await apiClient.post('/auth/reset-password', payload)
+    return data
+  },
 }

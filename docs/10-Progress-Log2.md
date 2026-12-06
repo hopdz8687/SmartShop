@@ -1241,3 +1241,25 @@
 - **Kiểm tra đã thực hiện & kết quả:**
   - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: FORGOT-PASSWORD-03 – Frontend Forgot & Reset Password
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **API & Validation (`authApi.js`, `authSchemas.js`):** Bổ sung `forgotPassword`, `verifyResetToken`, `resetPassword` qua `apiClient`, cùng `forgotPasswordSchema` và `resetPasswordSchema` (Zod, mật khẩu 8–72 ký tự, không chỉ gồm khoảng trắng, khớp `confirmPassword`).
+  - **Pages (`ForgotPasswordPage.jsx`, `ResetPasswordPage.jsx`):**
+    - `ForgotPasswordPage`: sử dụng `AuthLayout`, React Hook Form + Zod, `useMutation`, chống double-submit khi đang gửi, hiển thị thông báo trung tính sau HTTP 200 (không tiết lộ email có tồn tại hay không), có link quay lại `/login`.
+    - `ResetPasswordPage`: đọc `token` từ URL và xóa khỏi thanh địa chỉ (`navigate(..., { replace: true })`), giữ token trong state cục bộ (không lưu storage/cache, không log/hiển thị), xác minh token qua `GET /auth/reset-password/verify`, xử lý thiếu/hết hạn/sai token, form dùng `PasswordInput` hiện/ẩn mật khẩu, gửi `POST /auth/reset-password` và điều hướng về `/login` khi thành công.
+  - **Login & Routing (`LoginPage.jsx`, `AppRouter.jsx`):** Thêm liên kết `"Quên mật khẩu?"` ở nhãn Mật khẩu và đăng ký `/forgot-password`, `/reset-password` dạng public routes (truy cập được cả khi đang đăng nhập).
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/auth/pages/ForgotPasswordPage.jsx`, `frontend/src/features/auth/pages/ResetPasswordPage.jsx`.
+  - Chỉnh sửa: `frontend/src/features/auth/api/authApi.js`, `frontend/src/features/auth/schemas/authSchemas.js`, `frontend/src/features/auth/pages/LoginPage.jsx`, `frontend/src/routes/AppRouter.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Phần chưa kiểm thử tự động / thực tế:**
+  - Chưa chạy kiểm thử trình duyệt E2E với Gmail SMTP thật (do chưa cấu hình SMTP credentials thật).
+- **Trạng thái:** COMPLETED – Awaiting owner review.
