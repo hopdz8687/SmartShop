@@ -117,7 +117,9 @@ export function RegisterPage() {
   }
 
   const inputBaseClass =
-    'h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-200 focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-600/12 disabled:opacity-60'
+    'h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-200 hover:border-slate-300 focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-600/12 disabled:opacity-60'
+  const iconBaseClass =
+    'pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-all duration-200 group-focus-within:scale-110 group-focus-within:text-blue-600'
   const passwordField = register('password')
   const passwordStrength = getPasswordStrength(passwordPreview)
 
@@ -148,10 +150,7 @@ export function RegisterPage() {
             Họ và tên
           </label>
           <div className="relative mt-1.5 group">
-            <User
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
-              aria-hidden="true"
-            />
+            <User className={iconBaseClass} aria-hidden="true" />
             <input
               id="register-fullName"
               type="text"
@@ -182,10 +181,7 @@ export function RegisterPage() {
             Email
           </label>
           <div className="relative mt-1.5 group">
-            <Mail
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
-              aria-hidden="true"
-            />
+            <Mail className={iconBaseClass} aria-hidden="true" />
             <input
               id="register-email"
               type="email"
@@ -217,10 +213,7 @@ export function RegisterPage() {
             <span className="text-xs font-normal text-slate-400">(tùy chọn)</span>
           </label>
           <div className="relative mt-1.5 group">
-            <Phone
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
-              aria-hidden="true"
-            />
+            <Phone className={iconBaseClass} aria-hidden="true" />
             <input
               id="register-phone"
               type="tel"
@@ -251,10 +244,7 @@ export function RegisterPage() {
             Mật khẩu
           </label>
           <div className="relative mt-1.5 group">
-            <Lock
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
-              aria-hidden="true"
-            />
+            <Lock className={iconBaseClass} aria-hidden="true" />
             <input
               id="register-password"
               type={showPassword ? 'text' : 'password'}
@@ -328,10 +318,7 @@ export function RegisterPage() {
             Xác nhận mật khẩu
           </label>
           <div className="relative mt-1.5 group">
-            <Lock
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
-              aria-hidden="true"
-            />
+            <Lock className={iconBaseClass} aria-hidden="true" />
             <input
               id="register-confirmPassword"
               type={showConfirmPassword ? 'text' : 'password'}
@@ -370,7 +357,7 @@ export function RegisterPage() {
         <button
           type="submit"
           disabled={registerMutation.isPending}
-          className="group relative mt-2 flex h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition-all duration-200 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-70"
+          className="group relative mt-2 flex h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-blue-600/35 active:scale-[0.97] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-70"
         >
           <span
             className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
@@ -385,7 +372,7 @@ export function RegisterPage() {
             <>
               <span>Đăng ký tài khoản</span>
               <ArrowRight
-                className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
                 aria-hidden="true"
               />
             </>

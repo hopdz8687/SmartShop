@@ -174,3 +174,82 @@ select {
     @apply font-sans;
   }
 }
+
+
+/* === SmartShop Auth — Midnight AI + Horizon Split Animations === */
+@keyframes auth-aurora {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(48px, -28px, 0) scale(1.14);
+    opacity: 0.9;
+  }
+}
+
+@keyframes auth-text-shimmer {
+  0% {
+    background-position: 0% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+@keyframes auth-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+@keyframes auth-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-auth-aurora {
+  animation: auth-aurora 9s ease-in-out infinite;
+}
+
+.animate-auth-aurora-slow {
+  animation: auth-aurora 11s ease-in-out infinite;
+}
+
+.animate-auth-text-shimmer {
+  background-size: 200% auto;
+  animation: auth-text-shimmer 6s linear infinite;
+}
+
+.animate-auth-shake {
+  animation: auth-shake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.animate-auth-fade-up {
+  animation: auth-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-auth-aurora,
+  .animate-auth-aurora-slow,
+  .animate-auth-text-shimmer,
+  .animate-auth-shake,
+  .animate-auth-fade-up {
+    animation: none !important;
+  }
+}
