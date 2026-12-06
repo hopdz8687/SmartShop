@@ -3,17 +3,21 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle2, Loader2, LogIn } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+} from 'lucide-react'
 import { AuthLayout } from '@/components/layout/AuthLayout'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardFooter } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { PasswordInput } from '@/features/auth/components/PasswordInput'
 import { authApi } from '@/features/auth/api/authApi'
 import { loginSchema } from '@/features/auth/schemas/authSchemas'
 import { useAuth } from '@/hooks/useAuth'
+import { cn } from '@/lib/utils'
 
 function getLoginErrorMessage(error) {
   if (error?.status === 401 || error?.errorCode === 'INVALID_CREDENTIALS') {
@@ -30,6 +34,9 @@ export function LoginPage() {
   const location = useLocation()
   const { setSession } = useAuth()
   const [serverError, setServerError] = useState('')
+  const [shakeKey, setShakeKey] = useState(0)
+  const [showPassword, setShowPassword] = useState(false)
+  const [capsLockOn, setCapsLockOn] = useState(false)
 
   const registeredEmail = location.state?.registeredEmail || ''
   const redirectTarget = location.state?.from?.pathname || '/account'
@@ -63,8 +70,15 @@ export function LoginPage() {
         }
       }
       setServerError(getLoginErrorMessage(error))
+      setShakeKey((prev) => prev + 1)
     },
   })
+
+  const handleKeyEvent = (event) => {
+    if (typeof event.getModifierState === 'function') {
+      setCapsLockOn(event.getModifierState('CapsLock'))
+    }
+  }
 
   const onSubmit = (values) => {
     setServerError('')
@@ -76,94 +90,158 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      title="Đăng nhập SmartShop"
-      subtitle="Chào mừng bạn quay trở lại. Nhập thông tin tài khoản để tiếp tục."
+      activeTab="login"
+      title="Chào mừng trở lại"
+      subtitle="Nhập tài khoản để tiếp tục mua sắm và theo dõi đơn hàng."
     >
-      <Card className="shadow-sm border-border/80">
-        <form onSubmit={handleSubmit(onSubmit)} noValidate>
-          <CardContent className="space-y-4 pt-6">
-            {registeredEmail ? (
-              <Alert className="border-green-200 bg-green-50 text-green-900">
-                <CheckCircle2 className="size-4 text-green-600" aria-hidden="true" />
-                <AlertDescription>
-                  Đăng ký thành công! Vui lòng đăng nhập bằng tài khoản vừa tạo.
-                </AlertDescription>
-              </Alert>
-            ) : null}
+      {registeredEmail ? (
+        <div
+          role="status"
+          className="mt-5 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-3 text-sm text-emerald-800"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+          <span>Đăng ký thành công! Vui lòng đăng nhập bằng tài khoản vừa tạo.</span>
+        </div>
+      ) : null}
 
-            {serverError ? (
-              <Alert variant="destructive">
-                <AlertCircle className="size-4" aria-hidden="true" />
-                <AlertDescription>{serverError}</AlertDescription>
-              </Alert>
-            ) : null}
+      {serverError ? (
+        <div
+          key={shakeKey}
+          role="alert"
+          className="animate-auth-shake mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50/90 px-3.5 py-3 text-sm text-red-700"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+          <span>{serverError}</span>
+        </div>
+      ) : null}
 
-            <div className="space-y-2">
-              <Label htmlFor="login-email">Email</Label>
-              <Input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                placeholder="name@example.com"
-                aria-invalid={Boolean(errors.email)}
-                {...register('email')}
-              />
-              {errors.email ? (
-                <p className="text-xs font-medium text-destructive" role="alert">
-                  {errors.email.message}
-                </p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="login-password">Mật khẩu</Label>
-              <PasswordInput
-                id="login-password"
-                autoComplete="current-password"
-                placeholder="Nhập mật khẩu"
-                aria-invalid={Boolean(errors.password)}
-                {...register('password')}
-              />
-              {errors.password ? (
-                <p className="text-xs font-medium text-destructive" role="alert">
-                  {errors.password.message}
-                </p>
-              ) : null}
-            </div>
-          </CardContent>
-
-          <CardFooter className="flex flex-col gap-4 pt-2">
-            <Button
-              type="submit"
-              size="lg"
-              className="w-full h-11 font-semibold cursor-pointer"
+      <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
+        {/* Email */}
+        <div>
+          <label
+            htmlFor="login-email"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Email
+          </label>
+          <div className="relative mt-1.5 group">
+            <Mail
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
+              aria-hidden="true"
+            />
+            <input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              placeholder="ban@email.com"
               disabled={loginMutation.isPending}
-            >
-              {loginMutation.isPending ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  Đang đăng nhập...
-                </>
-              ) : (
-                <>
-                  <LogIn className="size-4" aria-hidden="true" />
-                  Đăng nhập
-                </>
+              aria-invalid={Boolean(errors.email)}
+              className={cn(
+                'h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-200 focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-600/12 disabled:opacity-60',
+                errors.email && 'border-red-400 focus:border-red-500 focus:ring-red-500/15',
               )}
-            </Button>
-
-            <p className="text-center text-sm text-muted-foreground">
-              Chưa có tài khoản?{' '}
-              <Link
-                to="/register"
-                className="font-semibold text-primary hover:underline underline-offset-4"
-              >
-                Đăng ký tài khoản Customer
-              </Link>
+              {...register('email')}
+            />
+          </div>
+          {errors.email ? (
+            <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+              {errors.email.message}
             </p>
-          </CardFooter>
-        </form>
-      </Card>
+          ) : null}
+        </div>
+
+        {/* Password */}
+        <div>
+          <label
+            htmlFor="login-password"
+            className="block text-sm font-medium text-slate-700"
+          >
+            Mật khẩu
+          </label>
+          <div className="relative mt-1.5 group">
+            <Lock
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-blue-600"
+              aria-hidden="true"
+            />
+            <input
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
+              placeholder="Nhập mật khẩu"
+              disabled={loginMutation.isPending}
+              aria-invalid={Boolean(errors.password)}
+              onKeyUp={handleKeyEvent}
+              onKeyDown={handleKeyEvent}
+              className={cn(
+                'h-11 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-200 focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-600/12 disabled:opacity-60',
+                errors.password && 'border-red-400 focus:border-red-500 focus:ring-red-500/15',
+              )}
+              {...register('password')}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Eye className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
+          {errors.password ? (
+            <p className="mt-1.5 text-xs font-medium text-red-600" role="alert">
+              {errors.password.message}
+            </p>
+          ) : null}
+
+          {capsLockOn ? (
+            <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-amber-600">
+              <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              Phím Caps Lock đang bật
+            </p>
+          ) : null}
+        </div>
+
+        {/* Submit Button with Shimmer */}
+        <button
+          type="submit"
+          disabled={loginMutation.isPending}
+          className="group relative mt-2 flex h-11 w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition-all duration-200 hover:shadow-lg hover:shadow-blue-600/30 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          <span
+            className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full"
+            aria-hidden="true"
+          />
+          {loginMutation.isPending ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>Đang đăng nhập...</span>
+            </>
+          ) : (
+            <>
+              <span>Đăng nhập</span>
+              <ArrowRight
+                className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </>
+          )}
+        </button>
+      </form>
+
+      <p className="mt-6 text-center text-sm text-slate-500">
+        Chưa có tài khoản?{' '}
+        <Link
+          to="/register"
+          className="font-semibold text-blue-600 transition-colors hover:text-blue-700 hover:underline"
+        >
+          Đăng ký ngay
+        </Link>
+      </p>
     </AuthLayout>
   )
 }

@@ -847,3 +847,55 @@
 - **Vấn đề còn tồn tại:**
   - Chưa kiểm thử trực quan trên trình duyệt live với dữ liệu ảnh đa tỷ lệ và các tin nhắn thực tế trên desktop/mobile.
 - **Trạng thái:** Awaiting owner review.
+
+---
+
+### TASK: AUTH-UI-UPGRADE-01 – Integrate Midnight AI + Trust Design
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Audit luồng xác thực hiện tại (`authApi.js`, `authSchemas.js`, `useAuth.js`, `App.jsx`, `AuthLayout.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`) và đối chiếu **STYLE 3 – MIDNIGHT AI + TRUST** trong `docs/maugiaodien/smartshop_minimal_luxury_dark_4_styles.html`:
+    - Hệ thống hiện tại chỉ có `/login`, `/register` và `/account` (chưa có `/forgot-password`, `/terms`, `/privacy`).
+    - Bảo toàn hoàn toàn `authApi.login`, `authApi.register`, `loginSchema`, `registerSchema`, `useAuth().setSession`, xử lý `fieldErrors`/`EMAIL_ALREADY_EXISTS`, và redirect theo `location.state?.from?.pathname || '/account'`.
+  - Cập nhật `frontend/src/index.css`: thêm keyframes và helper classes (`auth-aurora`, `auth-marquee`, `auth-shake`, `auth-fade-up`, `.auth-marquee-mask`, `.auth-grid-bg`) kèm `@media (prefers-reduced-motion: reduce)`.
+  - Nâng cấp `frontend/src/components/layout/AuthLayout.jsx` theo STYLE 3:
+    - Desktop 2 cột: cột trái Midnight xanh đen (`#060B18`) với grid background, aurora glow, cursor spotlight, Bento Showcase (Trợ lý mua sắm AI, Video Reels, Tin nhắn & Đơn hàng) và marquee; không dùng các số liệu quảng cáo chưa xác minh.
+    - Mobile: header tối gọn bên trên, form trắng bên dưới (`min-h-dvh`, `overflow-x-hidden`, padding đáy an toàn cho bàn phím), bộ chuyển tab `Đăng nhập` / `Đăng ký`.
+  - Nâng cấp `frontend/src/features/auth/pages/LoginPage.jsx` và `RegisterPage.jsx`:
+    - Input có icon, trạng thái focus rõ ràng, ẩn/hiện mật khẩu, cảnh báo Caps Lock, banner lỗi có hiệu ứng rung, nút submit có loading state + shimmer, và thanh đo độ mạnh mật khẩu hỗ trợ UI trên `RegisterPage` (không thay thế validation Zod/Backend).
+- **File đã chỉnh sửa:**
+  - `frontend/src/index.css`
+  - `frontend/src/components/layout/AuthLayout.jsx`
+  - `frontend/src/features/auth/pages/LoginPage.jsx`
+  - `frontend/src/features/auth/pages/RegisterPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `2.16s`).
+  - `git diff --check -- frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng đăng nhập, đăng ký, redirect theo role và kiểm tra responsive trên thiết bị di động thực tế.
+- **Trạng thái:** Awaiting owner review.
+
+---
+
+### TASK: AUTH-UI-UPGRADE-01-FIX – Unify Desktop Authentication Layout
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - Kiểm tra router thực tế tại `frontend/src/routes/AppRouter.jsx`: xác nhận route Video Reels là `/videos` (`VideoFeedPage`).
+  - Thống nhất bố cục `frontend/src/components/layout/AuthLayout.jsx` trên mọi kích thước màn hình (Mobile, Tablet, Laptop, Desktop) theo chuẩn giao diện mobile đã được duyệt:
+    - Bỏ hoàn toàn cột giới thiệu bên trái trên desktop (`<aside>` 2 cột cũ).
+    - Sử dụng một Header Midnight đồng nhất (`#060B18`, `auth-grid-bg`, hiệu ứng aurora): logo SmartShop bên trái, slogan và mô tả ngắn bên dưới; bỏ nhãn `AI COMMERCE` và thay bằng liên kết `Khám phá Video Reels` trỏ tới `/videos` ở góc phải.
+    - Khối form nền trắng bo tròn góc trên (`-mt-6 rounded-t-[28px]`) căn giữa theo chiều ngang với `max-w-[540px]`, giữ nguyên tab chuyển `Đăng nhập` / `Đăng ký`, typography, khoảng cách cân đối và chống scroll ngang (`min-h-dvh w-full overflow-x-hidden`).
+  - Giữ nguyên hoàn toàn logic xác thực, validation, `LoginPage.jsx` và `RegisterPage.jsx`.
+- **File đã chỉnh sửa:**
+  - `frontend/src/components/layout/AuthLayout.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `4 warnings` (pre-existing ở các file khác).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công trong `1.96s`).
+  - `git diff --check -- frontend` và `git diff --check -- docs/10-Progress-Log2.md`: exit code `0`.
+- **Vấn đề còn tồn tại:**
+  - Chưa chạy kiểm thử trực quan trên trình duyệt live ở các kích thước `390px`, `768px`, `1366px`, `1920px` và kiểm thử E2E đăng nhập/đăng ký với backend live.
+- **Trạng thái:** Awaiting owner review.
