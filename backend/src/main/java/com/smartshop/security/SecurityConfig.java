@@ -100,6 +100,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/seller/**").hasRole("SELLER")
                 .requestMatchers(HttpMethod.GET, "/api/v1/shipping-providers").hasAnyRole("SELLER", "ADMIN")
                 .requestMatchers("/api/v1/users/me", "/api/v1/users/me/avatar", "/api/v1/users/me/password").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/v1/users/{userId}/follow").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/users/{userId}/follow").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers("/api/v1/account/email-verification/**").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers("/api/v1/account/email-change/**").hasAnyRole("CUSTOMER", "SELLER", "ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/v1/videos").hasAnyRole("CUSTOMER", "SELLER")

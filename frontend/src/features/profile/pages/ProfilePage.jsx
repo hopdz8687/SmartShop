@@ -1,16 +1,23 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Film, LayoutGrid, UserX } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useOpenConversationMutation } from '@/features/chat/hooks/useChat'
 import { EditProfileDialog } from '@/features/profile/components/EditProfileDialog'
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
 import { ProfilePostsTab } from '@/features/profile/components/ProfilePostsTab'
 import { ProfileVideosTab } from '@/features/profile/components/ProfileVideosTab'
-import { usePublicProfileQuery } from '@/features/profile/hooks/useProfile'
+import {
+  useFollowUserMutation,
+  usePublicProfileQuery,
+  useUnfollowUserMutation,
+} from '@/features/profile/hooks/useProfile'
+import { GuestLoginPromptDialog } from '@/features/video/components/GuestLoginPromptDialog'
+import { useAuth } from '@/hooks/useAuth'
 
 function ProfileHeaderSkeleton() {
   return (
@@ -37,15 +44,86 @@ function ProfileHeaderSkeleton() {
 
 export function ProfilePage() {
   const { userId } = useParams()
+  const navigate = useNavigate()
+  const { isAuthenticated } = useAuth()
   const numericId = Number(userId)
   const isInvalidId = !Number.isInteger(numericId) || numericId <= 0
 
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [activeTab, setActiveTab] = useState('posts')
+  const [guestPromptAction, setGuestPromptAction] = useState(null)
+  const [followError, setFollowError] = useState(null)
+  const [messageError, setMessageError] = useState(null)
+
   const profileQuery = usePublicProfileQuery(userId)
+  const followMutation = useFollowUserMutation(userId)
+  const unfollowMutation = useUnfollowUserMutation(userId)
+  const openConversationMutation = useOpenConversationMutation()
+
   const profile = profileQuery.data
   const statusCode = profileQuery.error?.status
   const canEditOwnProfile = Boolean(profile?.isOwnProfile)
+  const isFollowPending = followMutation.isPending || unfollowMutation.isPending
+
+  const handleFollow = () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('theo dõi người dùng này')
+      return
+    }
+    if (!profile?.id || profile.isOwnProfile || isFollowPending) return
+    setFollowError(null)
+    setMessageError(null)
+    followMutation.mutate(undefined, {
+      onError: (err) => {
+        setFollowError(err?.message || 'Không thể theo dõi người dùng. Vui lòng thử lại.')
+      },
+    })
+  }
+
+  const handleUnfollow = () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('bỏ theo dõi người dùng này')
+      return
+    }
+    if (!profile?.id || profile.isOwnProfile || isFollowPending) return
+    setFollowError(null)
+    setMessageError(null)
+    unfollowMutation.mutate(undefined, {
+      onError: (err) => {
+        setFollowError(err?.message || 'Không thể bỏ theo dõi người dùng. Vui lòng thử lại.')
+      },
+    })
+  }
+
+  const handleMessage = () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('nhắn tin với người dùng này')
+      return
+    }
+    if (!profile?.id || profile.isOwnProfile || !profile.canMessage || openConversationMutation.isPending) {
+      return
+    }
+    setFollowError(null)
+    setMessageError(null)
+    openConversationMutation.mutate(
+      {
+        senderIdentityType: 'USER',
+        targetIdentityType: 'USER',
+        targetId: profile.id,
+      },
+      {
+        onSuccess: (res) => {
+          const convId = res?.data?.id
+          navigate(convId ? `/messages?conversationId=${convId}` : '/messages', {
+            state: { initialConversation: res?.data || null },
+          })
+        },
+        onError: (err) => {
+          setMessageError(err?.message || 'Không thể mở cuộc trò chuyện. Vui lòng thử lại.')
+        },
+      },
+    )
+  }
 
   return (
     <AppShell>
@@ -98,9 +176,17 @@ export function ProfilePage() {
             <>
               <ProfileHeader
                 profile={profile}
+                isAuthenticated={isAuthenticated}
                 onEditProfile={
                   canEditOwnProfile ? () => setEditDialogOpen(true) : undefined
                 }
+                onFollow={handleFollow}
+                onUnfollow={handleUnfollow}
+                isFollowPending={isFollowPending}
+                followError={followError}
+                onMessage={handleMessage}
+                isMessagePending={openConversationMutation.isPending}
+                messageError={messageError}
               />
 
               {/* Profile Content Tabs */}
@@ -173,6 +259,11 @@ export function ProfilePage() {
           )
         )}
       </div>
+      <GuestLoginPromptDialog
+        open={Boolean(guestPromptAction)}
+        actionLabel={guestPromptAction || 'tương tác với trang cá nhân'}
+        onClose={() => setGuestPromptAction(null)}
+      />
     </AppShell>
   )
 }

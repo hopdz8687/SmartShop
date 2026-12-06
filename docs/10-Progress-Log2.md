@@ -1534,3 +1534,30 @@
   - Chưa chạy browser test trực quan trên trình duyệt live.
 - **Hạn chế còn lại:** Chưa có nút Follow/Nhắn tin (`PROFILE-05`), danh sách Followers/Following (`PROFILE-06`), điều hướng tác giả toàn hệ thống (`PROFILE-07`).
 - **Trạng thái:** `PROFILE-04 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-05 – FOLLOW / UNFOLLOW USER + MESSAGE
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Triển khai chức năng Follow / Unfollow người dùng (`POST`/`DELETE /api/v1/users/{userId}/follow`) và nút **Nhắn tin** (`USER <-> USER`) trên trang cá nhân `/users/:userId`.
+- **Backend API & DTO (`ProfileController.java`, `ProfileService.java`, `UserFollowRepository.java`, `UserFollowStatusResponse.java`, `SecurityConfig.java`):**
+  - Tạo `UserFollowStatusResponse` (`targetUserId`, `followingByMe`, `followerCount`).
+  - Thêm `insertIgnore(...)` (`INSERT IGNORE INTO user_follows ...`) và `deleteByFollowerUserIdAndFollowingUserId(...)` trong `UserFollowRepository` (tái sử dụng entity `UserFollow` và bảng `user_follows` từ `V22`).
+  - `ProfileService.followUser` & `unfollowUser`: lấy `actorUserId` từ JWT, kiểm tra cả actor và target đều `ACTIVE` và chưa soft-delete (target không hợp lệ trả `404`), chặn tự follow/unfollow chính mình (`409 CANNOT_FOLLOW_SELF`), đảm bảo idempotent và xử lý an toàn concurrent follow qua `INSERT IGNORE`, tính `followerCount` từ DB sau thao tác.
+  - `SecurityConfig`: yêu cầu role `CUSTOMER`, `SELLER`, `ADMIN` cho `POST` và `DELETE` `/api/v1/users/{userId}/follow`, giữ nguyên các route `/users/me*`, `/users/{userId}/profile`, `/users/{userId}/videos`.
+- **Frontend (`profileApi.js`, `useProfile.js`, `ProfileHeader.jsx`, `ProfilePage.jsx`):**
+  - Thêm `profileApi.followUser`, `profileApi.unfollowUser` và `useFollowUserMutation(userId)`, `useUnfollowUserMutation(userId)` cập nhật `profileKeys.detail(userId)` theo `followingByMe` và `followerCount` từ backend (không tự cộng/trừ tay, giữ nguyên các field khác).
+  - `ProfileHeader.jsx`:
+    - Hồ sơ chính mình: giữ nguyên nút `Chỉnh sửa hồ sơ`, không hiện Follow/Nhắn tin.
+    - Hồ sơ người khác: hiện nút `Theo dõi` / `Đang theo dõi` (disable + spinner khi pending, cố định `min-w-[132px]` tránh nhảy layout) và nút `Nhắn tin` (hiển thị với Guest hoặc khi `profile.canMessage === true`).
+  - Guest UI: bấm `Theo dõi` hoặc `Nhắn tin` mở `GuestLoginPromptDialog` (điều hướng về `/login` kèm `state.from` để quay lại trang cá nhân sau đăng nhập), không gọi API 401.
+  - Nút `Nhắn tin` (khi đã đăng nhập & `canMessage === true`): gọi `useOpenConversationMutation()` với `{ senderIdentityType: 'USER', targetIdentityType: 'USER', targetId: profile.id }` và điều hướng sang `/messages?conversationId=${conversationId}` kèm `state: { initialConversation }`.
+- **Kiểm tra đã chạy & kết quả:**
+  - `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=UserFollowIntegrationTest,PublicProfileIntegrationTest,SocialProfileEditIntegrationTest,PublicUserVideosIntegrationTest,ChatIntegrationTest"`: **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - Chưa chạy browser test trực quan trên trình duyệt live.
+- **Hạn chế còn lại:** Chưa triển khai danh sách Followers / Following (`PROFILE-06`), điều hướng tác giả toàn hệ thống (`PROFILE-07`).
+- **Trạng thái:** `PROFILE-05 – Completed – Awaiting Review`.

@@ -51,3 +51,53 @@ export function useUpdateSocialProfileMutation(userId) {
     },
   })
 }
+
+export function useFollowUserMutation(userId) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async () => {
+      const res = await profileApi.followUser(Number(userId))
+      return res.data
+    },
+    onSuccess: (statusData) => {
+      if (statusData) {
+        queryClient.setQueryData(profileKeys.detail(userId), (prev) =>
+          prev
+            ? {
+                ...prev,
+                followingByMe: Boolean(statusData.followingByMe),
+                followerCount: Number(statusData.followerCount ?? prev.followerCount ?? 0),
+              }
+            : prev,
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: profileKeys.detail(userId) })
+    },
+  })
+}
+
+export function useUnfollowUserMutation(userId) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async () => {
+      const res = await profileApi.unfollowUser(Number(userId))
+      return res.data
+    },
+    onSuccess: (statusData) => {
+      if (statusData) {
+        queryClient.setQueryData(profileKeys.detail(userId), (prev) =>
+          prev
+            ? {
+                ...prev,
+                followingByMe: Boolean(statusData.followingByMe),
+                followerCount: Number(statusData.followerCount ?? prev.followerCount ?? 0),
+              }
+            : prev,
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: profileKeys.detail(userId) })
+    },
+  })
+}

@@ -2,12 +2,15 @@ package com.smartshop.modules.profile.controller;
 
 import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.profile.dto.PublicUserProfileResponse;
+import com.smartshop.modules.profile.dto.UserFollowStatusResponse;
 import com.smartshop.modules.profile.service.ProfileService;
 import com.smartshop.security.CustomUserDetails;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,5 +42,25 @@ public class ProfileController {
             viewerHasChatRole
         );
         return ResponseEntity.ok(ApiResponse.ok("Public profile retrieved", response));
+    }
+
+    @PostMapping("/{userId:\\d+}/follow")
+    public ResponseEntity<ApiResponse<UserFollowStatusResponse>> followUser(
+        @PathVariable("userId") Long userId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        UserFollowStatusResponse response = profileService.followUser(actorUserId, userId);
+        return ResponseEntity.ok(ApiResponse.ok("Followed user", response));
+    }
+
+    @DeleteMapping("/{userId:\\d+}/follow")
+    public ResponseEntity<ApiResponse<UserFollowStatusResponse>> unfollowUser(
+        @PathVariable("userId") Long userId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long actorUserId = currentUser != null ? currentUser.getUserId() : null;
+        UserFollowStatusResponse response = profileService.unfollowUser(actorUserId, userId);
+        return ResponseEntity.ok(ApiResponse.ok("Unfollowed user", response));
     }
 }

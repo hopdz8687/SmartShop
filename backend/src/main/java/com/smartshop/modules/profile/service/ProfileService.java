@@ -1,7 +1,9 @@
 package com.smartshop.modules.profile.service;
 
+import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.profile.dto.PublicUserProfileResponse;
+import com.smartshop.modules.profile.dto.UserFollowStatusResponse;
 import com.smartshop.modules.profile.repository.UserFollowRepository;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.repository.SocialPostRepository;
@@ -9,6 +11,7 @@ import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
 import com.smartshop.modules.video.repository.VideoRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -70,5 +73,42 @@ public class ProfileService {
             .canMessage(canMessage)
             .createdAt(target.getCreatedAt())
             .build();
+    }
+
+    @Transactional
+    public UserFollowStatusResponse followUser(Long actorUserId, Long targetUserId) {
+        validateFollowParticipants(actorUserId, targetUserId);
+        userFollowRepository.insertIgnore(actorUserId, targetUserId);
+        long followerCount = userFollowRepository.countByFollowingUserId(targetUserId);
+        return UserFollowStatusResponse.builder()
+            .targetUserId(targetUserId)
+            .followingByMe(true)
+            .followerCount(followerCount)
+            .build();
+    }
+
+    @Transactional
+    public UserFollowStatusResponse unfollowUser(Long actorUserId, Long targetUserId) {
+        validateFollowParticipants(actorUserId, targetUserId);
+        userFollowRepository.deleteByFollowerUserIdAndFollowingUserId(actorUserId, targetUserId);
+        long followerCount = userFollowRepository.countByFollowingUserId(targetUserId);
+        return UserFollowStatusResponse.builder()
+            .targetUserId(targetUserId)
+            .followingByMe(false)
+            .followerCount(followerCount)
+            .build();
+    }
+
+    private void validateFollowParticipants(Long actorUserId, Long targetUserId) {
+        if (actorUserId == null) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication is required");
+        }
+        userRepository.findByIdAndStatusAndDeletedAtIsNull(actorUserId, UserStatus.ACTIVE)
+            .orElseThrow(() -> new BusinessException(HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVE", "Account is not active"));
+        userRepository.findByIdAndStatusAndDeletedAtIsNull(targetUserId, UserStatus.ACTIVE)
+            .orElseThrow(() -> new ResourceNotFoundException("USER_NOT_FOUND", "User not found"));
+        if (actorUserId.equals(targetUserId)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "CANNOT_FOLLOW_SELF", "You cannot follow yourself");
+        }
     }
 }

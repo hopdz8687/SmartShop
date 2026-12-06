@@ -1,5 +1,15 @@
 import { useState } from 'react'
-import { Calendar, Pencil, User } from 'lucide-react'
+import {
+  AlertCircle,
+  Calendar,
+  Loader2,
+  MessageCircle,
+  Pencil,
+  User,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
@@ -31,12 +41,26 @@ function getInitials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-export function ProfileHeader({ profile, onEditProfile }) {
+export function ProfileHeader({
+  profile,
+  isAuthenticated = false,
+  onEditProfile,
+  onFollow,
+  onUnfollow,
+  isFollowPending = false,
+  followError = null,
+  onMessage,
+  isMessagePending = false,
+  messageError = null,
+}) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null)
   const trimmedAvatar = profile?.avatarUrl?.trim()
   const showAvatarImage = Boolean(trimmedAvatar) && failedAvatarUrl !== trimmedAvatar
   const joinedLabel = formatJoinedDate(profile?.createdAt)
   const canEditOwnProfile = Boolean(profile?.isOwnProfile && onEditProfile)
+  const showOtherActions = Boolean(profile && !profile.isOwnProfile)
+  const showMessageButton = showOtherActions && (!isAuthenticated || Boolean(profile?.canMessage))
+  const actionError = followError || messageError
 
   const stats = [
     { label: 'Bài đăng', value: profile?.postCount ?? 0 },
@@ -127,7 +151,66 @@ export function ProfileHeader({ profile, onEditProfile }) {
                 Chỉnh sửa hồ sơ
               </Button>
             )}
+
+            {showOtherActions && (
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={profile.followingByMe ? 'outline' : 'default'}
+                  disabled={isFollowPending}
+                  onClick={profile.followingByMe ? onUnfollow : onFollow}
+                  aria-label={
+                    profile.followingByMe
+                      ? `Bỏ theo dõi ${profile.fullName}`
+                      : `Theo dõi ${profile.fullName}`
+                  }
+                  className={`min-w-[132px] flex-1 cursor-pointer gap-1.5 rounded-xl font-semibold sm:flex-initial ${
+                    profile.followingByMe
+                      ? 'border-slate-300 bg-white text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-600'
+                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                >
+                  {isFollowPending ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : profile.followingByMe ? (
+                    <UserCheck className="size-4" aria-hidden="true" />
+                  ) : (
+                    <UserPlus className="size-4" aria-hidden="true" />
+                  )}
+                  <span>{profile.followingByMe ? 'Đang theo dõi' : 'Theo dõi'}</span>
+                </Button>
+
+                {showMessageButton && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isMessagePending}
+                    onClick={onMessage}
+                    aria-label={`Nhắn tin cho ${profile.fullName}`}
+                    className="flex-1 cursor-pointer gap-1.5 rounded-xl border-slate-200 bg-white font-semibold text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-initial"
+                  >
+                    {isMessagePending ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <MessageCircle className="size-4" aria-hidden="true" />
+                    )}
+                    <span>Nhắn tin</span>
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
+
+          {actionError && (
+            <Alert variant="destructive" className="border-red-200 bg-red-50 py-2 text-red-800">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              <AlertDescription className="text-xs text-current/90">
+                {actionError}
+              </AlertDescription>
+            </Alert>
+          )}
 
           {profile?.bio ? (
             <p className="max-w-2xl whitespace-pre-line text-sm leading-relaxed text-slate-700">
