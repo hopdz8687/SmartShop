@@ -283,6 +283,8 @@ export function AiAssistantPage() {
                   <AiMessageBubble
                     key={msg.id}
                     message={msg}
+                    userAvatarUrl={user?.avatarUrl}
+                    userName={user?.fullName}
                     followUpSuggestions={
                       index === messages.length - 1
                         ? latestFollowUpSuggestions

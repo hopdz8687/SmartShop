@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   CornerDownRight,
@@ -22,11 +23,14 @@ function formatTime(value) {
 
 export function AiMessageBubble({
   message,
+  userAvatarUrl = null,
+  userName = '',
   followUpSuggestions = [],
   onSelectSuggestion,
   suggestionsDisabled = false,
 }) {
   const prefersReducedMotion = useReducedMotion()
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const isUser = message.role === 'user'
   const products = Array.isArray(message.products) ? message.products : null
   const filters = message.appliedFilters
@@ -64,12 +68,21 @@ export function AiMessageBubble({
             {formatTime(message.createdAt)}
           </span>
         </div>
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-primary ring-1 ring-primary/15"
-        >
-          <User className="size-4" />
-        </span>
+        {userAvatarUrl && !avatarFailed ? (
+          <img
+            src={userAvatarUrl}
+            alt={userName || 'Bạn'}
+            onError={() => setAvatarFailed(true)}
+            className="mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
+          />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-primary ring-1 ring-primary/15"
+          >
+            <User className="size-4" />
+          </span>
+        )}
       </motion.div>
     )
   }

@@ -7,12 +7,12 @@ import {
 
 export function ProductCard({ product }) {
   return (
-    <article className="group flex flex-col rounded-xl border border-border/80 bg-card shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md">
+    <article className="group flex flex-col rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-xs transition-all hover:border-blue-200 hover:shadow-md sm:p-4">
       <Link
         to={`/products/${product.id}`}
-        className="block flex-1 rounded-t-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex flex-1 flex-col rounded-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <div className="flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-t-xl bg-muted/30 p-2">
+        <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-slate-50 p-2.5 sm:p-3">
           {product.primaryImageUrl ? (
             <img
               src={product.primaryImageUrl}
@@ -21,45 +21,45 @@ export function ProductCard({ product }) {
               className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
             />
           ) : (
-            <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+            <div className="flex h-full w-full items-center justify-center text-muted-foreground/45">
               <Package className="size-10" aria-hidden="true" />
             </div>
           )}
         </div>
 
-        <div className="space-y-2 p-4 pb-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground">
+        <div className="mt-2.5 flex flex-1 flex-col space-y-1.5 sm:mt-3 sm:space-y-2">
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <span className="max-w-[65%] truncate rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 sm:px-2 sm:text-xs">
               {product.categoryName}
             </span>
             {product.brand && (
-              <span className="truncate text-[11px] text-muted-foreground">
+              <span className="min-w-0 truncate text-[11px] text-slate-500 sm:text-xs">
                 {product.brand}
               </span>
             )}
           </div>
 
-          <h2 className="line-clamp-2 min-h-[2.5rem] text-sm font-semibold text-foreground group-hover:text-primary">
+          <h2 className="line-clamp-2 min-h-[2.25rem] text-xs leading-snug font-medium text-slate-900 group-hover:text-blue-600 sm:min-h-[2.5rem] sm:text-sm">
             {product.name}
           </h2>
 
-          <p className="text-base font-bold text-primary">
+          <p className="pt-0.5 text-sm leading-snug font-bold break-words text-blue-600 sm:text-base">
             {formatPriceRange(product.minPrice, product.maxPrice)}
           </p>
 
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div className="mt-auto flex items-center justify-between gap-1.5 pt-1 text-[11px] text-slate-500 sm:text-xs">
             <span className="inline-flex min-w-0 items-center gap-1 truncate">
               <Star
-                className={`size-3.5 shrink-0 ${
+                className={`size-3 shrink-0 sm:size-3.5 ${
                   product.reviewCount > 0
                     ? 'fill-amber-400 text-amber-400'
-                    : 'text-muted-foreground/45'
+                    : 'text-slate-300'
                 }`}
                 aria-hidden="true"
               />
               {product.reviewCount > 0 ? (
                 <span className="truncate tabular-nums">
-                  <span className="font-semibold text-foreground">
+                  <span className="font-semibold text-slate-800">
                     {Number(product.averageRating || 0).toFixed(1)}
                   </span>{' '}
                   ({formatMetricCount(product.reviewCount)})
@@ -71,24 +71,24 @@ export function ProductCard({ product }) {
             <span className="shrink-0 tabular-nums">
               {product.soldCount > 0
                 ? `Đã bán ${formatMetricCount(product.soldCount)}`
-                : 'Chưa có lượt bán'}
+                : 'Mới mở bán'}
             </span>
           </div>
         </div>
       </Link>
 
-      <div className="border-t border-border/50 px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="mt-2.5 border-t border-slate-100 pt-2 text-[11px] text-slate-500 sm:mt-3 sm:pt-2.5 sm:text-xs">
         {product.storeId ? (
           <Link
             to={`/stores/${product.storeId}`}
-            className="inline-flex max-w-full items-center gap-1.5 truncate transition-colors hover:text-primary hover:underline"
+            className="inline-flex max-w-full items-center gap-1.5 truncate transition-colors hover:text-blue-600 hover:underline"
           >
-            <Store className="size-3.5 shrink-0" aria-hidden="true" />
+            <Store className="size-3 shrink-0 sm:size-3.5" aria-hidden="true" />
             <span className="truncate">{product.storeName}</span>
           </Link>
         ) : (
           <span className="inline-flex max-w-full items-center gap-1.5 truncate">
-            <Store className="size-3.5 shrink-0" aria-hidden="true" />
+            <Store className="size-3 shrink-0 sm:size-3.5" aria-hidden="true" />
             <span className="truncate">{product.storeName}</span>
           </span>
         )}

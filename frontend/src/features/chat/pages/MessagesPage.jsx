@@ -82,46 +82,44 @@ export function MessagesPage() {
   }
 
   return (
-    <AppShell>
-      <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-        <div className="grid h-[calc(100vh-9.5rem)] min-h-[540px] grid-cols-1 md:grid-cols-12">
-          <div
-            className={`h-full overflow-hidden border-border/70 md:col-span-4 md:block md:border-r lg:col-span-4 ${
-              activeConversation ? 'hidden' : 'block'
-            }`}
-          >
-            <ConversationList
-              conversations={conversations}
-              currentUserId={user?.id}
-              selectedId={activeConversation?.id}
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              onSelect={handleSelectConversation}
-              canCreateNew={canCreateNewConversation}
-              onNewConversation={() => setNewDialogOpen(true)}
-              isLoading={conversationsQuery.isLoading}
-              isError={conversationsQuery.isError}
-              errorMessage={conversationsQuery.error?.message}
-              onRetry={() => conversationsQuery.refetch()}
-              hasMore={hasMore}
-              isFetchingMore={conversationsQuery.isFetching}
-              onLoadMore={() => setPageSize((s) => s + 20)}
-            />
-          </div>
+    <AppShell fullViewport>
+      <div className="flex h-full min-h-0 w-full flex-1 overflow-hidden bg-background">
+        <div
+          className={`h-full w-full shrink-0 overflow-hidden border-border/70 bg-card md:w-[320px] md:border-r lg:w-[340px] ${
+            activeConversation ? 'hidden md:flex md:flex-col' : 'flex flex-col'
+          }`}
+        >
+          <ConversationList
+            conversations={conversations}
+            currentUserId={user?.id}
+            selectedId={activeConversation?.id}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSelect={handleSelectConversation}
+            canCreateNew={canCreateNewConversation}
+            onNewConversation={() => setNewDialogOpen(true)}
+            isLoading={conversationsQuery.isLoading}
+            isError={conversationsQuery.isError}
+            errorMessage={conversationsQuery.error?.message}
+            onRetry={() => conversationsQuery.refetch()}
+            hasMore={hasMore}
+            isFetchingMore={conversationsQuery.isFetching}
+            onLoadMore={() => setPageSize((s) => s + 20)}
+          />
+        </div>
 
-          <div
-            className={`h-full overflow-hidden md:col-span-8 md:block lg:col-span-8 ${
-              activeConversation ? 'block' : 'hidden'
-            }`}
-          >
-            <ChatThread
-              key={activeConversation?.id || 'empty'}
-              conversation={activeConversation}
-              currentUserId={user?.id}
-              onBackMobile={handleBackMobile}
-              onConversationDeleted={handleConversationDeleted}
-            />
-          </div>
+        <div
+          className={`h-full min-w-0 flex-1 overflow-hidden bg-background ${
+            activeConversation ? 'flex flex-col' : 'hidden md:flex md:flex-col'
+          }`}
+        >
+          <ChatThread
+            key={activeConversation?.id || 'empty'}
+            conversation={activeConversation}
+            currentUserId={user?.id}
+            onBackMobile={handleBackMobile}
+            onConversationDeleted={handleConversationDeleted}
+          />
         </div>
       </div>
 

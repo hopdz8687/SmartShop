@@ -126,10 +126,21 @@ export function ChatThread({
   const [nextOlderPage, setNextOlderPage] = useState(1)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [openMenuMessageId, setOpenMenuMessageId] = useState(null)
+  const [selectedMessage, setSelectedMessage] = useState(null)
+  const [headerMenuForConvId, setHeaderMenuForConvId] = useState(null)
+  const [isComposerScrollable, setIsComposerScrollable] = useState(false)
   const [confirmState, setConfirmState] = useState(null)
   const [confirmError, setConfirmError] = useState(null)
 
+  const selectedMessageId =
+    conversationId && selectedMessage?.conversationId === conversationId
+      ? selectedMessage.messageId
+      : null
+  const headerMenuOpen = Boolean(conversationId && headerMenuForConvId === conversationId)
+
   const fileInputRef = useRef(null)
+  const textareaRef = useRef(null)
+  const headerMenuRef = useRef(null)
   const scrollContainerRef = useRef(null)
   const bottomAnchorRef = useRef(null)
   const shouldStickToBottomRef = useRef(true)
@@ -139,6 +150,35 @@ export function ChatThread({
   const [isTabVisible, setIsTabVisible] = useState(() =>
     typeof document === 'undefined' ? true : document.visibilityState === 'visible',
   )
+
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const nextHeight = Math.min(el.scrollHeight, 112)
+    el.style.height = `${nextHeight}px`
+    setIsComposerScrollable(el.scrollHeight > 112)
+  }, [draft, conversationId])
+
+  useEffect(() => {
+    if (!headerMenuOpen) return undefined
+    const handlePointerDown = (event) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(event.target)) {
+        setHeaderMenuForConvId(null)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setHeaderMenuForConvId(null)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [headerMenuOpen])
 
   const messagesQuery = useConversationMessagesQuery(conversationId, { size: 30 })
   const sendMutation = useSendMessageMutation(conversationId)
@@ -467,7 +507,6 @@ export function ChatThread({
   const {
     counterpartyName,
     counterpartyAvatarUrl,
-    counterpartyIdentityLabel,
     counterpartyRoleLabel,
     counterpartyStoreId,
     isStoreCounterparty,
@@ -486,94 +525,109 @@ export function ChatThread({
   return (
     <div className="flex h-full flex-col bg-background">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-border/70 bg-card px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-3 sm:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={onBackMobile}
             aria-label="Quay lại danh sách hội thoại"
-            className="h-8 w-8 shrink-0 p-0 md:hidden"
+            className="h-8 w-8 shrink-0 p-0 text-slate-600 md:hidden"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
           </Button>
 
-          <ParticipantAvatar
-            url={counterpartyAvatarUrl}
-            alt={counterpartyName}
-            isStore={isStoreCounterparty}
-          />
+          <div className="relative shrink-0">
+            <ParticipantAvatar
+              url={counterpartyAvatarUrl}
+              alt={counterpartyName}
+              isStore={isStoreCounterparty}
+              sizeClass="size-9"
+              iconClass="size-4"
+            />
+            <span
+              title={isClosed ? 'Cuộc hội thoại đã đóng' : 'Đang mở'}
+              className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white ${
+                isClosed ? 'bg-slate-400' : 'bg-emerald-500'
+              }`}
+            />
+          </div>
 
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {isStoreCounterparty && counterpartyStoreId ? (
-                <Link
-                  to={`/stores/${counterpartyStoreId}`}
-                  className="max-w-full truncate text-sm font-bold text-foreground hover:text-primary hover:underline"
-                >
-                  {counterpartyName}
-                </Link>
-              ) : (
-                <h2 className="max-w-full truncate text-sm font-bold text-foreground">
-                  {counterpartyName}
-                </h2>
-              )}
-              {counterpartyIdentityLabel && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80">
-                  {isStoreCounterparty ? (
-                    <Store className="size-2.5" aria-hidden="true" />
-                  ) : (
-                    <User className="size-2.5" aria-hidden="true" />
-                  )}
-                  {counterpartyIdentityLabel}
-                </span>
-              )}
-              {counterpartyRoleLabel && (
-                <span className="inline-flex shrink-0 items-center rounded border border-border/70 bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  {counterpartyRoleLabel}
-                </span>
-              )}
-              <span
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  isClosed
-                    ? 'bg-slate-100 text-slate-600'
-                    : 'bg-green-50 text-green-700'
-                }`}
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {isStoreCounterparty && counterpartyStoreId ? (
+              <Link
+                to={`/stores/${counterpartyStoreId}`}
+                className="truncate text-sm font-semibold text-slate-900 hover:text-blue-600 hover:underline"
               >
-                {isClosed ? 'Đã đóng' : 'Đang mở'}
-              </span>
-            </div>
-            {myIdentityLabel && (
-              <p className="truncate text-xs text-muted-foreground">
-                Bạn đang nhắn với tư cách:{' '}
-                <span className="font-semibold text-foreground">{myIdentityLabel}</span>
-                {myIdentityType === 'STORE' && myDisplayName ? ` (${myDisplayName})` : ''}
-              </p>
+                {counterpartyName}
+              </Link>
+            ) : (
+              <h2 className="truncate text-sm font-semibold text-slate-900">
+                {counterpartyName}
+              </h2>
             )}
+            {isStoreCounterparty ? (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                <Store className="size-2.5" aria-hidden="true" />
+                Shop
+              </span>
+            ) : counterpartyRoleLabel === 'Admin' ? (
+              <span className="inline-flex shrink-0 items-center rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                Admin
+              </span>
+            ) : null}
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={isActionPending}
-          onClick={() => openConfirmDialog('delete-conversation')}
-          aria-label="Xóa cuộc trò chuyện"
-          title="Xóa cuộc trò chuyện ở phía bạn"
-          className="h-8 shrink-0 cursor-pointer gap-1.5 px-2.5 text-xs text-muted-foreground hover:bg-red-50 hover:text-destructive"
-        >
-          <Trash2 className="size-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Xóa hội thoại</span>
-        </Button>
+        <div ref={headerMenuRef} className="relative shrink-0">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={isActionPending}
+            onClick={() =>
+              setHeaderMenuForConvId((prev) =>
+                prev === conversationId ? null : conversationId,
+              )
+            }
+            aria-label="Tùy chọn hội thoại"
+            aria-expanded={headerMenuOpen}
+            aria-haspopup="menu"
+            className="h-8 w-8 cursor-pointer rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <MoreVertical className="size-4" aria-hidden="true" />
+          </Button>
+
+          {headerMenuOpen && (
+            <div
+              role="menu"
+              className="absolute top-full right-0 z-30 mt-1.5 min-w-[176px] rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                disabled={isActionPending}
+                onClick={() => {
+                  setHeaderMenuForConvId(null)
+                  openConfirmDialog('delete-conversation')
+                }}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-destructive transition-colors hover:bg-red-50"
+              >
+                <Trash2 className="size-3.5 shrink-0" aria-hidden="true" />
+                Xóa hội thoại
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Message Viewport */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="flex-1 space-y-3 overflow-y-auto bg-muted/20 p-4"
+        onClick={() => setSelectedMessage(null)}
+        className="flex-1 overflow-y-auto bg-white px-3 py-4 sm:px-5"
       >
         {messagesQuery.isLoading ? (
           <div className="space-y-3">
@@ -611,14 +665,14 @@ export function ChatThread({
         ) : (
           <>
             {hasMoreOlder && (
-              <div className="flex justify-center pb-2">
+              <div className="flex justify-center pb-3">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={loadingOlder}
                   onClick={handleLoadOlder}
-                  className="h-8 cursor-pointer rounded-full bg-card text-xs shadow-xs"
+                  className="h-8 cursor-pointer rounded-full bg-white text-xs shadow-xs"
                 >
                   {loadingOlder ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -632,10 +686,10 @@ export function ChatThread({
 
             {mergedMessages.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                <p className="text-sm font-medium text-foreground">
+                <p className="text-sm font-medium text-slate-900">
                   Chưa có tin nhắn nào
                 </p>
-                <p className="max-w-xs text-xs text-muted-foreground">
+                <p className="max-w-xs text-xs text-slate-500">
                   Hãy gửi lời chào để bắt đầu trao đổi với {counterpartyName}.
                 </p>
               </div>
@@ -645,16 +699,42 @@ export function ChatThread({
                 const isRecalled = Boolean(msg.recalled)
                 const allowRecall = canRecallMessage(msg, currentUserId, myIdentityType)
                 const isMenuOpen = openMenuMessageId === msg.id
+                const isSelected = selectedMessageId === msg.id
                 const currentDateKey = getDateKey(msg.createdAt)
-                const prevDateKey =
-                  idx > 0 ? getDateKey(mergedMessages[idx - 1].createdAt) : null
+                const prevMsg = idx > 0 ? mergedMessages[idx - 1] : null
+                const nextMsg =
+                  idx < mergedMessages.length - 1 ? mergedMessages[idx + 1] : null
+                const prevDateKey = prevMsg ? getDateKey(prevMsg.createdAt) : null
+                const nextDateKey = nextMsg ? getDateKey(nextMsg.createdAt) : null
                 const showDateDivider = currentDateKey && currentDateKey !== prevDateKey
+                const nextShowsDateDivider =
+                  nextDateKey && nextDateKey !== currentDateKey
+                const currentTs = msg.createdAt ? new Date(msg.createdAt).getTime() : 0
+                const prevTs = prevMsg?.createdAt ? new Date(prevMsg.createdAt).getTime() : 0
+                const nextTs = nextMsg?.createdAt ? new Date(nextMsg.createdAt).getTime() : 0
+                const GROUP_WINDOW_MS = 5 * 60 * 1000
+                const isFirstInGroup =
+                  showDateDivider ||
+                  !prevMsg ||
+                  prevMsg.senderId !== msg.senderId ||
+                  currentTs - prevTs > GROUP_WINDOW_MS
+                const isLastInGroup =
+                  nextShowsDateDivider ||
+                  !nextMsg ||
+                  nextMsg.senderId !== msg.senderId ||
+                  nextTs - currentTs > GROUP_WINDOW_MS
+                const showMeta = isLastInGroup || msg.id === latestOwnMessageId
 
                 return (
-                  <div key={msg.id} className="min-w-0 space-y-2">
+                  <div
+                    key={msg.id}
+                    className={`min-w-0 ${
+                      idx === 0 ? '' : isFirstInGroup ? 'mt-3' : 'mt-1'
+                    }`}
+                  >
                     {showDateDivider && (
-                      <div className="flex justify-center py-1">
-                        <span className="rounded-full border border-border/70 bg-card px-3 py-0.5 text-[11px] font-medium text-muted-foreground shadow-2xs">
+                      <div className="flex justify-center py-2">
+                        <span className="rounded-full bg-slate-100 px-3 py-0.5 text-[11px] font-medium text-slate-500">
                           {formatDateDivider(msg.createdAt)}
                         </span>
                       </div>
@@ -668,35 +748,36 @@ export function ChatThread({
                         isOwn ? 'flex-col items-end' : 'items-end gap-2'
                       }`}
                     >
-                      {!isOwn && (
-                        <ParticipantAvatar
-                          url={
-                            msg.senderIdentityAvatarUrl ||
-                            (isStoreCounterparty
-                              ? counterpartyAvatarUrl || msg.senderAvatarUrl
-                              : msg.senderAvatarUrl || counterpartyAvatarUrl)
-                          }
-                          alt={
-                            msg.senderDisplayName ||
-                            (isStoreCounterparty ? counterpartyName : msg.senderName)
-                          }
-                          isStore={
-                            msg.senderIdentityType
-                              ? msg.senderIdentityType === 'STORE'
-                              : isStoreCounterparty
-                          }
-                          sizeClass="size-7 mb-5"
-                          iconClass="size-3.5"
-                        />
-                      )}
-                      <div className={`flex min-w-0 max-w-[85%] flex-col sm:max-w-[72%] ${isOwn ? 'items-end' : 'items-start'}`}>
-                        {!isOwn && (
-                          <span className="mb-1 max-w-full truncate px-1 text-[11px] font-medium text-muted-foreground">
-                            {msg.senderDisplayName ||
-                              (isStoreCounterparty ? counterpartyName : msg.senderName)}
-                          </span>
-                        )}
+                      {!isOwn &&
+                        (isLastInGroup ? (
+                          <ParticipantAvatar
+                            url={
+                              msg.senderIdentityAvatarUrl ||
+                              (isStoreCounterparty
+                                ? counterpartyAvatarUrl || msg.senderAvatarUrl
+                                : msg.senderAvatarUrl || counterpartyAvatarUrl)
+                            }
+                            alt={
+                              msg.senderDisplayName ||
+                              (isStoreCounterparty ? counterpartyName : msg.senderName)
+                            }
+                            isStore={
+                              msg.senderIdentityType
+                                ? msg.senderIdentityType === 'STORE'
+                                : isStoreCounterparty
+                            }
+                            sizeClass={`size-7 ${showMeta ? 'mb-5' : ''}`}
+                            iconClass="size-3.5"
+                          />
+                        ) : (
+                          <span className="w-7 shrink-0" aria-hidden="true" />
+                        ))}
 
+                      <div
+                        className={`flex min-w-0 max-w-[82%] flex-col sm:max-w-[70%] ${
+                          isOwn ? 'items-end' : 'items-start'
+                        }`}
+                      >
                         <div
                           className={`flex w-fit min-w-0 max-w-full items-center gap-1.5 ${
                             isOwn ? 'flex-row-reverse' : 'flex-row'
@@ -704,10 +785,19 @@ export function ChatThread({
                         >
                           {isRecalled ? (
                             <div
-                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl border px-3.5 py-2 text-xs italic shadow-2xs ${
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedMessage((prev) =>
+                                  prev?.conversationId === conversationId &&
+                                  prev?.messageId === msg.id
+                                    ? null
+                                    : { conversationId, messageId: msg.id },
+                                )
+                              }}
+                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl border px-3.5 py-2 text-xs italic ${
                                 isOwn
-                                  ? 'rounded-br-sm border-border/70 bg-muted/60 text-muted-foreground'
-                                  : 'rounded-bl-sm border-border/70 bg-muted/40 text-muted-foreground'
+                                  ? 'rounded-br-md border-slate-200 bg-slate-50 text-slate-500'
+                                  : 'rounded-bl-md border-slate-200 bg-slate-50 text-slate-500'
                               }`}
                             >
                               <span className="inline-flex items-center gap-1.5">
@@ -717,14 +807,27 @@ export function ChatThread({
                             </div>
                           ) : (
                             <div
-                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs ${
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setSelectedMessage((prev) =>
+                                  prev?.conversationId === conversationId &&
+                                  prev?.messageId === msg.id
+                                    ? null
+                                    : { conversationId, messageId: msg.id },
+                                )
+                              }}
+                              className={`w-fit min-w-[2.5rem] max-w-full rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                                 isOwn
-                                  ? 'rounded-br-sm bg-primary text-primary-foreground'
-                                  : 'rounded-bl-sm border border-border/80 bg-card text-foreground'
+                                  ? 'rounded-br-md bg-blue-600 text-white'
+                                  : 'rounded-bl-md bg-slate-100 text-slate-900'
                               }`}
                             >
                               {Array.isArray(msg.media) && msg.media.length > 0 && (
-                                <div className={`min-w-0 max-w-full ${msg.content ? 'mb-2' : ''}`}>
+                                <div
+                                  className={`min-w-0 max-w-full ${
+                                    msg.content ? 'mb-2' : ''
+                                  }`}
+                                >
                                   <ChatMessageMedia media={msg.media} isOwn={isOwn} />
                                 </div>
                               )}
@@ -747,12 +850,14 @@ export function ChatThread({
                               aria-haspopup="menu"
                               disabled={isActionPending}
                               onClick={() =>
-                                setOpenMenuMessageId((prev) => (prev === msg.id ? null : msg.id))
+                                setOpenMenuMessageId((prev) =>
+                                  prev === msg.id ? null : msg.id,
+                                )
                               }
-                              className={`flex size-7 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 ${
-                                isMenuOpen
-                                  ? 'bg-muted text-foreground opacity-100'
-                                  : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
+                              className={`flex size-7 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-opacity hover:bg-slate-100 hover:text-slate-700 focus-visible:pointer-events-auto focus-visible:opacity-100 ${
+                                isMenuOpen || isSelected
+                                  ? 'pointer-events-auto bg-slate-100 text-slate-700 opacity-100'
+                                  : 'pointer-events-none opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100'
                               }`}
                             >
                               <MoreVertical className="size-3.5" aria-hidden="true" />
@@ -761,7 +866,7 @@ export function ChatThread({
                             {isMenuOpen && (
                               <div
                                 role="menu"
-                                className={`absolute bottom-full z-30 mb-1 min-w-[156px] rounded-xl border border-border bg-card p-1 shadow-lg ${
+                                className={`absolute bottom-full z-30 mb-1 min-w-[156px] rounded-xl border border-slate-200 bg-white p-1 shadow-lg ${
                                   isOwn ? 'right-0' : 'left-0'
                                 }`}
                               >
@@ -769,9 +874,9 @@ export function ChatThread({
                                   type="button"
                                   role="menuitem"
                                   onClick={() => openConfirmDialog('delete-for-me', msg)}
-                                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100"
                                 >
-                                  <Trash2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                                  <Trash2 className="size-3.5 text-slate-400" aria-hidden="true" />
                                   Xóa ở phía tôi
                                 </button>
                                 {allowRecall && (
@@ -790,28 +895,30 @@ export function ChatThread({
                           </div>
                         </div>
 
-                        <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground tabular-nums">
-                          <span>{formatMessageTime(msg.createdAt)}</span>
-                          {isOwn &&
-                            msg.id === latestOwnMessageId &&
-                            !isRecalled &&
-                            msg.messageType !== 'SYSTEM' && (
-                              <span
-                                className={
-                                  msg.read || msg.readAt != null
-                                    ? 'font-medium text-primary'
-                                    : 'text-muted-foreground'
-                                }
-                                title={
-                                  msg.readAt
-                                    ? `Đã xem lúc ${formatMessageTime(msg.readAt)}`
-                                    : undefined
-                                }
-                              >
-                                · {msg.read || msg.readAt != null ? 'Đã xem' : 'Đã gửi'}
-                              </span>
-                            )}
-                        </div>
+                        {showMeta && (
+                          <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-slate-400 tabular-nums">
+                            <span>{formatMessageTime(msg.createdAt)}</span>
+                            {isOwn &&
+                              msg.id === latestOwnMessageId &&
+                              !isRecalled &&
+                              msg.messageType !== 'SYSTEM' && (
+                                <span
+                                  className={
+                                    msg.read || msg.readAt != null
+                                      ? 'font-medium text-blue-600'
+                                      : 'text-slate-400'
+                                  }
+                                  title={
+                                    msg.readAt
+                                      ? `Đã xem lúc ${formatMessageTime(msg.readAt)}`
+                                      : undefined
+                                  }
+                                >
+                                  · {msg.read || msg.readAt != null ? 'Đã xem' : 'Đã gửi'}
+                                </span>
+                              )}
+                          </div>
+                        )}
                       </div>
                     </motion.div>
                   </div>
@@ -824,11 +931,11 @@ export function ChatThread({
       </div>
 
       {/* Composer */}
-      <div className="border-t border-border/70 bg-card p-3">
+      <div className="shrink-0 border-t border-slate-200/80 bg-white px-3 pt-2 pb-3 sm:px-4">
         {sendError && (
           <Alert
             variant="destructive"
-            className="mb-2.5 border-red-200 bg-red-50 py-2 text-red-800"
+            className="mb-2 border-red-200 bg-red-50 py-2 text-red-800"
           >
             <AlertCircle className="size-4" aria-hidden="true" />
             <AlertDescription className="text-xs text-current/90">
@@ -838,11 +945,26 @@ export function ChatThread({
         )}
 
         {isClosed ? (
-          <p className="py-2 text-center text-xs text-muted-foreground">
+          <p className="py-2 text-center text-xs text-slate-500">
             Cuộc hội thoại này đã đóng và không thể gửi thêm tin nhắn.
           </p>
         ) : (
           <>
+            {myIdentityLabel && (
+              <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] text-slate-500">
+                {myIdentityType === 'STORE' ? (
+                  <Store className="size-3 shrink-0 text-blue-600" aria-hidden="true" />
+                ) : (
+                  <User className="size-3 shrink-0 text-slate-400" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  Đang nhắn với tư cách:{' '}
+                  <span className="font-medium text-slate-700">{myIdentityLabel}</span>
+                  {myIdentityType === 'STORE' && myDisplayName ? ` (${myDisplayName})` : ''}
+                </span>
+              </div>
+            )}
+
             <ChatMediaPreviewStrip
               items={mediaUpload.items}
               validationError={localMediaError || mediaUpload.validationError}
@@ -861,30 +983,32 @@ export function ChatThread({
               disabled={sendMutation.isPending}
             />
 
-            <div className="flex items-end gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept={getDefaultAcceptForPurpose('CHAT_MEDIA')}
-                onChange={handleFilesSelected}
-                className="hidden"
-              />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={getDefaultAcceptForPurpose('CHAT_MEDIA')}
+              onChange={handleFilesSelected}
+              className="hidden"
+            />
+
+            <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-1.5 transition-colors focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15">
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
                 disabled={sendMutation.isPending || occupiedSlotCount >= CHAT_MEDIA_MAX_FILES}
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Đính kèm ảnh hoặc video"
                 title="Đính kèm ảnh (tối đa 5) hoặc video (tối đa 1)"
-                className="h-[42px] w-[42px] shrink-0 cursor-pointer rounded-xl"
+                className="h-9 w-9 shrink-0 cursor-pointer rounded-xl text-slate-500 hover:bg-slate-200/60 hover:text-blue-600"
               >
-                <ImagePlus className="size-4 text-primary" aria-hidden="true" />
+                <ImagePlus className="size-4" aria-hidden="true" />
               </Button>
 
               <div className="relative min-w-0 flex-1">
                 <textarea
+                  ref={textareaRef}
                   rows={1}
                   maxLength={5000}
                   value={draft}
@@ -894,12 +1018,14 @@ export function ChatThread({
                   }}
                   onKeyDown={handleKeyDown}
                   disabled={sendMutation.isPending}
-                  placeholder="Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)"
+                  placeholder="Nhập tin nhắn..."
                   aria-label="Nhập nội dung tin nhắn"
-                  className="max-h-32 min-h-[42px] w-full resize-none rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm shadow-2xs transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                  className={`max-h-28 min-h-[36px] w-full resize-none bg-transparent px-2 py-1.5 text-sm leading-5 text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 ${
+                    isComposerScrollable ? 'overflow-y-auto' : 'overflow-hidden'
+                  }`}
                 />
                 {draft.length > 4000 && (
-                  <span className="mt-0.5 block text-right text-[10px] text-muted-foreground tabular-nums">
+                  <span className="block pr-2 pb-0.5 text-right text-[10px] text-slate-400 tabular-nums">
                     {draft.length}/5000
                   </span>
                 )}
@@ -911,7 +1037,7 @@ export function ChatThread({
                   onClick={handleSend}
                   disabled={!canSend}
                   aria-label="Gửi tin nhắn"
-                  className="h-[42px] shrink-0 cursor-pointer rounded-xl px-4 font-semibold shadow-xs"
+                  className="h-9 shrink-0 cursor-pointer rounded-xl bg-blue-600 px-3.5 font-semibold text-white shadow-xs hover:bg-blue-700"
                 >
                   {sendMutation.isPending ? (
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
