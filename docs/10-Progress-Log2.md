@@ -1070,3 +1070,26 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trình duyệt E2E trực tiếp với backend live cho luồng bấm Theo dõi / Bỏ theo dõi và redirect Guest trên `StoreDetailPage`.
 - **Trạng thái:** REVIEWING – Awaiting owner review.
+
+---
+
+### TASK: ADMIN-ACCOUNT-01 – Audit Existing User & Security Architecture
+
+- **Ngày thực hiện:** 2026-12-06
+- **Phạm vi audit:** Kiểm tra kiến trúc User/Role, Authentication/Authorization/JWT, Database & Foreign Keys (`V1`–`V17`), và Admin Dashboard/Frontend conventions để chuẩn bị triển khai Admin Account Management (chỉ audit, không chỉnh sửa code nghiệp vụ).
+- **Những file quan trọng đã kiểm tra:**
+  - Backend: `User.java`, `UserStatus.java`, `Role.java`, `UserRole.java`, `UserRoleId.java`, `UserRepository.java`, `RoleRepository.java`, `UserRoleRepository.java`, `UserResponse.java`, `UserService.java`, `AuthService.java`, `SecurityConfig.java`, `CustomUserDetails.java`, `CustomUserDetailsService.java`, `JwtService.java`, `JwtAuthenticationFilter.java`, `GlobalExceptionHandler.java`, cùng các controller `/api/v1/admin/**`.
+  - Database: `V1__init_schema.sql` đến `V17__add_store_followers.sql` (tổng cộng 38 khóa ngoại trỏ về `users(id)`).
+  - Frontend: `AppRouter.jsx`, `ProtectedRoute.jsx`, `AppShell.jsx`, `navigationConfig.js`, `authContext.jsx`, `tokenStorage.js`, `apiClient.js`, các trang `Admin*Page.jsx` hiện có và `frontend/src/components/ui/`.
+- **Những phần đã có và còn thiếu:**
+  - **Đã có:** Bảng `users`, `roles` (`CUSTOMER`, `SELLER`, `ADMIN`), `user_roles` (hỗ trợ multi-role), `UserStatus` (`ACTIVE`, `INACTIVE`, `LOCKED`, `PENDING`), `deleted_at`, `BCryptPasswordEncoder`, bảo vệ `/api/v1/admin/**` bằng `hasRole("ADMIN")`, và `JwtAuthenticationFilter` kiểm tra `status` & `deletedAt` từ DB trên từng request (khóa/xóa mềm có hiệu lực ngay).
+  - **Còn thiếu:** Query tìm kiếm/lọc phân trang tài khoản cho Admin trong `UserRepository`, `AdminUserService` + `AdminUserController` (`/api/v1/admin/users*`), guard chặn tự khóa/xóa và khóa/xóa Admin cuối cùng, route `/admin/users` và UI quản lý tài khoản trên Frontend.
+- **Các rủi ro phát hiện:**
+  - Tất cả 38 khóa ngoại trỏ tới `users(id)` đều dùng `ON DELETE RESTRICT` -> không thể và không được xóa vật lý; bắt buộc dùng Soft Delete (`deleted_at` + `status = INACTIVE`).
+  - `uk_users_email(email)` là `UNIQUE` toàn bảng (gồm cả bản ghi `deleted_at IS NOT NULL`) và `UserRepository.existsByEmail` chưa lọc `deletedAt` -> cần chốt chính sách giữ nguyên email hay anonymize khi soft-delete.
+  - Đổi mật khẩu bởi Admin không tự hủy JWT đang còn hạn (tối đa 1 giờ) do chưa có `tokenVersion` / `passwordChangedAt`.
+  - Cần xác nhận đồng bộ trạng thái `stores` / sản phẩm công khai khi khóa hoặc soft-delete tài khoản `SELLER`.
+- **Tài liệu đã tạo / cập nhật:**
+  - Tạo mới: `docs/admin/ADMIN-ACCOUNT-OVERVIEW.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Trạng thái:** AUDIT_COMPLETED – AWAITING OWNER REVIEW.
