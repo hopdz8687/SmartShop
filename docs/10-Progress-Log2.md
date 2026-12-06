@@ -1263,3 +1263,16 @@
 - **Phần chưa kiểm thử tự động / thực tế:**
   - Chưa chạy kiểm thử trình duyệt E2E với Gmail SMTP thật (do chưa cấu hình SMTP credentials thật).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: FIX FORGOT PASSWORD SMTP TIMEOUT – ASYNC EMAIL AFTER COMMIT
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nguyên nhân:** SMTP gửi đồng bộ bên trong `@Transactional` và HTTP thread gây vượt quá timeout 15 giây của Axios khi Gmail SMTP phản hồi chậm.
+- **Giải pháp:** Tách gửi email bằng `TransactionSynchronizationManager.afterCommit()` + `@Async("mailTaskExecutor")` (`AsyncConfig` với `ThreadPoolTaskExecutor`: `corePoolSize = 2`, `maxPoolSize = 4`, `queueCapacity = 50`, `mail-async-`, `AbortPolicy`, `waitForTasksToCompleteOnShutdown = true`, `awaitTerminationSeconds = 10`, để Spring tự quản lý vòng đời bean).
+- **Xử lý lỗi SMTP:** Bắt `MessagingException | MailException` (và `TaskRejectedException`) mà không làm ảnh hưởng HTTP response, và vô hiệu hóa an toàn đúng `tokenId` thất bại trong transaction `PROPAGATION_REQUIRES_NEW` (`markTokenAsUsedByIdIfUnused`), không chạm tới token mới hơn hay user khác.
+- **File đã tạo / chỉnh sửa:** `AsyncConfig.java`, `PasswordResetTokenRepository.java`, `PasswordResetMailService.java`, `PasswordResetService.java`, `PasswordResetIntegrationTest.java`, `docs/10-Progress-Log2.md`.
+- **Kiểm tra đã thực hiện & kết quả:** `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest,JwtServiceTest"` → `Tests run: 27, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`).
+- **Ghi chú:** Chưa kiểm thử gửi Gmail SMTP thật sau thay đổi Async (test dùng `@MockitoBean JavaMailSender`).
+- **Trạng thái:** COMPLETED – Awaiting owner review.
