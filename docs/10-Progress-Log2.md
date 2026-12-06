@@ -1460,3 +1460,19 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0` (`0 errors`, `6 warnings` — không còn `react(incompatible-library)` ở `EditProfileDialog.jsx`; còn 1 warning `react(set-state-in-effect)` ở `EditProfileDialog.jsx` khi reset state trong `useEffect` theo `open` và 5 warnings pre-existing ở các file khác).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-02-REVIEW-FIX – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-02 – FINAL FRONTEND REVIEW FIX
+
+- **Ngày thực hiện:** 2026-12-07
+- **File chỉnh sửa:** `frontend/src/features/profile/components/EditProfileDialog.jsx`, `docs/10-Progress-Log2.md` (append).
+- **Nội dung đã sửa:**
+  - Tách `EditProfileDialog` thành wrapper kiểm tra điều kiện mở (`open && profile?.isOwnProfile`) và `EditProfileDialogBody` (`key={profile.id}`), khởi tạo giá trị form qua `defaultValues` khi mount phiên chỉnh sửa mới.
+  - Loại bỏ `useEffect` gọi `reset()` và `setState` khi `updateMutation.isPending`, `cropFile` hoặc object `profile` thay đổi sau refetch, đảm bảo dữ liệu người dùng đang nhập không bị ghi đè.
+  - Dùng `isPendingRef`, `hasCropFileRef`, `onCloseRef` trong `useEffect` chỉ quản lý `document.body.style.overflow` và phím `Escape` khi dialog mở.
+- **Kiểm tra đã chạy & kết quả:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (toàn bộ là warning pre-existing ngoài `profile`; `EditProfileDialog.jsx` không còn warning nào).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+- **Trạng thái:** `PROFILE-02-FINAL-FRONTEND-FIX – Completed – Awaiting Review`.

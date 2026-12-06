@@ -21,52 +21,71 @@ function getInitials(name) {
 }
 
 export function EditProfileDialog({ open, profile, onClose }) {
+  if (!open || !profile?.isOwnProfile) {
+    return null
+  }
+
+  return (
+    <EditProfileDialogBody
+      key={profile.id}
+      profile={profile}
+      onClose={onClose}
+    />
+  )
+}
+
+function EditProfileDialogBody({ profile, onClose }) {
   const queryClient = useQueryClient()
   const { updateCurrentUser } = useAuth()
-  const updateMutation = useUpdateSocialProfileMutation(profile?.id)
+  const updateMutation = useUpdateSocialProfileMutation(profile.id)
 
   const fileInputRef = useRef(null)
+  const isPendingRef = useRef(false)
+  const hasCropFileRef = useRef(false)
+  const onCloseRef = useRef(onClose)
+
   const [cropFile, setCropFile] = useState(null)
   const [avatarError, setAvatarError] = useState(null)
   const [avatarSuccess, setAvatarSuccess] = useState(null)
   const [serverError, setServerError] = useState(null)
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false)
 
+  useEffect(() => {
+    isPendingRef.current = updateMutation.isPending
+  }, [updateMutation.isPending])
+
+  useEffect(() => {
+    hasCropFileRef.current = Boolean(cropFile)
+  }, [cropFile])
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
   const {
     register,
     handleSubmit,
-    reset,
     setError,
     control,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(editProfileSchema),
     defaultValues: {
-      fullName: profile?.fullName || '',
-      username: profile?.username || '',
-      bio: profile?.bio || '',
+      fullName: profile.fullName || '',
+      username: profile.username || '',
+      bio: profile.bio || '',
     },
   })
 
   const bioValue = useWatch({ control, name: 'bio', defaultValue: '' }) || ''
 
   useEffect(() => {
-    if (!open || !profile) return undefined
-    reset({
-      fullName: profile.fullName || '',
-      username: profile.username || '',
-      bio: profile.bio || '',
-    })
-    setServerError(null)
-    setAvatarError(null)
-    setAvatarSuccess(null)
-    setAvatarLoadFailed(false)
-
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !updateMutation.isPending && !cropFile) {
-        onClose?.()
+      if (event.key === 'Escape' && !isPendingRef.current && !hasCropFileRef.current) {
+        onCloseRef.current?.()
       }
     }
     document.addEventListener('keydown', handleKeyDown)
@@ -74,11 +93,7 @@ export function EditProfileDialog({ open, profile, onClose }) {
       document.body.style.overflow = prevOverflow
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [open, profile, reset, onClose, updateMutation.isPending, cropFile])
-
-  if (!open || !profile?.isOwnProfile) {
-    return null
-  }
+  }, [])
 
   const trimmedAvatar = profile.avatarUrl?.trim()
   const showAvatarImage = Boolean(trimmedAvatar) && !avatarLoadFailed
