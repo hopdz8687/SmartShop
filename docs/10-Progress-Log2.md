@@ -1224,3 +1224,20 @@
 - **Kiểm tra đã thực hiện & kết quả:**
   - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: FORGOT-PASSWORD-02-FIX-2 – Preserve IP Rate Limits When Bounded Storage Is Full
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **`PasswordResetService.enforceIpRateLimit()`:** Khi `ipRequestHistory` đạt ngưỡng `ipMaxTrackedEntries`, chỉ dọn các entry đã hết hạn; nếu dung lượng vẫn đầy (toàn bộ entry đang còn trong cửa sổ 1 giờ), giữ nguyên toàn bộ lịch sử các IP đang theo dõi và từ chối IP mới chưa được theo dõi bằng `429 TOO_MANY_REQUESTS` thay vì đẩy entry đang hoạt động ra khỏi bộ nhớ.
+  - **Tests (`PasswordResetIntegrationTest.java`):** Bổ sung kiểm thử IP mới nhận `429` khi bộ nhớ đầy, IP đang theo dõi vẫn giữ nguyên lịch sử đếm và bị chặn ở lần vượt ngưỡng, dọn entry hết hạn giải phóng chỗ cho IP mới, và kiểm thử đồng thời (concurrent distinct IPs) không vượt quá `ipMaxTrackedEntries`.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/auth/service/PasswordResetService.java`
+  - `backend/src/test/java/com/smartshop/modules/auth/PasswordResetIntegrationTest.java`
+  - `docs/auth/FORGOT-PASSWORD-DESIGN.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Trạng thái:** COMPLETED – Awaiting owner review.

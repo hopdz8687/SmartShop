@@ -454,11 +454,11 @@ class PasswordResetIntegrationTest {
                     .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
                 .andExpect(status().isOk());
 
-            // Bounded IP storage + expired cleanup
+            // Bounded IP storage preserves active entries, rejects new untracked IPs with 429, and admits after expiry
             passwordResetService.clearIpRateLimits();
             passwordResetProperties.setIpMaxTrackedEntries(3);
 
-            for (int i = 1; i <= 5; i++) {
+            for (int i = 1; i <= 3; i++) {
                 final String ip = "192.0.2." + i;
                 mockMvc.perform(post("/api/v1/auth/forgot-password")
                         .with(req -> { req.setRemoteAddr(ip); return req; })
@@ -468,22 +468,72 @@ class PasswordResetIntegrationTest {
             }
             assertThat(passwordResetService.getTrackedIpCount()).isEqualTo(3);
 
-            // Most recent IP (192.0.2.5) is still rate-limited after 2nd request
+            // Untracked IP when capacity is full must receive 429 without evicting active IPs
             mockMvc.perform(post("/api/v1/auth/forgot-password")
-                    .with(req -> { req.setRemoteAddr("192.0.2.5"); return req; })
+                    .with(req -> { req.setRemoteAddr("192.0.2.99"); return req; })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.errorCode").value("TOO_MANY_REQUESTS"));
+            assertThat(passwordResetService.getTrackedIpCount()).isEqualTo(3);
+
+            // Existing tracked IP (192.0.2.1) retains its 1st request history: 2nd passes, 3rd gets 429
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("192.0.2.1"); return req; })
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
                 .andExpect(status().isOk());
 
             mockMvc.perform(post("/api/v1/auth/forgot-password")
-                    .with(req -> { req.setRemoteAddr("192.0.2.5"); return req; })
+                    .with(req -> { req.setRemoteAddr("192.0.2.1"); return req; })
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
                 .andExpect(status().isTooManyRequests());
 
-            // Expired entries are purged cleanly
+            // Expired entries are purged cleanly and new IPs can then be admitted
             passwordResetService.purgeExpiredIpEntries(Instant.now().plus(2, ChronoUnit.HOURS));
             assertThat(passwordResetService.getTrackedIpCount()).isZero();
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("192.0.2.99"); return req; })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            // Concurrent distinct IPs cannot exceed ipMaxTrackedEntries
+            passwordResetService.clearIpRateLimits();
+            passwordResetProperties.setIpMaxTrackedEntries(5);
+            ExecutorService ipPool = Executors.newFixedThreadPool(10);
+            CountDownLatch ipReady = new CountDownLatch(10);
+            CountDownLatch ipStart = new CountDownLatch(1);
+            List<Integer> ipStatuses = Collections.synchronizedList(new ArrayList<>());
+            try {
+                List<Future<?>> ipFutures = new ArrayList<>();
+                for (int i = 1; i <= 10; i++) {
+                    final String ip = "198.18.0." + i;
+                    ipFutures.add(ipPool.submit(() -> {
+                        ipReady.countDown();
+                        ipStart.await();
+                        MvcResult res = mockMvc.perform(post("/api/v1/auth/forgot-password")
+                                .with(req -> { req.setRemoteAddr(ip); return req; })
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                            .andReturn();
+                        ipStatuses.add(res.getResponse().getStatus());
+                        return null;
+                    }));
+                }
+                ipReady.await();
+                ipStart.countDown();
+                for (Future<?> f : ipFutures) {
+                    f.get();
+                }
+            } finally {
+                ipPool.shutdownNow();
+            }
+            assertThat(passwordResetService.getTrackedIpCount()).isEqualTo(5);
+            assertThat(ipStatuses.stream().filter(s -> s == 200).count()).isEqualTo(5);
+            assertThat(ipStatuses.stream().filter(s -> s == 429).count()).isEqualTo(5);
         } finally {
             passwordResetProperties.setIpMaxRequestsPerHour(origIpMax);
             passwordResetProperties.setIpMaxTrackedEntries(origTrackedMax);

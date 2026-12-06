@@ -221,13 +221,12 @@ public class PasswordResetService {
             if (timestamps == null) {
                 if (ipRequestHistory.size() >= maxTrackedEntries) {
                     evictExpiredEntriesLocked(cutoff);
-                    while (ipRequestHistory.size() >= maxTrackedEntries) {
-                        Iterator<Map.Entry<String, Deque<Instant>>> it = ipRequestHistory.entrySet().iterator();
-                        if (!it.hasNext()) {
-                            break;
-                        }
-                        it.next();
-                        it.remove();
+                    if (ipRequestHistory.size() >= maxTrackedEntries) {
+                        throw new BusinessException(
+                            HttpStatus.TOO_MANY_REQUESTS,
+                            "TOO_MANY_REQUESTS",
+                            "Too many password reset requests. Please try again later."
+                        );
                     }
                 }
                 timestamps = new ArrayDeque<>();
