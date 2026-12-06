@@ -899,3 +899,20 @@
 - **Vấn đề còn tồn tại:**
   - Chưa chạy kiểm thử trực quan trên trình duyệt live ở các kích thước `390px`, `768px`, `1366px`, `1920px` và kiểm thử E2E đăng nhập/đăng ký với backend live.
 - **Trạng thái:** Awaiting owner review.
+
+---
+
+### TASK: SHOP-01 – Audit Existing Shop Architecture & Plan Storefront
+
+- **Ngày thực hiện:** 2026-12-06
+- **Phạm vi:** Chỉ audit kiến trúc hiện có và lập kế hoạch triển khai **Public Shop Storefront**; không sửa source code, API, Database/migration hay Frontend.
+- **Kết quả audit chính:**
+  - **Store / Shop:** Đã có bảng `stores` (`V1__init_schema.sql`), `Store`, `StoreStatus` (`ACTIVE`, `INACTIVE`, `SUSPENDED`), `PublicStoreController` (`GET /api/v1/stores/{id}` `.permitAll()`), `PublicStoreResponse` (`id`, `storeName`, `slug`, `description`, `logoUrl`, `contactEmail`, `contactPhone`, `status`, `createdAt`). Chưa có `bannerUrl`/`coverUrl` trên `stores` (dù `MediaPurpose.STORE_COVER` đã có sẵn ở module Media), chưa có `address` trên `stores`, chưa có lookup theo `slug`, và `StoreService.getPublicStore` chưa kiểm tra trạng thái `User.status` của chủ Shop (trong khi `ChatService` có kiểm tra).
+  - **Product:** `GET /api/v1/products/search` (`.permitAll()`) đã hỗ trợ sẵn `storeId`, `keyword`, `categoryId`, `minPrice`, `maxPrice`, `sort` (`newest`, `price_asc`, `price_desc`), `page`, `size`, tự động lọc `p.deletedAt IS NULL`, `p.status = 'ACTIVE'`, `p.store.status = 'ACTIVE'`, `p.category.status = 'ACTIVE'`.
+  - **Review / Rating:** Đã có cả `ProductReview` và `StoreReview` (`store_reviews` ở `V7`), cùng API công khai `GET /api/v1/stores/{storeId}/reviews` và `GET /api/v1/stores/{storeId}/reviews/summary` (`ReviewSummaryResponse` có `averageRating`, `totalVisibleReviews`, `ratingCounts` 1..5 sao), và UI `ReviewSection(targetType="STORE")` đã gắn trong `StoreDetailPage.jsx`.
+  - **Chat:** Đã có `POST /api/v1/conversations` (`{ storeId }`) yêu cầu đăng nhập (`CUSTOMER`, `SELLER`, `ADMIN`), chặn tự chat với Shop của chính mình (`409 CANNOT_CHAT_OWN_STORE`) và chặn Shop/chủ Shop không `ACTIVE`.
+  - **Follow Shop:** Chưa có bảng, entity, repository hay API theo dõi Shop.
+  - **Frontend:** Đã có `/stores/:id` (`StoreDetailPage.jsx`), nhưng hiện đang nằm trong `<ProtectedRoute />` (guest bị đẩy về `/login`), chưa có banner/tabs/danh sách sản phẩm/tìm kiếm lọc trong Shop/voucher Shop/nút Follow, và `ProductsPage.jsx` đang hiển thị tên Shop dạng text tĩnh chưa link tới `/stores/:id`.
+- **File đã chỉnh sửa:**
+  - Chỉ append `docs/10-Progress-Log2.md` (không sửa bất kỳ file code/migration nào).
+- **Trạng thái:** Awaiting project owner review.
