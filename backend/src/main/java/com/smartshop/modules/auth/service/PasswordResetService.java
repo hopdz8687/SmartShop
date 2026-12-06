@@ -26,10 +26,12 @@ import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Deque;
 import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Service
 public class PasswordResetService {
@@ -43,7 +45,12 @@ public class PasswordResetService {
     private final PasswordResetMailService mailService;
     private final PasswordResetProperties properties;
     private final PasswordEncoder passwordEncoder;
-    private final Map<String, Deque<Instant>> ipRequestHistory = new ConcurrentHashMap<>();
+    private final ReentrantLock ipRateLimitLock = new ReentrantLock();
+    /**
+     * Bounded per-instance in-memory IP rate-limit store (access-ordered LRU).
+     * Note: This limiter is per application instance and is not a distributed rate limiter.
+     */
+    private final Map<String, Deque<Instant>> ipRequestHistory = new LinkedHashMap<>(256, 0.75f, true);
 
     public PasswordResetService(
         UserRepository userRepository,
@@ -171,7 +178,31 @@ public class PasswordResetService {
     }
 
     public void clearIpRateLimits() {
-        ipRequestHistory.clear();
+        ipRateLimitLock.lock();
+        try {
+            ipRequestHistory.clear();
+        } finally {
+            ipRateLimitLock.unlock();
+        }
+    }
+
+    public int getTrackedIpCount() {
+        ipRateLimitLock.lock();
+        try {
+            return ipRequestHistory.size();
+        } finally {
+            ipRateLimitLock.unlock();
+        }
+    }
+
+    public void purgeExpiredIpEntries(Instant now) {
+        Instant cutoff = now.minus(1, ChronoUnit.HOURS);
+        ipRateLimitLock.lock();
+        try {
+            evictExpiredEntriesLocked(cutoff);
+        } finally {
+            ipRateLimitLock.unlock();
+        }
     }
 
     private void enforceIpRateLimit(String clientIp) {
@@ -182,12 +213,29 @@ public class PasswordResetService {
         String key = (clientIp == null || clientIp.isBlank()) ? "unknown" : clientIp.trim();
         Instant now = Instant.now();
         Instant cutoff = now.minus(1, ChronoUnit.HOURS);
+        int maxTrackedEntries = Math.max(1, properties.getIpMaxTrackedEntries());
 
-        Deque<Instant> timestamps = ipRequestHistory.computeIfAbsent(key, ignored -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
-                timestamps.pollFirst();
+        ipRateLimitLock.lock();
+        try {
+            Deque<Instant> timestamps = ipRequestHistory.get(key);
+            if (timestamps == null) {
+                if (ipRequestHistory.size() >= maxTrackedEntries) {
+                    evictExpiredEntriesLocked(cutoff);
+                    while (ipRequestHistory.size() >= maxTrackedEntries) {
+                        Iterator<Map.Entry<String, Deque<Instant>>> it = ipRequestHistory.entrySet().iterator();
+                        if (!it.hasNext()) {
+                            break;
+                        }
+                        it.next();
+                        it.remove();
+                    }
+                }
+                timestamps = new ArrayDeque<>();
+                ipRequestHistory.put(key, timestamps);
+            } else {
+                pruneExpiredTimestamps(timestamps, cutoff);
             }
+
             if (timestamps.size() >= maxPerHour) {
                 throw new BusinessException(
                     HttpStatus.TOO_MANY_REQUESTS,
@@ -196,6 +244,26 @@ public class PasswordResetService {
                 );
             }
             timestamps.addLast(now);
+        } finally {
+            ipRateLimitLock.unlock();
+        }
+    }
+
+    private void evictExpiredEntriesLocked(Instant cutoff) {
+        Iterator<Map.Entry<String, Deque<Instant>>> it = ipRequestHistory.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Deque<Instant>> entry = it.next();
+            Deque<Instant> timestamps = entry.getValue();
+            pruneExpiredTimestamps(timestamps, cutoff);
+            if (timestamps.isEmpty()) {
+                it.remove();
+            }
+        }
+    }
+
+    private void pruneExpiredTimestamps(Deque<Instant> timestamps, Instant cutoff) {
+        while (!timestamps.isEmpty() && timestamps.peekFirst().isBefore(cutoff)) {
+            timestamps.pollFirst();
         }
     }
 

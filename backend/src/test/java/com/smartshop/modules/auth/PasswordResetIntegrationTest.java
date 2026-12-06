@@ -1,6 +1,7 @@
 package com.smartshop.modules.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smartshop.modules.auth.config.PasswordResetProperties;
 import com.smartshop.modules.auth.entity.PasswordResetToken;
 import com.smartshop.modules.auth.repository.PasswordResetTokenRepository;
 import com.smartshop.modules.auth.service.PasswordResetService;
@@ -31,7 +32,9 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -80,6 +83,9 @@ class PasswordResetIntegrationTest {
 
     @Autowired
     private PasswordResetService passwordResetService;
+
+    @Autowired
+    private PasswordResetProperties passwordResetProperties;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -379,6 +385,111 @@ class PasswordResetIntegrationTest {
             .andExpect(jsonPath("$.errorCode").value("EMAIL_DELIVERY_FAILED"));
 
         assertThat(tokenRepository.findTopByUserIdOrderByCreatedAtDescIdDesc(failUser.getId())).isEmpty();
+    }
+
+    @Test
+    void spoofedForwardedHeaderIsIgnoredUnlessFromTrustedProxyAndStorageRemainsBounded() throws Exception {
+        int origIpMax = passwordResetProperties.getIpMaxRequestsPerHour();
+        int origTrackedMax = passwordResetProperties.getIpMaxTrackedEntries();
+        List<String> origTrustedProxies = new ArrayList<>(passwordResetProperties.getTrustedProxies());
+        String missingEmail = "ratelimit-" + UUID.randomUUID() + "@smartshop.local";
+
+        try {
+            passwordResetProperties.setIpMaxRequestsPerHour(2);
+            passwordResetProperties.setTrustedProxies(List.of());
+
+            // Spoofed X-Forwarded-For must be ignored when remoteAddr is not a trusted proxy
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("198.51.100.10"); return req; })
+                    .header("X-Forwarded-For", "1.1.1.1")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("198.51.100.10"); return req; })
+                    .header("X-Forwarded-For", "2.2.2.2")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("198.51.100.10"); return req; })
+                    .header("X-Forwarded-For", "3.3.3.3")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.errorCode").value("TOO_MANY_REQUESTS"));
+
+            // Configure explicit trusted proxy -> forwarded client IP is used only from that proxy
+            passwordResetService.clearIpRateLimits();
+            passwordResetProperties.setTrustedProxies(List.of("10.0.0.1"));
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("10.0.0.1"); return req; })
+                    .header("X-Forwarded-For", "203.0.113.50")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("10.0.0.1"); return req; })
+                    .header("X-Forwarded-For", "99.99.99.99, 203.0.113.50, 10.0.0.1")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("10.0.0.1"); return req; })
+                    .header("X-Forwarded-For", "203.0.113.50")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isTooManyRequests());
+
+            // Different client behind same trusted proxy is not blocked
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("10.0.0.1"); return req; })
+                    .header("X-Forwarded-For", "203.0.113.51")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            // Bounded IP storage + expired cleanup
+            passwordResetService.clearIpRateLimits();
+            passwordResetProperties.setIpMaxTrackedEntries(3);
+
+            for (int i = 1; i <= 5; i++) {
+                final String ip = "192.0.2." + i;
+                mockMvc.perform(post("/api/v1/auth/forgot-password")
+                        .with(req -> { req.setRemoteAddr(ip); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                    .andExpect(status().isOk());
+            }
+            assertThat(passwordResetService.getTrackedIpCount()).isEqualTo(3);
+
+            // Most recent IP (192.0.2.5) is still rate-limited after 2nd request
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("192.0.2.5"); return req; })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isOk());
+
+            mockMvc.perform(post("/api/v1/auth/forgot-password")
+                    .with(req -> { req.setRemoteAddr("192.0.2.5"); return req; })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", missingEmail))))
+                .andExpect(status().isTooManyRequests());
+
+            // Expired entries are purged cleanly
+            passwordResetService.purgeExpiredIpEntries(Instant.now().plus(2, ChronoUnit.HOURS));
+            assertThat(passwordResetService.getTrackedIpCount()).isZero();
+        } finally {
+            passwordResetProperties.setIpMaxRequestsPerHour(origIpMax);
+            passwordResetProperties.setIpMaxTrackedEntries(origTrackedMax);
+            passwordResetProperties.setTrustedProxies(origTrustedProxies);
+            passwordResetService.clearIpRateLimits();
+        }
     }
 
     private String captureSentToken() throws Exception {

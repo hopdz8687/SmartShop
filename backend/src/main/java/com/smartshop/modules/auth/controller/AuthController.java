@@ -1,6 +1,7 @@
 package com.smartshop.modules.auth.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.auth.config.PasswordResetProperties;
 import com.smartshop.modules.auth.dto.AuthResponse;
 import com.smartshop.modules.auth.dto.ForgotPasswordRequest;
 import com.smartshop.modules.auth.dto.LoginRequest;
@@ -27,13 +28,16 @@ public class AuthController {
 
     private final AuthService authService;
     private final PasswordResetService passwordResetService;
+    private final PasswordResetProperties passwordResetProperties;
 
     public AuthController(
         AuthService authService,
-        PasswordResetService passwordResetService
+        PasswordResetService passwordResetService,
+        PasswordResetProperties passwordResetProperties
     ) {
         this.authService = authService;
         this.passwordResetService = passwordResetService;
+        this.passwordResetProperties = passwordResetProperties;
     }
 
     @PostMapping("/register")
@@ -98,10 +102,22 @@ public class AuthController {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (forwardedFor != null && !forwardedFor.isBlank()) {
-            return forwardedFor.split(",")[0].trim();
+        String remoteAddr = request.getRemoteAddr();
+        java.util.List<String> trustedProxies = passwordResetProperties.getTrustedProxies();
+        if (remoteAddr == null || trustedProxies == null || !trustedProxies.contains(remoteAddr)) {
+            return remoteAddr;
         }
-        return request.getRemoteAddr();
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        if (forwardedFor == null || forwardedFor.isBlank()) {
+            return remoteAddr;
+        }
+        String[] hops = forwardedFor.split(",");
+        for (int i = hops.length - 1; i >= 0; i--) {
+            String candidate = hops[i].trim();
+            if (!candidate.isEmpty() && !trustedProxies.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return remoteAddr;
     }
 }

@@ -1203,3 +1203,24 @@
 - **Kiểm tra đã thực hiện & kết quả:**
   - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
 - **Trạng thái:** COMPLETED – Awaiting owner review (Frontend sẽ triển khai ở `FORGOT-PASSWORD-03`).
+
+---
+
+### TASK: FORGOT-PASSWORD-02-FIX – Harden IP Rate Limiting
+
+- **Ngày thực hiện:** 2026-12-06
+- **Nội dung đã triển khai:**
+  - **`AuthController.resolveClientIp()` & `PasswordResetProperties`:** Mặc định chỉ sử dụng `HttpServletRequest.getRemoteAddr()`, bỏ qua `X-Forwarded-For` để chống giả mạo IP; chỉ đọc `X-Forwarded-For` (duyệt từ phải sang trái bỏ qua các proxy tin cậy) khi `remoteAddr` nằm trong danh sách cấu hình tường minh `app.auth.password-reset.trusted-proxies` (`PASSWORD_RESET_TRUSTED_PROXIES`).
+  - **`PasswordResetService`:** Thay `ConcurrentHashMap` không giới hạn bằng `LinkedHashMap` (access-ordered LRU) được bảo vệ bởi `ReentrantLock`, tự động dọn entry hết hạn khi chạm ngưỡng `ipMaxTrackedEntries` (mặc định `10.000`) và loại bỏ entry ít dùng gần nhất nếu vẫn đầy, đồng thời giữ nguyên giới hạn `429 TOO_MANY_REQUESTS`. Ghi chú rõ đây là limiter **per application instance**, không phải distributed rate limiter.
+  - **Tests (`PasswordResetIntegrationTest.java`):** Bổ sung kiểm thử chống giả mạo `X-Forwarded-For`, chỉ nhận forwarded IP qua `trustedProxies`, giới hạn kích thước lưu trữ `ipMaxTrackedEntries` và dọn entry hết hạn.
+- **File đã chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/auth/config/PasswordResetProperties.java`
+  - `backend/src/main/resources/application.properties`
+  - `backend/src/main/java/com/smartshop/modules/auth/controller/AuthController.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/service/PasswordResetService.java`
+  - `backend/src/test/java/com/smartshop/modules/auth/PasswordResetIntegrationTest.java`
+  - `docs/auth/FORGOT-PASSWORD-DESIGN.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Kiểm tra đã thực hiện & kết quả:**
+  - `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"`: **`Tests run: 22, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+- **Trạng thái:** COMPLETED – Awaiting owner review.

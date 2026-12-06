@@ -235,4 +235,4 @@ Trong `@Transactional`:
   - `MAIL_FROM`, `APP_FRONTEND_BASE_URL` (vd: `http://localhost:5173`)
 - **Kiểm thử Backend (`PasswordResetIntegrationTest`):**
   - Chạy qua `.\backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test -Dtest="PasswordResetIntegrationTest,AuthControllerIntegrationTest,AdminUserIntegrationTest,UserPasswordIntegrationTest"` (`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`).
-- **Giới hạn hiện tại:** Gửi mail thật qua Gmail SMTP chưa chạy end-to-end (test dùng `@MockitoBean JavaMailSender`); Frontend `/forgot-password` và `/reset-password` thuộc `FORGOT-PASSWORD-03`.
+- **Giới hạn hiện tại:** Gửi mail thật qua Gmail SMTP chưa chạy end-to-end (test dùng `@MockitoBean JavaMailSender`); IP rate limiter trong `PasswordResetService` là bộ đếm giới hạn dung lượng (bounded LRU, mặc định `10.000` IP) hoạt động **per application instance** (không phải distributed rate limiter), và chỉ tin `X-Forwarded-For` khi `remoteAddr` thuộc `app.auth.password-reset.trusted-proxies`; Frontend `/forgot-password` và `/reset-password` thuộc `FORGOT-PASSWORD-03`.

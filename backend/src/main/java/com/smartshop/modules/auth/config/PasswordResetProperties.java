@@ -5,6 +5,9 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Component
 @ConfigurationProperties(prefix = "app.auth.password-reset")
 @Getter
@@ -18,4 +21,6 @@ public class PasswordResetProperties {
     private long cooldownSeconds = 60;
     private int maxRequestsPerHour = 5;
     private int ipMaxRequestsPerHour = 20;
+    private int ipMaxTrackedEntries = 10_000;
+    private List<String> trustedProxies = new ArrayList<>();
 }
