@@ -29,7 +29,7 @@ function desktopNavLinkClass({ isActive }) {
     : 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 }
 
-export function AppShell({ children, fullViewport = false }) {
+export function AppShell({ children, fullViewport = false, hideMobileHeader = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, isAuthenticated, logout } = useAuth()
@@ -132,8 +132,8 @@ export function AppShell({ children, fullViewport = false }) {
     >
       <header
         className={`sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur transition-transform duration-200 ${
-          headerVisible ? 'translate-y-0' : '-translate-y-full'
-        }`}
+          hideMobileHeader ? 'hidden md:block ' : ''
+        }${headerVisible ? 'translate-y-0' : '-translate-y-full'}`}
       >
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-3 sm:px-6">
           {/* Left: Hamburger (mobile/tablet) + Brand Logo */}

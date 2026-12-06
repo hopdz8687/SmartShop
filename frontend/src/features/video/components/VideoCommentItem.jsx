@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom'
 import {
   ChevronDown,
   ChevronUp,
+  CornerDownRight,
   Heart,
   Loader2,
-  MessageSquareReply,
   RefreshCw,
   Trash2,
 } from 'lucide-react'
@@ -18,32 +18,37 @@ import {
 } from '@/features/video/utils/videoFormatters'
 import { cn } from '@/lib/utils'
 
-function CommentMediaPreview({ media }) {
+function CommentMediaPreview({ media, onPreviewImage }) {
   if (!media?.url) return null
 
   if (media.mediaType === 'VIDEO') {
     return (
-      <div className="mt-2 overflow-hidden rounded-xl border border-border bg-black">
+      <div className="mt-2 w-fit overflow-hidden rounded-xl border border-border bg-black">
         <video
           src={media.url}
           controls
           playsInline
           preload="metadata"
-          className="max-h-52 w-full object-contain"
+          className="max-h-40 w-auto max-w-[240px] object-contain"
         />
       </div>
     )
   }
 
   return (
-    <div className="mt-2 overflow-hidden rounded-xl border border-border bg-muted/30">
+    <button
+      type="button"
+      onClick={() => onPreviewImage?.(media.url)}
+      aria-label="Phóng to ảnh đính kèm bình luận"
+      className="mt-2 block cursor-zoom-in overflow-hidden rounded-xl border border-border bg-muted/30 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
       <img
         src={media.url}
         alt="Ảnh đính kèm bình luận"
         loading="lazy"
-        className="max-h-52 w-full object-contain"
+        className="max-h-40 w-auto max-w-[220px] rounded-xl object-cover"
       />
-    </div>
+    </button>
   )
 }
 
@@ -56,6 +61,7 @@ function CommentRow({
   onToggleLike,
   onReply,
   onDelete,
+  onPreviewImage,
 }) {
   const authorId = comment.author?.id
   const authorName = comment.author?.fullName || 'Người dùng SmartShop'
@@ -74,15 +80,15 @@ function CommentRow({
       src={comment.author.avatarUrl}
       alt={authorName}
       className={cn(
-        'shrink-0 rounded-full border border-border object-cover',
-        depth === 0 ? 'size-8' : 'size-7',
+        'shrink-0 rounded-full border border-border bg-muted object-cover',
+        depth === 0 ? 'h-8 w-8' : 'h-7 w-7',
       )}
     />
   ) : (
     <span
       className={cn(
         'flex shrink-0 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground',
-        depth === 0 ? 'size-8 text-xs' : 'size-7 text-[11px]',
+        depth === 0 ? 'h-8 w-8 text-xs' : 'h-7 w-7 text-[11px]',
       )}
     >
       {getPublisherInitials(comment.author?.fullName)}
@@ -104,7 +110,7 @@ function CommentRow({
       )}
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           {authorProfileTo ? (
             <Link
               to={authorProfileTo}
@@ -118,9 +124,27 @@ function CommentRow({
               {authorName}
             </span>
           )}
-          <span className="shrink-0 text-[11px] text-muted-foreground">
-            {formatRelativeTime(comment.createdAt)}
-          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {formatRelativeTime(comment.createdAt)}
+            </span>
+            {isOwnComment && (
+              <button
+                type="button"
+                aria-label="Xóa bình luận"
+                title="Xóa bình luận"
+                disabled={isDeleting}
+                onClick={() => onDelete?.(comment)}
+                className="cursor-pointer rounded p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive md:opacity-0 md:group-hover:opacity-100"
+              >
+                {isDeleting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {comment.content && (
@@ -129,65 +153,43 @@ function CommentRow({
           </p>
         )}
 
-        <CommentMediaPreview media={comment.media} />
+        <CommentMediaPreview media={comment.media} onPreviewImage={onPreviewImage} />
 
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          <Button
+        <div className="mt-1.5 flex items-center gap-4 text-xs text-muted-foreground">
+          <button
             type="button"
-            variant="ghost"
-            size="xs"
             disabled={isLiking}
             onClick={() => onToggleLike?.(comment)}
             aria-label={likedByMe ? 'Bỏ thích bình luận' : 'Thích bình luận'}
             aria-pressed={likedByMe}
             className={cn(
-              'h-7 cursor-pointer gap-1 px-2 text-xs',
+              'inline-flex cursor-pointer items-center gap-1 transition-colors',
               likedByMe
                 ? 'font-semibold text-rose-500 hover:text-rose-600'
-                : 'text-muted-foreground hover:text-foreground',
+                : 'hover:text-rose-500',
             )}
           >
             <Heart
-              className={cn('size-3.5', likedByMe && 'fill-rose-500 text-rose-500')}
+              className={cn('h-3.5 w-3.5', likedByMe && 'fill-rose-500 text-rose-500')}
               aria-hidden="true"
             />
             {likeCount > 0 && (
               <span className="tabular-nums">{formatCompactCount(likeCount)}</span>
             )}
-          </Button>
+          </button>
 
           {depth === 0 && typeof onReply === 'function' && (
-            <Button
+            <button
               type="button"
-              variant="ghost"
-              size="xs"
               onClick={() => onReply(comment)}
-              className="h-7 cursor-pointer gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              className="inline-flex cursor-pointer items-center gap-1 font-medium transition-colors hover:text-primary"
             >
-              <MessageSquareReply className="size-3.5" aria-hidden="true" />
+              <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
               Trả lời
-            </Button>
+            </button>
           )}
         </div>
       </div>
-
-      {isOwnComment && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Xóa bình luận"
-          disabled={isDeleting}
-          onClick={() => onDelete?.(comment)}
-          className="size-8 shrink-0 cursor-pointer rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-        >
-          {isDeleting ? (
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <Trash2 className="size-3.5" aria-hidden="true" />
-          )}
-        </Button>
-      )}
     </div>
   )
 }
@@ -201,6 +203,7 @@ export function VideoCommentItem({
   onToggleLike,
   onReply,
   onDelete,
+  onPreviewImage,
 }) {
   const rawReplies = comment?.replies
   const previewReplies = useMemo(
@@ -269,10 +272,11 @@ export function VideoCommentItem({
         onToggleLike={onToggleLike}
         onReply={onReply}
         onDelete={onDelete}
+        onPreviewImage={onPreviewImage}
       />
 
       {isExpanded && displayedReplies.length > 0 && (
-        <div className="ml-8 space-y-3 border-l-2 border-border/70 pl-3">
+        <div className="ml-9 space-y-3 border-l-2 border-border/70 pl-3">
           {displayedReplies.map((reply) => (
             <CommentRow
               key={reply.id}
@@ -283,20 +287,21 @@ export function VideoCommentItem({
               deletingCommentId={deletingCommentId}
               onToggleLike={onToggleLike}
               onDelete={onDelete}
+              onPreviewImage={onPreviewImage}
             />
           ))}
         </div>
       )}
 
       {isExpanded && repliesLoaded && repliesQuery.isLoading && (
-        <div className="ml-8 flex items-center gap-2 pl-3 text-xs text-muted-foreground">
+        <div className="ml-9 flex items-center gap-2 pl-3 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
           Đang tải phản hồi...
         </div>
       )}
 
       {isExpanded && repliesLoaded && repliesQuery.isError && (
-        <div className="ml-8 flex flex-wrap items-center gap-2 pl-3 text-xs text-destructive">
+        <div className="ml-9 flex flex-wrap items-center gap-2 pl-3 text-xs text-destructive">
           <span>{repliesQuery.error?.message || 'Không thể tải phản hồi.'}</span>
           <Button
             type="button"
@@ -312,14 +317,14 @@ export function VideoCommentItem({
       )}
 
       {(replyCount > 0 || displayedReplies.length > 0) && (
-        <div className="ml-8 flex flex-wrap items-center gap-2 pl-1">
+        <div className="ml-9 flex flex-wrap items-center gap-2 pl-1">
           {!isExpanded && replyCount > 0 && (
             <Button
               type="button"
               variant="ghost"
               size="xs"
               onClick={handleExpandOrLoadMore}
-              className="h-7 cursor-pointer px-2 text-xs font-medium text-primary"
+              className="h-6 cursor-pointer px-2 text-xs font-medium text-primary"
             >
               <ChevronDown className="size-3.5" aria-hidden="true" />
               Xem {replyCount} phản hồi
@@ -333,7 +338,7 @@ export function VideoCommentItem({
               size="xs"
               disabled={repliesQuery.isFetchingNextPage}
               onClick={handleExpandOrLoadMore}
-              className="h-7 cursor-pointer px-2 text-xs font-medium text-primary"
+              className="h-6 cursor-pointer px-2 text-xs font-medium text-primary"
             >
               {repliesQuery.isFetchingNextPage ? (
                 <>
@@ -357,7 +362,7 @@ export function VideoCommentItem({
               variant="ghost"
               size="xs"
               onClick={() => setIsExpanded(false)}
-              className="h-7 cursor-pointer px-2 text-xs text-muted-foreground"
+              className="h-6 cursor-pointer px-2 text-xs text-muted-foreground"
             >
               <ChevronUp className="size-3.5" aria-hidden="true" />
               Thu gọn

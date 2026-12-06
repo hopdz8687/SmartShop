@@ -32,7 +32,14 @@ import { useAuth } from '@/hooks/useAuth'
 
 const MAX_COMMENT_LENGTH = 1000
 
-function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
+function CommentsContent({
+  videoId,
+  commentCount,
+  onClose,
+  showCloseButton,
+  isMobile = false,
+  onPreviewImage,
+}) {
   const { isAuthenticated, user } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
@@ -46,7 +53,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
   const [deletingCommentId, setDeletingCommentId] = useState(null)
   const [likingCommentId, setLikingCommentId] = useState(null)
   const fileInputRef = useRef(null)
-  const textareaRef = useRef(null)
+  const inputRef = useRef(null)
   const previewUrlRef = useRef(null)
 
   const revokeLocalPreview = () => {
@@ -84,7 +91,8 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
   const totalPages = commentsPage?.totalPages ?? 0
   const totalElements = commentsPage?.totalElements ?? commentCount ?? 0
 
-  const canComment = isAuthenticated && (user?.roles?.includes('CUSTOMER') || user?.roles?.includes('SELLER'))
+  const canComment =
+    isAuthenticated && (user?.roles?.includes('CUSTOMER') || user?.roles?.includes('SELLER'))
 
   const handleSelectReply = (comment) => {
     if (!isAuthenticated) {
@@ -96,7 +104,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
       authorName: comment.author?.fullName || 'Người dùng SmartShop',
     })
     setSubmitError(null)
-    textareaRef.current?.focus()
+    inputRef.current?.focus()
   }
 
   const handleFileChange = (event) => {
@@ -197,32 +205,39 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
+    <div className="flex h-full min-h-0 flex-col bg-card">
+      {/* Thanh kéo trên Mobile Bottom Sheet */}
+      {isMobile && (
+        <div className="flex shrink-0 justify-center pt-2.5 pb-1">
+          <div className="h-1 w-10 rounded-full bg-muted-foreground/30" />
+        </div>
+      )}
+
+      {/* Header khung bình luận */}
+      <div className="flex shrink-0 items-center justify-between border-b border-border/70 px-4 py-3">
         <div className="flex items-center gap-2">
-          <MessageCircle className="size-4 text-primary" aria-hidden="true" />
-          <h2 className="text-sm font-bold tracking-tight text-foreground">
+          <MessageCircle className="h-4 w-4 text-primary" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-foreground">
             Bình luận{' '}
-            <span className="font-semibold text-muted-foreground tabular-nums">
+            <span className="font-normal text-muted-foreground tabular-nums">
               ({formatCompactCount(totalElements)})
             </span>
-          </h2>
+          </h3>
         </div>
         {showCloseButton && (
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Đóng bình luận"
             onClick={onClose}
-            className="size-9 rounded-full"
+            aria-label="Đóng bình luận"
+            className="cursor-pointer rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <X className="size-4" aria-hidden="true" />
-          </Button>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-3">
+      {/* Danh sách bình luận — CHỈ VÙNG NÀY ĐƯỢC CUỘN */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {actionError && (
           <div
             role="alert"
@@ -244,7 +259,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
           <div className="space-y-4">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div key={idx} className="flex gap-3">
-                <Skeleton className="size-8 shrink-0 rounded-full" />
+                <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
                 <div className="flex-1 space-y-1.5">
                   <Skeleton className="h-3.5 w-24" />
                   <Skeleton className="h-4 w-full" />
@@ -269,14 +284,9 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
             </Button>
           </div>
         ) : comments.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-12 text-center">
-            <div className="mb-2.5 flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <MessageCircle className="size-5" aria-hidden="true" />
-            </div>
-            <p className="text-sm font-medium text-foreground">Chưa có bình luận nào</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Hãy là người đầu tiên chia sẻ cảm nhận về video này.
-            </p>
+          <div className="flex h-full flex-col items-center justify-center py-10 text-center text-muted-foreground">
+            <MessageCircle className="mb-2 h-8 w-8 opacity-40" aria-hidden="true" />
+            <p className="text-sm">Chưa có bình luận nào. Hãy mở lời trước!</p>
           </div>
         ) : (
           <ul className="space-y-4">
@@ -291,6 +301,7 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                 onToggleLike={handleToggleLike}
                 onReply={handleSelectReply}
                 onDelete={handleDelete}
+                onPreviewImage={onPreviewImage}
               />
             ))}
           </ul>
@@ -327,9 +338,10 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
         )}
       </div>
 
-      <div className="border-t border-border bg-card p-3">
+      {/* Khu vực viết bình luận gọn gàng */}
+      <div className="shrink-0 border-t border-border/70 bg-card px-3 py-2.5">
         {!isAuthenticated ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/70 px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-muted/70 px-3 py-2">
             <p className="text-xs text-muted-foreground">Đăng nhập để tham gia bình luận</p>
             <Button
               type="button"
@@ -346,19 +358,19 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
             Tài khoản hiện tại không hỗ trợ bình luận.
           </p>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-2">
+          <div className="space-y-1.5">
             {replyTarget && (
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
+              <div className="flex items-center justify-between rounded-lg bg-blue-50 px-2.5 py-1 text-xs text-blue-700 dark:bg-primary/15 dark:text-primary">
                 <span className="truncate">
-                  Đang trả lời <strong className="font-semibold">{replyTarget.authorName}</strong>
+                  Đang trả lời <strong>{replyTarget.authorName}</strong>
                 </span>
                 <button
                   type="button"
                   onClick={() => setReplyTarget(null)}
                   aria-label="Hủy trả lời"
-                  className="cursor-pointer rounded-full p-0.5 hover:bg-primary/15"
+                  className="cursor-pointer rounded p-0.5 hover:bg-blue-100 dark:hover:bg-primary/20"
                 >
-                  <X className="size-3.5" aria-hidden="true" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             )}
@@ -370,12 +382,12 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
             )}
 
             {activeMediaItem && (
-              <div className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-2">
+              <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-1.5">
                 {activeMediaItem.mediaType === 'IMAGE' && activePreviewUrl ? (
                   <img
                     src={activePreviewUrl}
                     alt={activeMediaItem.filename}
-                    className="size-11 shrink-0 rounded-lg border border-border bg-background object-contain"
+                    className="size-10 shrink-0 rounded-lg border border-border bg-background object-contain"
                   />
                 ) : activeMediaItem.mediaType === 'VIDEO' && activePreviewUrl ? (
                   <video
@@ -383,11 +395,11 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                     muted
                     playsInline
                     preload="metadata"
-                    className="size-11 shrink-0 rounded-lg border border-border bg-black object-cover"
+                    className="size-10 shrink-0 rounded-lg border border-border bg-black object-cover"
                   />
                 ) : (
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
-                    <Film className="size-5" aria-hidden="true" />
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+                    <Film className="size-4" aria-hidden="true" />
                   </div>
                 )}
 
@@ -449,22 +461,22 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
               className="hidden"
             />
 
-            <div className="flex items-end gap-2">
-              <Button
+            <form onSubmit={handleSubmit} className="flex items-center gap-2">
+              <button
                 type="button"
-                variant="outline"
-                size="icon"
-                aria-label="Đính kèm 1 ảnh hoặc 1 video"
+                title="Đính kèm tối đa 1 ảnh hoặc 1 video"
+                aria-label="Đính kèm tối đa 1 ảnh hoặc 1 video"
                 disabled={mediaUpload.isUploading || createMutation.isPending}
                 onClick={() => fileInputRef.current?.click()}
-                className="size-10 shrink-0 cursor-pointer rounded-xl"
+                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <ImagePlus className="size-4" aria-hidden="true" />
-              </Button>
+                <ImagePlus className="h-4 w-4" aria-hidden="true" />
+              </button>
+
               <div className="relative flex-1">
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
+                <input
+                  ref={inputRef}
+                  type="text"
                   value={content}
                   maxLength={MAX_COMMENT_LENGTH}
                   onChange={(e) => {
@@ -477,34 +489,33 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
                       : 'Viết bình luận...'
                   }
                   aria-label="Nội dung bình luận"
-                  className="max-h-24 min-h-[40px] w-full resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-9 w-full rounded-full border border-border bg-muted/40 px-3.5 pr-12 text-sm text-foreground placeholder:text-muted-foreground focus:border-blue-500 focus:bg-background focus:outline-none focus:ring-2 focus:ring-blue-500/15"
                 />
+                {content.length > 0 && (
+                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[10px] text-muted-foreground tabular-nums">
+                    {content.length}/{MAX_COMMENT_LENGTH}
+                  </span>
+                )}
               </div>
-              <Button
+
+              <button
                 type="submit"
-                size="icon"
-                aria-label="Gửi bình luận"
                 disabled={
                   createMutation.isPending ||
                   mediaUpload.isUploading ||
                   (!content.trim() && !uploadedMediaId)
                 }
-                className="size-10 shrink-0 cursor-pointer rounded-xl"
+                aria-label="Gửi bình luận"
+                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300"
               >
                 {createMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Send className="size-4" aria-hidden="true" />
+                  <Send className="h-4 w-4" aria-hidden="true" />
                 )}
-              </Button>
-            </div>
-            <div className="flex justify-between text-[11px] text-muted-foreground">
-              <span>Tối đa 1 ảnh hoặc 1 video</span>
-              <span className="tabular-nums">
-                {content.length}/{MAX_COMMENT_LENGTH}
-              </span>
-            </div>
-          </form>
+              </button>
+            </form>
+          </div>
         )}
       </div>
     </div>
@@ -514,42 +525,62 @@ function CommentsContent({ videoId, commentCount, onClose, showCloseButton }) {
 export function VideoCommentsPanel({
   videoId,
   commentCount = 0,
+  desktopOpen = true,
+  onCloseDesktop,
   mobileOpen = false,
   onCloseMobile,
 }) {
+  const [lightboxImageUrl, setLightboxImageUrl] = useState(null)
+
   useEffect(() => {
-    if (!mobileOpen) return undefined
+    if (!mobileOpen && !lightboxImageUrl) return undefined
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
-        onCloseMobile?.()
+        if (lightboxImageUrl) {
+          setLightboxImageUrl(null)
+        } else if (mobileOpen) {
+          onCloseMobile?.()
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [mobileOpen, onCloseMobile])
+  }, [mobileOpen, lightboxImageUrl, onCloseMobile])
 
   return (
     <>
-      {/* Desktop docked panel */}
-      <aside
-        aria-label="Bảng bình luận video"
-        className="hidden h-[calc(100dvh-9rem)] max-h-[760px] w-[380px] shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-lg lg:flex lg:flex-col"
-      >
-        {videoId ? (
-          <CommentsContent
-            key={videoId}
-            videoId={videoId}
-            commentCount={commentCount}
-            showCloseButton={false}
-          />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-            Chọn một video để xem bình luận
-          </div>
+      {/* 3. DESKTOP COMMENT TOGGLE PANEL */}
+      <AnimatePresence initial={false}>
+        {desktopOpen && (
+          <motion.aside
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 'auto', opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            aria-label="Bảng bình luận video"
+            className="hidden h-full max-h-[760px] shrink-0 overflow-hidden rounded-2xl border border-border bg-card shadow-xs md:flex md:flex-col"
+          >
+            <div className="flex h-full w-[320px] flex-col lg:w-[370px] xl:w-[390px]">
+              {videoId ? (
+                <CommentsContent
+                  key={videoId}
+                  videoId={videoId}
+                  commentCount={commentCount}
+                  showCloseButton={Boolean(onCloseDesktop)}
+                  onClose={onCloseDesktop}
+                  onPreviewImage={setLightboxImageUrl}
+                />
+              ) : (
+                <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+                  Chọn một video để xem bình luận
+                </div>
+              )}
+            </div>
+          </motion.aside>
         )}
-      </aside>
+      </AnimatePresence>
 
-      {/* Mobile / Tablet bottom sheet */}
+      {/* 4. MOBILE COMMENT BOTTOM SHEET */}
       <AnimatePresence>
         {mobileOpen && videoId && (
           <motion.div
@@ -560,7 +591,7 @@ export function VideoCommentsPanel({
             role="dialog"
             aria-modal="true"
             aria-label="Bình luận video"
-            className="fixed inset-0 z-50 flex items-end justify-center bg-foreground/65 backdrop-blur-xs lg:hidden"
+            className="fixed inset-0 z-50 flex flex-col justify-end bg-black/50 backdrop-blur-[2px] md:hidden"
             onClick={onCloseMobile}
           >
             <motion.div
@@ -568,20 +599,51 @@ export function VideoCommentsPanel({
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ duration: 0.22, ease: 'easeOut' }}
-              className="h-[72dvh] w-full max-w-lg overflow-hidden rounded-t-2xl border-t border-border bg-card shadow-2xl"
+              className="h-[75dvh] max-h-[75dvh] w-full overflow-hidden rounded-t-2xl bg-card shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-muted-foreground/30" />
-              <div className="h-[calc(72dvh-14px)]">
-                <CommentsContent
-                  key={videoId}
-                  videoId={videoId}
-                  commentCount={commentCount}
-                  showCloseButton
-                  onClose={onCloseMobile}
-                />
-              </div>
+              <CommentsContent
+                key={videoId}
+                videoId={videoId}
+                commentCount={commentCount}
+                showCloseButton
+                isMobile
+                onClose={onCloseMobile}
+                onPreviewImage={setLightboxImageUrl}
+              />
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 5. LIGHTBOX PHÓNG TO ẢNH BÌNH LUẬN */}
+      <AnimatePresence>
+        {lightboxImageUrl && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Phóng to ảnh bình luận"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs"
+            onClick={() => setLightboxImageUrl(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImageUrl(null)}
+              aria-label="Đóng ảnh"
+              className="absolute top-4 right-4 cursor-pointer rounded-full bg-white/15 p-2 text-white transition-colors hover:bg-white/25"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <img
+              src={lightboxImageUrl}
+              alt="Phóng to ảnh bình luận"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[85dvh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+            />
           </motion.div>
         )}
       </AnimatePresence>
