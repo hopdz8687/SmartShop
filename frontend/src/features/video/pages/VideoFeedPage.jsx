@@ -21,6 +21,7 @@ import { GuestLoginPromptDialog } from '@/features/video/components/GuestLoginPr
 import { VideoCommentsPanel } from '@/features/video/components/VideoCommentsPanel'
 import { VideoFeedSkeleton } from '@/features/video/components/VideoFeedSkeleton'
 import { VideoPlayerStage } from '@/features/video/components/VideoPlayerStage'
+import { useMobileCommentsBackHandler } from '@/features/video/hooks/useMobileCommentsBackHandler'
 import {
   useDeleteVideoMutation,
   useToggleLikeMutation,
@@ -45,7 +46,11 @@ export function VideoFeedPage() {
   const [desktopCommentsOpen, setDesktopCommentsOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   )
-  const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false)
+  const {
+    mobileCommentsOpen,
+    openMobileComments,
+    closeMobileComments,
+  } = useMobileCommentsBackHandler()
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
@@ -65,6 +70,9 @@ export function VideoFeedPage() {
 
     const observer = new IntersectionObserver(
       (entries) => {
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          return
+        }
         let bestIdx = null
         let bestRatio = 0
         for (const entry of entries) {
@@ -169,11 +177,11 @@ export function VideoFeedPage() {
 
   const handleOpenComments = useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setMobileCommentsOpen(true)
+      openMobileComments()
     } else {
       setDesktopCommentsOpen((prev) => !prev)
     }
-  }, [])
+  }, [openMobileComments])
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
@@ -181,7 +189,7 @@ export function VideoFeedPage() {
     try {
       await deleteVideoMutation.mutateAsync(deleteTarget.id)
       setDeleteTarget(null)
-      setMobileCommentsOpen(false)
+      closeMobileComments()
       setDeleteNotice('Đã xóa video vĩnh viễn.')
     } catch (err) {
       setDeleteError(err?.message || 'Không thể xóa video. Vui lòng thử lại.')
@@ -370,8 +378,7 @@ export function VideoFeedPage() {
               {videos.map((video, index) => {
                 const isActive = index === safeActiveIndex
                 const shouldLoadMedia = Math.abs(index - safeActiveIndex) <= 1
-                const preloadMode =
-                  index === safeActiveIndex || index === safeActiveIndex + 1 ? 'auto' : 'metadata'
+                const preloadMode = index === safeActiveIndex ? 'auto' : 'metadata'
                 const isOwner = user?.id != null && video.publisher?.id === user.id
 
                 return (
@@ -432,7 +439,7 @@ export function VideoFeedPage() {
               desktopOpen={desktopCommentsOpen}
               onCloseDesktop={() => setDesktopCommentsOpen(false)}
               mobileOpen={mobileCommentsOpen}
-              onCloseMobile={() => setMobileCommentsOpen(false)}
+              onCloseMobile={closeMobileComments}
             />
           </div>
         )}

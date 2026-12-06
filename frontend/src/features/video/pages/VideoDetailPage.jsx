@@ -8,6 +8,7 @@ import { GuestLoginPromptDialog } from '@/features/video/components/GuestLoginPr
 import { VideoCommentsPanel } from '@/features/video/components/VideoCommentsPanel'
 import { VideoFeedSkeleton } from '@/features/video/components/VideoFeedSkeleton'
 import { VideoPlayerStage } from '@/features/video/components/VideoPlayerStage'
+import { useMobileCommentsBackHandler } from '@/features/video/hooks/useMobileCommentsBackHandler'
 import {
   useDeleteVideoMutation,
   useToggleLikeMutation,
@@ -29,7 +30,11 @@ export function VideoDetailPage() {
   const [desktopCommentsOpen, setDesktopCommentsOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
   )
-  const [mobileCommentsOpen, setMobileCommentsOpen] = useState(false)
+  const {
+    mobileCommentsOpen,
+    openMobileComments,
+    closeMobileComments,
+  } = useMobileCommentsBackHandler()
   const [guestPromptAction, setGuestPromptAction] = useState(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteError, setDeleteError] = useState(null)
@@ -74,11 +79,11 @@ export function VideoDetailPage() {
 
   const handleOpenComments = useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      setMobileCommentsOpen(true)
+      openMobileComments()
     } else {
       setDesktopCommentsOpen((prev) => !prev)
     }
-  }, [])
+  }, [openMobileComments])
 
   const handleConfirmDelete = async () => {
     if (!video) return
@@ -177,7 +182,7 @@ export function VideoDetailPage() {
               desktopOpen={desktopCommentsOpen}
               onCloseDesktop={() => setDesktopCommentsOpen(false)}
               mobileOpen={mobileCommentsOpen}
-              onCloseMobile={() => setMobileCommentsOpen(false)}
+              onCloseMobile={closeMobileComments}
             />
           </div>
         )}

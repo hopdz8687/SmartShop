@@ -1658,3 +1658,31 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-08.1 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK VIDEO-PERF-01 – OPTIMIZE VIDEO PRELOADING & FIX MOBILE VIDEO PLAYER
+
+- **Ngày thực hiện:** 2026-12-07
+- **File chỉnh sửa & tạo mới:**
+  - `frontend/src/features/video/hooks/useMobileCommentsBackHandler.js` (mới)
+  - `frontend/src/features/video/components/VideoPlayerStage.jsx`
+  - `frontend/src/features/video/pages/VideoFeedPage.jsx`
+  - `frontend/src/features/video/pages/VideoDetailPage.jsx`
+  - `docs/10-Progress-Log2.md` (append)
+- **Nguyên nhân gốc & giải pháp từng hạng mục:**
+  - **VIDEO-PERF-01A (Preloading):** Trước đây `VideoFeedPage.jsx` đặt `preload="auto"` cho cả video kế tiếp (`activeIndex + 1`). Đã chuẩn hóa: video đang active dùng `preload="auto"`, các video liền kề trước/sau (`Math.abs(index - safeActiveIndex) === 1`) dùng `preload="metadata"`, và các video ngoài phạm vi `±1` không render thẻ `<video>`. Video không active bị ép `pause()`, `muted = true` và reset `currentTime = 0`.
+  - **VIDEO-PERF-01B (Fullscreen & xoay màn hình Mobile):**
+    - Nguyên nhân 1: `VideoPlayerStage.jsx` tự gọi `window.screen.orientation.lock('landscape')` cho video ngang khi vào fullscreen, gây ép xoay màn hình ngoài ý muốn và dễ kẹt/kích hoạt lại `IntersectionObserver` trên mobile. Đã gỡ bỏ hoàn toàn `screen.orientation.lock` mặc định.
+    - Nguyên nhân 2: Chưa lắng nghe `webkitbeginfullscreen` / `webkitendfullscreen` trên thẻ `<video>` cho iOS Safari khi dùng `webkitEnterFullscreen()`, và chưa có cleanup `pause()` / `muted = true` khi component unmount. Đã bổ sung listener `webkitbeginfullscreen` / `webkitendfullscreen`, tự động khôi phục phát video nếu hợp lệ sau khi thoát fullscreen, đồng thời dọn dẹp `pause()` + `muted = true` khi unmount hoặc đổi `mediaUrl`.
+    - Nguyên nhân 3: `IntersectionObserver` trong `VideoFeedPage.jsx` vẫn chạy khi đang ở chế độ fullscreen, có thể làm đổi `activeIndex` khi xoay/resize viewport. Đã bỏ qua cập nhật `activeIndex` khi `document.fullscreenElement || document.webkitFullscreenElement` đang active.
+  - **VIDEO-PERF-01C (Back navigation khi mở bình luận trên Mobile):**
+    - Nguyên nhân: `mobileCommentsOpen` chỉ là local React state không đồng bộ với `window.history`, nên khi mở Bottom Sheet bình luận trên Mobile rồi nhấn nút Back của trình duyệt/thiết bị, trình duyệt pop luôn route `/videos` và quay về trang trước đó.
+    - Giải pháp: Tạo hook `useMobileCommentsBackHandler` đẩy trạng thái `videoCommentsOpen: true` vào `window.history.pushState` khi mở Bottom Sheet trên Mobile, lắng nghe `popstate` để đóng Bottom Sheet mà vẫn giữ nguyên người dùng ở `/videos` (hoặc `/videos/:videoId`), và pop entry đồng bộ khi đóng qua nút `X` / backdrop / `Escape`.
+- **Kiểm tra đã chạy & kết quả:**
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo có sẵn ngoài các file video).
+  - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (thành công trong `2.28s`).
+- **Các trường hợp chưa thể kiểm thử:**
+  - Chưa kiểm thử trực tiếp trên thiết bị di động thật (iOS Safari / Android Chrome) và trình duyệt desktop live (vào/thoát fullscreen, xoay ngang dọc hai chiều, nhấn nút Back vật lý khi mở bình luận, kiểm tra âm thanh khi vuốt nhanh liên tục).
+- **Trạng thái:** `VIDEO-PERF-01 – Completed – Awaiting Review`.

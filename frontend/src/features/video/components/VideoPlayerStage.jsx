@@ -175,7 +175,6 @@ export function VideoPlayerStage({
   const [hasError, setHasError] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [isLandscape, setIsLandscape] = useState(false)
   const [captionExpanded, setCaptionExpanded] = useState(false)
   const [heartBursts, setHeartBursts] = useState([])
 
@@ -185,8 +184,8 @@ export function VideoPlayerStage({
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
-    el.muted = isMuted
-  }, [isMuted])
+    el.muted = isActive ? isMuted : true
+  }, [isActive, isMuted])
 
   useEffect(() => {
     const el = videoRef.current
@@ -210,15 +209,29 @@ export function VideoPlayerStage({
       }
     } else {
       el.pause()
-      if (!isActive && el.currentTime > 0) {
-        try {
-          el.currentTime = 0
-        } catch {
-          // Ignore seek errors before metadata loads
+      if (!isActive) {
+        el.muted = true
+        if (el.currentTime > 0) {
+          try {
+            el.currentTime = 0
+          } catch {
+            // Ignore seek errors before metadata loads
+          }
         }
       }
     }
   }, [isActive, userPaused, mediaUrl, shouldLoadMedia, isMuted, onAutoplayBlocked])
+
+  // Ensure video pauses and mutes on unmount or media URL change
+  useEffect(() => {
+    const el = videoRef.current
+    return () => {
+      if (el) {
+        el.pause()
+        el.muted = true
+      }
+    }
+  }, [mediaUrl])
 
   useEffect(() => {
     const timers = burstTimersRef.current
@@ -233,31 +246,42 @@ export function VideoPlayerStage({
   }, [])
 
   useEffect(() => {
-    const unlockOrientationSafely = () => {
-      try {
-        window.screen?.orientation?.unlock?.()
-      } catch {
-        // Ignore if Orientation API unlock is unsupported
-      }
-    }
+    const videoEl = videoRef.current
 
     const handleFullscreenChange = () => {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement || null
       const activeHere = Boolean(stageRef.current && fsEl === stageRef.current)
       setIsFullscreen(activeHere)
-      if (!activeHere) {
-        unlockOrientationSafely()
+      if (!activeHere && videoEl && isActive && !userPaused && videoEl.paused) {
+        videoEl.muted = isMuted
+        videoEl.play().catch(() => {})
+      }
+    }
+
+    const handleWebkitBeginFullscreen = () => {
+      setIsFullscreen(true)
+    }
+
+    const handleWebkitEndFullscreen = () => {
+      setIsFullscreen(false)
+      if (videoEl && isActive && !userPaused && videoEl.paused) {
+        videoEl.muted = isMuted
+        videoEl.play().catch(() => {})
       }
     }
 
     document.addEventListener('fullscreenchange', handleFullscreenChange)
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange)
+    videoEl?.addEventListener('webkitbeginfullscreen', handleWebkitBeginFullscreen)
+    videoEl?.addEventListener('webkitendfullscreen', handleWebkitEndFullscreen)
+
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange)
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange)
-      unlockOrientationSafely()
+      videoEl?.removeEventListener('webkitbeginfullscreen', handleWebkitBeginFullscreen)
+      videoEl?.removeEventListener('webkitendfullscreen', handleWebkitEndFullscreen)
     }
-  }, [])
+  }, [isActive, isMuted, userPaused, shouldLoadMedia, mediaUrl])
 
   const handleToggleFullscreen = async (e) => {
     e.stopPropagation()
@@ -279,6 +303,15 @@ export function VideoPlayerStage({
       return
     }
 
+    if (videoEl?.webkitDisplayingFullscreen && videoEl?.webkitExitFullscreen) {
+      try {
+        videoEl.webkitExitFullscreen()
+      } catch {
+        // Ignore exit fullscreen error
+      }
+      return
+    }
+
     try {
       if (stageEl.requestFullscreen) {
         await stageEl.requestFullscreen()
@@ -286,15 +319,6 @@ export function VideoPlayerStage({
         await stageEl.webkitRequestFullscreen()
       } else if (videoEl?.webkitEnterFullscreen) {
         videoEl.webkitEnterFullscreen()
-        return
-      } else {
-        return
-      }
-
-      if (isLandscape && window.screen?.orientation?.lock) {
-        window.screen.orientation.lock('landscape').catch(() => {
-          // Gracefully ignore when device/browser blocks orientation lock
-        })
       }
     } catch {
       // Fallback safely if fullscreen request is rejected or unsupported
@@ -397,10 +421,6 @@ export function VideoPlayerStage({
             muted={isMuted}
             preload={preloadMode}
             onClick={handleVideoSurfaceClick}
-            onLoadedMetadata={(e) => {
-              const { videoWidth, videoHeight } = e.currentTarget
-              setIsLandscape(Boolean(videoWidth && videoHeight && videoWidth > videoHeight))
-            }}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
             onWaiting={() => setIsBuffering(true)}
