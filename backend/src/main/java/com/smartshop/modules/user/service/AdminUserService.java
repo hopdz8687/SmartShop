@@ -56,6 +56,7 @@ public class AdminUserService {
         String role,
         UserStatus status,
         boolean includeDeleted,
+        boolean deletedOnly,
         Pageable pageable
     ) {
         String normalizedKeyword = trimToNull(keyword);
@@ -68,6 +69,7 @@ public class AdminUserService {
             normalizedRole,
             status,
             includeDeleted,
+            deletedOnly,
             pageable
         );
 

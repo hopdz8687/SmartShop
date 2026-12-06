@@ -41,6 +41,7 @@ public class AdminUserController {
         @RequestParam(required = false) String role,
         @RequestParam(required = false) UserStatus status,
         @RequestParam(defaultValue = "false") boolean includeDeleted,
+        @RequestParam(defaultValue = "false") boolean deletedOnly,
         @PageableDefault(size = 20, sort = {"createdAt", "id"}, direction = Sort.Direction.DESC) Pageable pageable
     ) {
         Page<AdminUserResponse> users = adminUserService.getUsers(
@@ -48,6 +49,7 @@ public class AdminUserController {
             role,
             status,
             includeDeleted,
+            deletedOnly,
             pageable
         );
         return ResponseEntity.ok(ApiResponse.ok("Users retrieved", users));

@@ -6,10 +6,11 @@ export const adminUserApi = {
     role,
     status,
     includeDeleted = false,
+    deletedOnly = false,
     page = 0,
     size = 10,
   } = {}) {
-    const params = { page, size, includeDeleted }
+    const params = { page, size, includeDeleted, deletedOnly }
     if (keyword) params.keyword = keyword
     if (role) params.role = role
     if (status) params.status = status

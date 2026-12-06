@@ -334,10 +334,33 @@ class AdminUserIntegrationTest {
         assertThat(deletedUser.getEmail()).endsWith("@deleted.smartshop.invalid");
         assertThat(deletedUser.getEmail()).doesNotContain(originalEmail);
 
-        // Fresh JWT is also rejected after soft delete
+        // Old JWT is rejected
         mockMvc.perform(get("/api/v1/users/me")
                 .header("Authorization", "Bearer " + freshCustomerToken))
             .andExpect(status().isUnauthorized());
+
+        // deletedOnly=true returns only soft-deleted accounts; includeDeleted=true returns both
+        mockMvc.perform(get("/api/v1/admin/users")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("deletedOnly", "true")
+                .param("keyword", String.valueOf(customer.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(customer.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[0].deleted").value(true));
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("deletedOnly", "true")
+                .param("keyword", String.valueOf(seller.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isEmpty());
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                .header("Authorization", "Bearer " + adminToken)
+                .param("includeDeleted", "true")
+                .param("keyword", String.valueOf(customer.getId())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(customer.getId().intValue())));
 
         // Original email can now be registered again
         mockMvc.perform(post("/api/v1/auth/register")

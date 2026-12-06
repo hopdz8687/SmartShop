@@ -38,7 +38,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(
         value = """
             SELECT u FROM User u
-            WHERE (:includeDeleted = true OR u.deletedAt IS NULL)
+            WHERE (
+                (:deletedOnly = true AND u.deletedAt IS NOT NULL)
+                OR (:deletedOnly = false AND (:includeDeleted = true OR u.deletedAt IS NULL))
+              )
               AND (:status IS NULL OR u.status = :status)
               AND (:role IS NULL OR EXISTS (
                   SELECT 1 FROM UserRole ur
@@ -53,7 +56,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """,
         countQuery = """
             SELECT COUNT(u) FROM User u
-            WHERE (:includeDeleted = true OR u.deletedAt IS NULL)
+            WHERE (
+                (:deletedOnly = true AND u.deletedAt IS NOT NULL)
+                OR (:deletedOnly = false AND (:includeDeleted = true OR u.deletedAt IS NULL))
+              )
               AND (:status IS NULL OR u.status = :status)
               AND (:role IS NULL OR EXISTS (
                   SELECT 1 FROM UserRole ur
@@ -73,6 +79,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
         @Param("role") String role,
         @Param("status") UserStatus status,
         @Param("includeDeleted") boolean includeDeleted,
+        @Param("deletedOnly") boolean deletedOnly,
         Pageable pageable
     );
 

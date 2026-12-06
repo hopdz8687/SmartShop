@@ -49,9 +49,10 @@ const ROLE_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: '', label: 'Tất cả trạng thái' },
   { value: 'ACTIVE', label: 'Hoạt động' },
-  { value: 'LOCKED', label: 'Đã khóa' },
-  { value: 'INACTIVE', label: 'Ngừng hoạt động' },
-  { value: 'PENDING', label: 'Chờ xử lý' },
+  { value: 'INACTIVE', label: 'Không hoạt động' },
+  { value: 'LOCKED', label: 'Bị khóa' },
+  { value: 'PENDING', label: 'Chờ kích hoạt' },
+  { value: 'DELETED', label: 'Đã xóa' },
 ]
 
 export function AdminUsersPage() {
@@ -59,8 +60,7 @@ export function AdminUsersPage() {
   const [searchInput, setSearchInput] = useState('')
   const [debouncedKeyword, setDebouncedKeyword] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [includeDeleted, setIncludeDeleted] = useState(false)
+  const [statusFilter, setStatusFilter] = useState('ACTIVE')
   const [page, setPage] = useState(0)
 
   const [feedback, setFeedback] = useState(null)
@@ -78,11 +78,15 @@ export function AdminUsersPage() {
     return () => clearTimeout(timer)
   }, [searchInput])
 
+  const isDeletedFilter = statusFilter === 'DELETED'
+  const isAllStatusFilter = statusFilter === ''
+
   const usersQuery = useAdminUsersQuery({
     keyword: debouncedKeyword || undefined,
     role: roleFilter || undefined,
-    status: statusFilter || undefined,
-    includeDeleted,
+    status: isAllStatusFilter || isDeletedFilter ? undefined : statusFilter,
+    includeDeleted: isAllStatusFilter || isDeletedFilter,
+    deletedOnly: isDeletedFilter,
     page,
     size: 10,
   })
@@ -98,16 +102,13 @@ export function AdminUsersPage() {
   const totalPages = pageData?.totalPages ?? 0
   const totalElements = pageData?.totalElements ?? 0
 
-  const hasActiveFilters = Boolean(
-    debouncedKeyword || roleFilter || statusFilter || includeDeleted,
-  )
+  const hasActiveFilters = Boolean(debouncedKeyword || roleFilter || statusFilter)
 
   const clearFilters = () => {
     setSearchInput('')
     setDebouncedKeyword('')
     setRoleFilter('')
     setStatusFilter('')
-    setIncludeDeleted(false)
     setPage(0)
   }
 
@@ -361,27 +362,14 @@ export function AdminUsersPage() {
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-foreground">
-                <input
-                  type="checkbox"
-                  checked={includeDeleted}
-                  onChange={(e) => {
-                    setIncludeDeleted(e.target.checked)
-                    setPage(0)
-                  }}
-                  className="size-4 rounded border-input accent-primary"
-                />
-                Hiển thị tài khoản đã xóa mềm
-              </label>
-
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <span>Tổng: {totalElements} tài khoản</span>
-                {hasActiveFilters && (
-                  <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
-                    Xóa bộ lọc
-                  </Button>
-                )}
-              </div>
+              <span className="text-xs text-muted-foreground">
+                Tổng: {totalElements} tài khoản
+              </span>
+              {hasActiveFilters && (
+                <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                  Xóa bộ lọc
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>

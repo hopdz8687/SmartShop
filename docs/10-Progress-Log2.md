@@ -1171,3 +1171,17 @@
 - **Phần chưa kiểm thử tự động:**
   - Chưa chạy kiểm thử trình duyệt E2E tương tác trực tiếp với backend live cho trang `/admin/users` (frontend chưa có unit/E2E test runner trong `package.json`).
 - **Trạng thái:** COMPLETED – Awaiting owner review.
+
+---
+
+### TASK: FORGOT-PASSWORD-01 – Audit & Design
+
+- **Ngày thực hiện:** 2026-12-06
+- **Phạm vi audit:** Khảo sát Backend (`pom.xml`, `application.properties`, `AuthController`, `AuthService`, `User`, `UserRepository`, `SecurityConfig`, `JwtService`, `JwtAuthenticationFilter`) và Frontend (`AppRouter.jsx`, `LoginPage.jsx`, `authApi.js`, `authSchemas.js`, `AuthLayout.jsx`) để thiết kế tính năng Quên mật khẩu qua Email Reset Link (chỉ audit & thiết kế, không sửa code).
+- **Những phần đã có & thiếu:**
+  - Đã có `BCryptPasswordEncoder`, `User.tokenVersion` + kiểm tra `tokenVersion`/`status`/`deletedAt` trong `JwtAuthenticationFilter`, chuẩn `application.properties` đọc `.env`, và `AuthLayout` + `react-hook-form` + `zod` ở Frontend.
+  - Chưa có `spring-boot-starter-mail` trong `pom.xml`, chưa có `spring.mail.*` / `app.auth.password-reset.*`, chưa có bảng `password_reset_tokens` (`V19`), và chưa có endpoint/trang `/forgot-password`, `/reset-password`.
+- **Tài liệu đã tạo / cập nhật:**
+  - Tạo mới: `docs/auth/FORGOT-PASSWORD-DESIGN.md`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Trạng thái:** DESIGN_COMPLETED – AWAITING OWNER REVIEW.
