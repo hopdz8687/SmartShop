@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, UserX } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Film, LayoutGrid, UserX } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EditProfileDialog } from '@/features/profile/components/EditProfileDialog'
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
+import { ProfilePostsTab } from '@/features/profile/components/ProfilePostsTab'
 import { usePublicProfileQuery } from '@/features/profile/hooks/useProfile'
 
 function ProfileHeaderSkeleton() {
@@ -39,6 +40,7 @@ export function ProfilePage() {
   const isInvalidId = !Number.isInteger(numericId) || numericId <= 0
 
   const [editDialogOpen, setEditDialogOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState('posts')
   const profileQuery = usePublicProfileQuery(userId)
   const profile = profileQuery.data
   const statusCode = profileQuery.error?.status
@@ -99,6 +101,74 @@ export function ProfilePage() {
                   canEditOwnProfile ? () => setEditDialogOpen(true) : undefined
                 }
               />
+
+              {/* Profile Content Tabs */}
+              <div className="space-y-4">
+                <div
+                  role="tablist"
+                  aria-label="Nội dung trang cá nhân"
+                  className="grid grid-cols-2 border-b border-slate-200 bg-white/80"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'posts'}
+                    onClick={() => setActiveTab('posts')}
+                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                      activeTab === 'posts'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <LayoutGrid className="size-4" aria-hidden="true" />
+                    <span>Bài đăng</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {profile.postCount ?? 0}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'videos'}
+                    onClick={() => setActiveTab('videos')}
+                    className={`flex cursor-pointer items-center justify-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
+                      activeTab === 'videos'
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    <Film className="size-4" aria-hidden="true" />
+                    <span>Video ngắn</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                      {profile.videoCount ?? 0}
+                    </span>
+                  </button>
+                </div>
+
+                {activeTab === 'posts' ? (
+                  <ProfilePostsTab
+                    key={profile.id}
+                    userId={profile.id}
+                    profile={profile}
+                  />
+                ) : (
+                  <Card className="border-slate-200/80 shadow-xs">
+                    <CardContent className="flex flex-col items-center justify-center gap-2.5 py-14 text-center">
+                      <span className="flex size-12 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                        <Film className="size-6" aria-hidden="true" />
+                      </span>
+                      <p className="text-sm font-semibold text-slate-900">
+                        Tab Video ngắn
+                      </p>
+                      <p className="max-w-xs text-xs text-slate-500">
+                        Danh sách video ngắn của người dùng sẽ được tích hợp ở bước tiếp theo.
+                      </p>
+                    </CardContent>
+                  </Card>
+                )}
+              </div>
+
               {canEditOwnProfile && (
                 <EditProfileDialog
                   open={editDialogOpen}

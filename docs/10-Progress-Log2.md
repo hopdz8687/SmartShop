@@ -1476,3 +1476,33 @@
   - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (toàn bộ là warning pre-existing ngoài `profile`; `EditProfileDialog.jsx` không còn warning nào).
   - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
 - **Trạng thái:** `PROFILE-02-FINAL-FRONTEND-FIX – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-03 – IMPLEMENT PROFILE POSTS TAB
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Triển khai tab **Bài đăng** trên trang cá nhân `/users/:userId`, hiển thị bài viết công khai (`PUBLISHED`) của đúng người dùng đó từ Social Feed mà không tạo API, bảng dữ liệu hay logic nghiệp vụ trùng lặp.
+- **File tạo mới / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/profile/components/ProfilePostsTab.jsx`
+  - Chỉnh sửa: `frontend/src/features/profile/pages/ProfilePage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Tái sử dụng API và Social Feed:**
+  - Dùng `useSocialFeedInfiniteQuery({ sort: 'LATEST', size: 10, authorUserId })` gọi `GET /api/v1/social/feed?authorUserId={userId}&sort=LATEST&page={page}&size=10` (chỉ trả bài `PUBLISHED`, loại `HIDDEN`/`DELETED`, không dùng `/api/v1/social/posts/me`).
+  - Tái sử dụng `socialKeys.feed()` cache, `flattenSocialFeedPages()`, `SocialPostCard`, `SocialFeedSkeleton`, `SocialEmptyState`, `SocialReportDialog`, `SocialDeletePostDialog`, `GuestLoginPromptDialog` và các mutation `useToggleSocialReactionMutation`, `useShareSocialPostMutation`, `useDeleteSocialPostMutation`.
+- **Xử lý Loading, Empty, Error, Pagination:**
+  - Loading: `SocialFeedSkeleton`.
+  - Empty: `SocialEmptyState` với thông điệp `"Người dùng chưa có bài đăng công khai nào."` (hiển thị nút `"Đăng bài viết"` nếu `profile?.isOwnProfile`).
+  - Error: `Alert` lỗi kèm nút `Thử lại` gọi `feedQuery.refetch()`, không làm sập phần header trang cá nhân.
+  - Pagination: Nút `"Xem thêm bài viết"` khi `feedQuery.hasNextPage`, chống gọi trùng khi `feedQuery.isFetchingNextPage`.
+- **Xử lý Reaction / Share / Report / Delete:**
+  - Guest thực hiện hành động cần đăng nhập mở `GuestLoginPromptDialog`.
+  - User đã đăng nhập react, share, report, hoặc chủ bài xóa bài đều dùng trực tiếp mutation từ `useSocialFeed.js`; sau khi xóa bài thành công còn invalidate thêm `profileKeys.detail(authorUserId)` để cập nhật `postCount` không cần F5.
+  - Tích hợp 2 tab (`Bài đăng` và placeholder `Video ngắn`) vào `ProfilePage.jsx`.
+- **Kiểm tra đã chạy:**
+  - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
+  - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - Chưa chạy browser test trực quan trên trình duyệt live.
+- **Hạn chế còn lại:** Tab `Video ngắn` đang ở trạng thái placeholder (thuộc `PROFILE-04`); điều hướng tác giả toàn hệ thống thuộc `PROFILE-07`.
+- **Trạng thái:** `PROFILE-03 – Completed – Awaiting Review`.
