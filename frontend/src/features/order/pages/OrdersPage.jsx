@@ -1,39 +1,31 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
-  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Layers,
   Package,
   ReceiptText,
+  Search,
   ShoppingBag,
   Store,
   Truck,
-  XCircle,
+  X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import { OrderHistoryTabs } from '@/features/order/components/OrderHistoryTabs'
-import {
-  OrderStatusBadge,
-  PaymentStatusBadge,
-  ShipmentStatusBadge,
-} from '@/features/order/components/OrderStatusBadge'
 import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
-import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 const INITIAL_VISIBLE_ITEMS = 2
 
@@ -46,12 +38,33 @@ const VALID_STATUS_GROUPS = new Set([
   'CANCELLED',
 ])
 
+const ORDER_STATUS_TEXT_MAP = {
+  PENDING: { label: 'Chờ xác nhận', className: 'text-amber-600' },
+  CONFIRMED: { label: 'Đã xác nhận', className: 'text-blue-600' },
+  PROCESSING: { label: 'Đang xử lý', className: 'text-blue-600' },
+  PARTIALLY_SHIPPED: { label: 'Giao một phần', className: 'text-blue-600' },
+  SHIPPED: { label: 'Đang giao hàng', className: 'text-blue-600' },
+  DELIVERED: { label: 'Hoàn thành', className: 'text-emerald-600' },
+  CANCELLED: { label: 'Đã hủy', className: 'text-rose-600' },
+}
+
+function formatShortOrderDate(isoString) {
+  if (!isoString) return ''
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('vi-VN', {
+    day: 'numeric',
+    month: 'numeric',
+    year: '2-digit',
+  })
+}
+
 function OrderItemThumb({ src, alt }) {
   const [failedSrc, setFailedSrc] = useState(null)
   const showImage = Boolean(src && failedSrc !== src)
 
   return (
-    <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
+    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 sm:h-18 sm:w-18">
       {showImage ? (
         <img
           src={src}
@@ -60,7 +73,7 @@ function OrderItemThumb({ src, alt }) {
           onError={() => setFailedSrc(src)}
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+        <div className="flex h-full w-full items-center justify-center text-slate-300">
           <Package className="size-6" aria-hidden="true" />
         </div>
       )}
@@ -83,198 +96,178 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
   const parentOrderPath = `/orders/${sellerOrder.parentOrderId}`
   const siblingCount = Number(sellerOrder.siblingCount ?? 1)
 
+  const isRefunded = sellerOrder.payment?.paymentStatus === 'REFUNDED'
+  const statusMeta = isRefunded
+    ? { label: 'Đã hoàn tiền', className: 'text-rose-600' }
+    : ORDER_STATUS_TEXT_MAP[sellerOrder.status] || {
+        label: sellerOrder.status || 'Không rõ',
+        className: 'text-slate-600',
+      }
+
+  const showTrackingStrip =
+    sellerOrder.status !== 'CANCELLED' &&
+    Boolean(sellerOrder.shipment?.trackingCode)
+  const showVnpayPendingStrip =
+    sellerOrder.status !== 'CANCELLED' &&
+    sellerOrder.payment?.paymentMethod === 'VNPAY' &&
+    sellerOrder.payment?.paymentStatus === 'PENDING'
+
+  const shortDate = formatShortOrderDate(
+    sellerOrder.createdAt || sellerOrder.parentOrderCreatedAt,
+  )
+  const paymentMethodLabel = sellerOrder.payment?.paymentMethod || 'COD'
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18 }}
-    >
-      <Card className="overflow-hidden border-border/80 shadow-sm transition-shadow hover:shadow-md">
-        {/* Card Header: Shop Identity, Shop Order Code, Parent Reference, Status */}
-        <CardHeader className="space-y-2.5 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-5">
-          <div className="flex flex-wrap items-start justify-between gap-2.5">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                  <Store className="size-3.5" aria-hidden="true" />
-                </span>
-                {storePath ? (
-                  <Link
-                    to={storePath}
-                    className="truncate text-sm font-bold text-foreground transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {sellerOrder.storeName}
-                  </Link>
-                ) : (
-                  <span className="truncate text-sm font-bold text-foreground">
-                    {sellerOrder.storeName}
-                  </span>
-                )}
-                <span className="rounded-md border border-border/70 bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
-                  {sellerOrder.sellerOrderCode}
+    <article className="border-y border-slate-200/80 bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-xs">
+      {/* Tầng 1: Đầu thẻ đúng 1 dòng duy nhất */}
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 md:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Store className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
+          {storePath ? (
+            <Link
+              to={storePath}
+              className="truncate text-sm font-semibold text-slate-900 transition-colors hover:text-blue-600"
+            >
+              {sellerOrder.storeName}
+            </Link>
+          ) : (
+            <span className="truncate text-sm font-semibold text-slate-900">
+              {sellerOrder.storeName}
+            </span>
+          )}
+          {siblingCount > 1 && (
+            <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-600">
+              Cùng đơn {siblingCount} shop
+            </span>
+          )}
+        </div>
+
+        <span className={`shrink-0 text-xs font-semibold sm:text-sm ${statusMeta.className}`}>
+          {statusMeta.label}
+        </span>
+      </div>
+
+      {/* Tầng 2: Hàng sản phẩm chuẩn Shopee (bấm đi tới chi tiết đơn) */}
+      <Link
+        to={parentOrderPath}
+        className="block divide-y divide-slate-100 px-3.5 py-3 transition-colors hover:bg-slate-50/50 md:px-4"
+      >
+        {visibleItems.map((item) => (
+          <div
+            key={item.id}
+            className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
+          >
+            <OrderItemThumb src={item.productImage} alt={item.productName} />
+
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="line-clamp-1 text-sm font-medium text-slate-900">
+                {item.productName}
+              </p>
+
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-xs text-slate-500">
+                  {item.variantDescription ? `Phân loại: ${item.variantDescription}` : ''}
+                </p>
+                <span className="shrink-0 text-xs font-medium text-slate-500 tabular-nums">
+                  x{item.quantity}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
-                <span className="tabular-nums">
-                  Ngày đặt:{' '}
-                  {formatDateTime(sellerOrder.createdAt || sellerOrder.parentOrderCreatedAt)}
+              <div className="flex justify-end pt-0.5">
+                <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                  {formatCurrency(item.subtotal)}
                 </span>
-                <span aria-hidden="true" className="text-border">
-                  •
-                </span>
-                <span className="inline-flex flex-wrap items-center gap-1">
-                  <span>Đơn đặt hàng:</span>
-                  <Link
-                    to={parentOrderPath}
-                    className="font-mono font-medium text-foreground/90 underline-offset-2 hover:text-primary hover:underline"
-                  >
-                    {sellerOrder.parentOrderCode}
-                  </Link>
-                </span>
-                {siblingCount > 1 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
-                    <Layers className="size-3" aria-hidden="true" />
-                    Cùng đơn đặt hàng ({siblingCount} shop)
-                  </span>
-                )}
               </div>
             </div>
+          </div>
+        ))}
+      </Link>
 
-            <div className="shrink-0">
-              <OrderStatusBadge status={sellerOrder.status} />
+      {/* Thu gọn / Mở rộng nhiều sản phẩm */}
+      {hasMoreItems && (
+        <button
+          type="button"
+          onClick={() => setItemsExpanded((prev) => !prev)}
+          aria-expanded={itemsExpanded}
+          className="flex w-full cursor-pointer items-center justify-center gap-1 border-t border-slate-100 py-2 text-xs font-medium text-slate-500 transition-colors hover:text-blue-600"
+        >
+          {itemsExpanded ? (
+            <>
+              Thu gọn sản phẩm <ChevronUp className="size-3.5" aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              Xem thêm {items.length - INITIAL_VISIBLE_ITEMS} sản phẩm{' '}
+              <ChevronDown className="size-3.5" aria-hidden="true" />
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Dải thông tin vận chuyển / VNPay nhẹ (chỉ hiện khi có thông tin hữu ích) */}
+      {(showTrackingStrip || showVnpayPendingStrip) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3.5 py-2 text-xs md:px-4">
+          {showTrackingStrip && (
+            <div className="flex flex-wrap items-center gap-2 text-slate-600">
+              <Truck className="size-3.5 shrink-0 text-blue-600" aria-hidden="true" />
+              {sellerOrder.shipment.providerName && (
+                <span className="font-medium text-slate-700">
+                  {sellerOrder.shipment.providerName}
+                </span>
+              )}
+              <TrackingCodeBadge trackingCode={sellerOrder.shipment.trackingCode} />
             </div>
+          )}
+          {showVnpayPendingStrip && (
+            <span className="font-medium text-amber-700">
+              Chờ thanh toán qua VNPay
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Tầng 3: Chân thẻ 2 dòng căn phải kiểu Shopee */}
+      <div className="border-t border-slate-100 px-3.5 py-3 md:px-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-xs text-slate-400 tabular-nums">
+            {paymentMethodLabel}
+            {shortDate ? ` · ${shortDate}` : ''}
+          </span>
+          <div className="flex flex-wrap items-baseline justify-end gap-1.5">
+            <span className="text-xs text-slate-600">
+              {isRefunded
+                ? 'Số tiền hoàn:'
+                : `Tổng số tiền (${totalItemQuantity} sản phẩm):`}
+            </span>
+            <span className="text-base font-bold text-blue-600 tabular-nums">
+              {formatCurrency(sellerOrder.totalAmount)}
+            </span>
           </div>
-        </CardHeader>
+        </div>
 
-        <CardContent className="space-y-4 px-4 py-4 sm:px-5">
-          {/* Products List */}
-          <div className="divide-y divide-border/50">
-            {visibleItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
-              >
-                <OrderItemThumb src={item.productImage} alt={item.productName} />
-
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="line-clamp-2 text-sm font-medium text-foreground">
-                    {item.productName}
-                  </p>
-                  {item.variantDescription && (
-                    <p className="truncate text-xs text-muted-foreground">
-                      Phân loại: {item.variantDescription}
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      x{item.quantity}
-                      {item.unitPrice !== undefined && item.unitPrice !== null
-                        ? ` • ${formatCurrency(item.unitPrice)}`
-                        : ''}
-                    </span>
-                    <span className="text-sm font-semibold text-foreground tabular-nums sm:hidden">
-                      {formatCurrency(item.subtotal)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="hidden shrink-0 text-right sm:block">
-                  <p className="text-sm font-semibold text-foreground tabular-nums">
-                    {formatCurrency(item.subtotal)}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {hasMoreItems && (
+        <div className="mt-3 flex items-center justify-end gap-2">
+          {sellerOrder.status === 'PENDING' && (
             <button
               type="button"
-              onClick={() => setItemsExpanded((prev) => !prev)}
-              aria-expanded={itemsExpanded}
-              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => onRequestCancel(sellerOrder)}
+              className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border border-rose-200 px-4 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 sm:text-sm"
             >
-              {itemsExpanded ? (
-                <>
-                  Thu gọn sản phẩm <ChevronUp className="size-3.5" aria-hidden="true" />
-                </>
-              ) : (
-                <>
-                  Xem thêm {items.length - INITIAL_VISIBLE_ITEMS} sản phẩm{' '}
-                  <ChevronDown className="size-3.5" aria-hidden="true" />
-                </>
-              )}
+              Hủy đơn
             </button>
           )}
-
-          {/* Payment & Shipment Summary */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5 text-xs">
-            {sellerOrder.payment && (
-              <PaymentStatusBadge
-                status={sellerOrder.payment.paymentStatus}
-                method={sellerOrder.payment.paymentMethod}
-              />
-            )}
-
-            {sellerOrder.shipment ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <ShipmentStatusBadge status={sellerOrder.shipment.shipmentStatus} />
-                {sellerOrder.shipment.providerName && (
-                  <span className="inline-flex items-center gap-1 text-muted-foreground">
-                    <Truck className="size-3.5 shrink-0" aria-hidden="true" />
-                    {sellerOrder.shipment.providerName}
-                  </span>
-                )}
-                {sellerOrder.shipment.trackingCode && (
-                  <TrackingCodeBadge trackingCode={sellerOrder.shipment.trackingCode} />
-                )}
-              </div>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                <Truck className="size-3 shrink-0" aria-hidden="true" />
-                {sellerOrder.status === 'CANCELLED'
-                  ? 'Đã hủy trước khi bàn giao ĐVVC'
-                  : 'Chưa bàn giao ĐVVC'}
-              </span>
-            )}
-          </div>
-
-          {/* Shop Order Total & Actions */}
-          <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 sm:justify-start">
-              <span className="text-xs text-muted-foreground">
-                Tổng tiền shop ({totalItemQuantity} sản phẩm):
-              </span>
-              <span className="text-base font-bold text-primary tabular-nums sm:text-lg">
-                {formatCurrency(sellerOrder.totalAmount)}
-              </span>
-            </div>
-
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-              {sellerOrder.status === 'PENDING' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onRequestCancel(sellerOrder)}
-                  className="w-full cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-fit"
-                >
-                  <XCircle className="size-3.5" aria-hidden="true" />
-                  Hủy đơn
-                </Button>
-              )}
-              <Button asChild variant="outline" size="sm" className="w-full sm:w-fit">
-                <Link to={parentOrderPath}>
-                  Xem chi tiết
-                  <ArrowRight className="size-3.5" aria-hidden="true" />
-                </Link>
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </motion.div>
+          <Link
+            to={parentOrderPath}
+            className={
+              sellerOrder.status === 'CANCELLED'
+                ? 'inline-flex h-9 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:text-sm'
+                : 'inline-flex h-9 items-center justify-center rounded-lg bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700 sm:text-sm'
+            }
+          >
+            {sellerOrder.status === 'CANCELLED' ? 'Xem chi tiết đơn hủy' : 'Xem chi tiết'}
+          </Link>
+        </div>
+      </div>
+    </article>
   )
 }
 
@@ -285,6 +278,7 @@ export function OrdersPage() {
   const statusGroup =
     rawStatusGroup && VALID_STATUS_GROUPS.has(rawStatusGroup) ? rawStatusGroup : 'ALL'
   const [page, setPage] = useState(0)
+  const [searchQuery, setSearchQuery] = useState('')
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelError, setCancelError] = useState(null)
   const [feedback, setFeedback] = useState(null)
@@ -320,10 +314,22 @@ export function OrdersPage() {
   })
 
   const pageData = ordersQuery.data
-  const sellerOrders = pageData?.content || []
+  const sellerOrders = useMemo(() => pageData?.content || [], [pageData])
   const totalPages = pageData?.totalPages ?? 0
   const statusCounts = pageData?.statusCounts
-  const totalAllOrders = statusCounts?.ALL ?? pageData?.totalElements ?? 0
+
+  const normalizedSearch = searchQuery.trim().toLowerCase()
+  const filteredOrders = useMemo(() => {
+    if (!normalizedSearch) return sellerOrders
+    return sellerOrders.filter((so) => {
+      if (so.storeName?.toLowerCase().includes(normalizedSearch)) return true
+      if (so.sellerOrderCode?.toLowerCase().includes(normalizedSearch)) return true
+      if (so.parentOrderCode?.toLowerCase().includes(normalizedSearch)) return true
+      return (so.items || []).some((item) =>
+        item.productName?.toLowerCase().includes(normalizedSearch),
+      )
+    })
+  }, [sellerOrders, normalizedSearch])
 
   const handleSelectTab = (nextStatusGroup) => {
     if (nextStatusGroup === statusGroup) return
@@ -338,181 +344,205 @@ export function OrdersPage() {
   }
 
   return (
-    <AppShell>
-      <div className="space-y-5 sm:space-y-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
-              <ReceiptText className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                Đơn mua của tôi
-              </h1>
-              <p className="mt-0.5 text-sm text-muted-foreground">
-                Theo dõi từng đơn hàng theo cửa hàng, tiến trình vận chuyển và thanh toán COD / VNPay.
-              </p>
+    <AppShell bleedMobile>
+      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-6 md:bg-transparent">
+        <div className="mx-auto w-full max-w-[880px] space-y-2 md:space-y-3 md:px-4 md:py-5">
+          {/* Tiêu đề 1 dòng gọn */}
+          <div className="bg-white px-3.5 pt-3 pb-1 md:bg-transparent md:px-0 md:py-0">
+            <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+              Đơn mua của tôi
+            </h1>
+          </div>
+
+          {/* Thanh 7 tab trạng thái (sticky top-14 z-20) */}
+          <OrderHistoryTabs
+            activeTab={statusGroup}
+            statusCounts={statusCounts}
+            onSelectOrderTab={handleSelectTab}
+          />
+
+          {/* Ô tìm kiếm đơn hàng 1 dòng */}
+          <div className="border-b border-slate-200/80 bg-white px-3.5 py-2.5 md:rounded-xl md:border md:border-slate-200 md:px-3 md:py-2 md:shadow-xs">
+            <div className="relative flex items-center">
+              <Search
+                className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm theo tên shop, mã đơn hoặc tên sản phẩm..."
+                aria-label="Tìm kiếm đơn hàng"
+                className="h-9 w-full rounded-lg bg-slate-100/80 pr-9 pl-9 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:bg-slate-100/60"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
-          {pageData && (
-            <span className="inline-flex w-fit items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
-              Tổng cộng {totalAllOrders} đơn shop
-            </span>
-          )}
-        </div>
 
-        {/* Status Filter Tabs + Return/Refund Tab */}
-        <OrderHistoryTabs
-          activeTab={statusGroup}
-          statusCounts={statusCounts}
-          onSelectOrderTab={handleSelectTab}
-        />
+          <AnimatePresence>
+            {feedback && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="px-3.5 md:px-0"
+              >
+                <Alert className="border-green-200 bg-green-50 text-green-800">
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                  <AlertTitle>Thành công</AlertTitle>
+                  <AlertDescription className="text-green-800/90">
+                    {feedback.message}
+                  </AlertDescription>
+                </Alert>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-        <AnimatePresence>
-          {feedback && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18 }}
-            >
-              <Alert className="border-green-200 bg-green-50 text-green-800">
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                <AlertTitle>Thành công</AlertTitle>
-                <AlertDescription className="text-green-800/90">
-                  {feedback.message}
-                </AlertDescription>
-              </Alert>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {ordersQuery.isLoading ? (
-          <div className="space-y-4" aria-busy="true" aria-label="Đang tải đơn hàng">
-            {[1, 2, 3].map((idx) => (
-              <Card key={idx} className="border-border/80 shadow-sm">
-                <CardHeader className="border-b border-border/60 pb-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <Skeleton className="h-5 w-48" />
-                    <Skeleton className="h-5 w-24 rounded-full" />
+          {ordersQuery.isLoading ? (
+            <div className="space-y-2 md:space-y-3" aria-busy="true" aria-label="Đang tải đơn hàng">
+              {[1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="border-y border-slate-200/80 bg-white p-3.5 md:rounded-2xl md:border md:p-4"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <Skeleton className="h-4 w-40" />
+                    <Skeleton className="h-4 w-24" />
                   </div>
-                </CardHeader>
-                <CardContent className="space-y-3 pt-4">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="size-16 shrink-0 rounded-lg" />
+                  <div className="flex items-start gap-3 py-3">
+                    <Skeleton className="h-16 w-16 shrink-0 rounded-lg" />
                     <div className="flex-1 space-y-2">
                       <Skeleton className="h-4 w-3/4" />
                       <Skeleton className="h-3.5 w-1/3" />
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-2">
-                    <Skeleton className="h-6 w-36" />
-                    <Skeleton className="h-8 w-28 rounded-lg" />
+                  <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                    <Skeleton className="h-9 w-28 rounded-lg" />
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        ) : ordersQuery.isError ? (
-          <Alert variant="destructive">
-            <AlertCircle className="size-4" aria-hidden="true" />
-            <AlertTitle>Không thể tải lịch sử đơn hàng</AlertTitle>
-            <AlertDescription>
-              {ordersQuery.error?.message || 'Vui lòng thử lại sau.'}
-            </AlertDescription>
-          </Alert>
-        ) : sellerOrders.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
-          >
-            <Card className="border-border/80 shadow-sm">
-              <CardContent className="flex flex-col items-center justify-center gap-4 py-16 text-center">
-                <span className="flex size-16 items-center justify-center rounded-full bg-secondary text-primary">
-                  <ReceiptText className="size-8" aria-hidden="true" />
-                </span>
-                <div className="max-w-sm space-y-1">
-                  <h2 className="text-lg font-semibold text-foreground">
-                    {statusGroup === 'ALL'
-                      ? 'Bạn chưa có đơn hàng nào'
-                      : 'Chưa có đơn hàng ở trạng thái này'}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    {statusGroup === 'ALL'
-                      ? 'Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.'
-                      : 'Hãy chuyển sang tab khác hoặc xem tất cả đơn hàng của bạn.'}
-                  </p>
                 </div>
-                {statusGroup === 'ALL' ? (
-                  <Button asChild className="mt-1">
-                    <Link to="/products">
-                      <ShoppingBag className="size-4" aria-hidden="true" />
-                      Khám phá sản phẩm
-                    </Link>
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => handleSelectTab('ALL')}
-                    className="mt-1 cursor-pointer"
-                  >
-                    Xem tất cả đơn hàng
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          </motion.div>
-        ) : (
-          <div className="space-y-4">
-            {sellerOrders.map((sellerOrder) => (
-              <ShopOrderCard
-                key={sellerOrder.id}
-                sellerOrder={sellerOrder}
-                onRequestCancel={(so) => {
-                  setCancelError(null)
-                  setCancelTarget({
-                    id: so.id,
-                    label: `${so.sellerOrderCode} (${so.storeName})`,
-                  })
-                }}
-              />
-            ))}
-
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-border/60 pt-4">
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  Trang {page + 1} / {totalPages}
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={page === 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    className="cursor-pointer"
-                  >
-                    <ChevronLeft className="size-4" aria-hidden="true" />
-                    Trước
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={page + 1 >= totalPages}
-                    onClick={() => setPage((p) => p + 1)}
-                    className="cursor-pointer"
-                  >
-                    Sau
-                    <ChevronRight className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
+              ))}
+            </div>
+          ) : ordersQuery.isError ? (
+            <div className="px-3.5 md:px-0">
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertTitle>Không thể tải lịch sử đơn hàng</AlertTitle>
+                <AlertDescription>
+                  {ordersQuery.error?.message || 'Vui lòng thử lại sau.'}
+                </AlertDescription>
+              </Alert>
+            </div>
+          ) : sellerOrders.length === 0 ? (
+            <div className="border-y border-slate-200/80 bg-white px-4 py-16 text-center md:rounded-2xl md:border md:shadow-xs">
+              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                <ReceiptText className="size-8" aria-hidden="true" />
+              </span>
+              <div className="mx-auto mt-4 max-w-sm space-y-1">
+                <h2 className="text-base font-semibold text-slate-900">
+                  {statusGroup === 'ALL'
+                    ? 'Bạn chưa có đơn hàng nào'
+                    : 'Chưa có đơn hàng ở trạng thái này'}
+                </h2>
+                <p className="text-sm text-slate-500">
+                  {statusGroup === 'ALL'
+                    ? 'Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.'
+                    : 'Hãy chuyển sang tab khác hoặc xem tất cả đơn hàng của bạn.'}
+                </p>
               </div>
-            )}
-          </div>
-        )}
+              {statusGroup === 'ALL' ? (
+                <Button asChild className="mt-4">
+                  <Link to="/products">
+                    <ShoppingBag className="size-4" aria-hidden="true" />
+                    Khám phá sản phẩm
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleSelectTab('ALL')}
+                  className="mt-4 cursor-pointer"
+                >
+                  Xem tất cả đơn hàng
+                </Button>
+              )}
+            </div>
+          ) : filteredOrders.length === 0 ? (
+            <div className="border-y border-slate-200/80 bg-white px-4 py-12 text-center md:rounded-2xl md:border md:shadow-xs">
+              <p className="text-sm font-medium text-slate-700">
+                Không tìm thấy đơn hàng nào khớp với &ldquo;{searchQuery.trim()}&rdquo;
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSearchQuery('')}
+                className="mt-3 cursor-pointer"
+              >
+                Xóa bộ lọc tìm kiếm
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2 md:space-y-3">
+              {filteredOrders.map((sellerOrder) => (
+                <ShopOrderCard
+                  key={sellerOrder.id}
+                  sellerOrder={sellerOrder}
+                  onRequestCancel={(so) => {
+                    setCancelError(null)
+                    setCancelTarget({
+                      id: so.id,
+                      label: `${so.sellerOrderCode} (${so.storeName})`,
+                    })
+                  }}
+                />
+              ))}
+
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between px-3.5 pt-2 md:px-0">
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    Trang {page + 1} / {totalPages}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page === 0}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                      className="cursor-pointer bg-white"
+                    >
+                      <ChevronLeft className="size-4" aria-hidden="true" />
+                      Trước
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={page + 1 >= totalPages}
+                      onClick={() => setPage((p) => p + 1)}
+                      className="cursor-pointer bg-white"
+                    >
+                      Sau
+                      <ChevronRight className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <CancelOrderDialog
