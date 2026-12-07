@@ -24,6 +24,7 @@ public class PublicStoreResponse {
     private String contactEmail;
     private String contactPhone;
     private StoreStatus status;
+    private PublicStoreOwnerSummary owner;
     private LocalDateTime createdAt;
 
     public static PublicStoreResponse from(Store store) {
@@ -37,6 +38,7 @@ public class PublicStoreResponse {
             .contactEmail(store.getContactEmail())
             .contactPhone(store.getContactPhone())
             .status(store.getStatus())
+            .owner(PublicStoreOwnerSummary.from(store.getUser()))
             .createdAt(store.getCreatedAt())
             .build();
     }

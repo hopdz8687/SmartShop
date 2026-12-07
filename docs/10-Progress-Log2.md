@@ -1714,3 +1714,31 @@
 - **Phần chưa kiểm thử / Vấn đề còn tồn tại:**
   - Chưa kiểm thử trực quan trên trình duyệt live tại các viewport `375px–1440px` và luồng click card điều hướng thực tế.
 - **Trạng thái:** `PROFILE-09.1 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-09.2 – SHOP OWNER IDENTITY ON PUBLIC STOREFRONT
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Bổ sung khu vực nhận diện chủ cửa hàng (`owner`) trên trang Shop công khai `/stores/:id` (Avatar, Tên hiển thị, `@username`, nhãn `"Chủ cửa hàng"`), cho phép bấm vào Avatar, Tên hiển thị hoặc `@username` để điều hướng tới trang cá nhân `/users/:userId`.
+- **Files đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/store/dto/PublicStoreOwnerSummary.java`.
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/store/dto/PublicStoreResponse.java`, `backend/src/test/java/com/smartshop/modules/store/PublicStorefrontIntegrationTest.java`, `frontend/src/features/store/pages/StoreDetailPage.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Thiết kế API/DTO & Bảo mật:**
+  - Thêm DTO `PublicStoreOwnerSummary` với đúng 4 trường công khai: `userId`, `fullName`, `username`, `avatarUrl`; không trả về PII (`email`, `phone`, `passwordHash`, `tokenVersion`).
+  - Nhúng `owner` vào `PublicStoreResponse` (`GET /api/v1/stores/{id}`) thông qua `PublicStoreOwnerSummary.from(store.getUser())`; `StoreService.getPublicStore(storeId)` giữ nguyên điều kiện chỉ trả Store khi cả `Store` và `Store.user` đều `ACTIVE` và chưa soft-delete (`deletedAt == null`).
+  - Không thay đổi Seller Store API, `PublicUserProfileResponse`, hoặc tính năng Follow/Chat/Review/Product của Store.
+- **UI/UX trên `StoreDetailPage.jsx`:**
+  - Thêm `StoreOwnerAvatar` (fallback về icon `UserIcon` khi không có `avatarUrl` hoặc ảnh lỗi) và khối nhận diện chủ Shop ngay bên dưới `@{store.slug}` trong phần Store Header.
+  - Gắn `<Link to={/users/${store.owner.userId}}>` riêng biệt cho Avatar, Tên hiển thị (`fullName`), và `@username` (chỉ render `@username` khi có giá trị), kèm nhãn `"Chủ cửa hàng"`.
+- **Test đã chạy & kết quả thực tế:**
+  - Backend: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=PublicStorefrontIntegrationTest,StoreAndSellerIntegrationTest,PublicProfileStoreIntegrationTest"` → **`Tests run: 33, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend:
+    - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài `StoreDetailPage.jsx`).
+    - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (`dist/index.html` và bundle tạo thành công trong `2.32s`).
+  - `git diff --check`: exit code `0`, không có lỗi whitespace.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live tại `/stores/:id` (kiểm tra hiển thị avatar fallback, responsive, và click điều hướng sang `/users/:userId`).
+- **Trạng thái:** `PROFILE-09.2 – Completed – Awaiting Review`.

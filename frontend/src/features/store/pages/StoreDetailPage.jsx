@@ -18,6 +18,7 @@ import {
   Sparkles,
   Star,
   Store,
+  User as UserIcon,
   UserCheck,
   UserPlus,
   Users,
@@ -101,6 +102,29 @@ function StoreAvatar({ url, name }) {
       onError={() => setImgError(true)}
       className="size-20 shrink-0 rounded-2xl border-4 border-card bg-white object-cover shadow-md sm:size-24"
     />
+  )
+}
+
+function StoreOwnerAvatar({ url, name }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  const trimmed = url?.trim()
+  const showImage = Boolean(trimmed) && failedUrl !== trimmed
+
+  if (showImage) {
+    return (
+      <img
+        src={trimmed}
+        alt={name || 'Chủ cửa hàng'}
+        onError={() => setFailedUrl(trimmed)}
+        className="size-7 shrink-0 rounded-full border border-slate-200 bg-white object-cover"
+      />
+    )
+  }
+
+  return (
+    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+      <UserIcon className="size-3.5" aria-hidden="true" />
+    </span>
   )
 }
 
@@ -318,6 +342,41 @@ export function StoreDetailPage() {
                       <p className="truncate text-xs font-mono text-muted-foreground">
                         @{store.slug}
                       </p>
+
+                      {store.owner?.userId != null && (
+                        <div className="mt-2 flex flex-wrap items-center gap-2 pt-0.5">
+                          <Link
+                            to={`/users/${store.owner.userId}`}
+                            aria-label={`Xem trang cá nhân chủ cửa hàng ${store.owner.fullName || ''}`}
+                            className="shrink-0 rounded-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            <StoreOwnerAvatar
+                              url={store.owner.avatarUrl}
+                              name={store.owner.fullName}
+                            />
+                          </Link>
+
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+                            <Link
+                              to={`/users/${store.owner.userId}`}
+                              className="max-w-full truncate rounded-sm font-semibold text-slate-800 hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              {store.owner.fullName || 'Người dùng SmartShop'}
+                            </Link>
+                            {store.owner.username && (
+                              <Link
+                                to={`/users/${store.owner.userId}`}
+                                className="max-w-full truncate rounded-sm text-slate-500 hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              >
+                                @{store.owner.username}
+                              </Link>
+                            )}
+                            <span className="inline-flex shrink-0 items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-medium text-slate-600">
+                              Chủ cửa hàng
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 

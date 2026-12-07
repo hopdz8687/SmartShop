@@ -477,4 +477,56 @@ class PublicStorefrontIntegrationTest {
         createdMediaIds.add(file.getId());
         return file;
     }
+
+    @Test
+    void publicStoreIncludesSafeOwnerSummaryAndHidesInactiveOrLockedStores() throws Exception {
+        User activeOwner = createUser("SELLER", UserStatus.ACTIVE);
+        activeOwner.setUsername("owner_ok_" + UUID.randomUUID().toString().substring(0, 6));
+        activeOwner.setAvatarUrl("https://cdn.test.smartshop/owner-avatar.jpg");
+        activeOwner = userRepository.saveAndFlush(activeOwner);
+        User customer = createUser("CUSTOMER", UserStatus.ACTIVE);
+        Store activeStore = createStore(activeOwner, StoreStatus.ACTIVE, null);
+
+        // Guest sees public store with safe owner summary and no PII
+        mockMvc.perform(get("/api/v1/stores/{id}", activeStore.getId()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(activeStore.getId()))
+            .andExpect(jsonPath("$.data.storeName").value(activeStore.getStoreName()))
+            .andExpect(jsonPath("$.data.owner.userId").value(activeOwner.getId()))
+            .andExpect(jsonPath("$.data.owner.fullName").value(activeOwner.getFullName()))
+            .andExpect(jsonPath("$.data.owner.username").value(activeOwner.getUsername()))
+            .andExpect(jsonPath("$.data.owner.avatarUrl").value("https://cdn.test.smartshop/owner-avatar.jpg"))
+            .andExpect(jsonPath("$.data.owner.email").doesNotExist())
+            .andExpect(jsonPath("$.data.owner.phone").doesNotExist())
+            .andExpect(jsonPath("$.data.owner.passwordHash").doesNotExist())
+            .andExpect(jsonPath("$.data.owner.tokenVersion").doesNotExist());
+
+        // Customer sees same owner summary
+        String customerToken = "Bearer " + jwtService.generateToken(customer.getId(), customer.getEmail(), List.of("CUSTOMER"));
+        mockMvc.perform(get("/api/v1/stores/{id}", activeStore.getId())
+                .header("Authorization", customerToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.owner.userId").value(activeOwner.getId()))
+            .andExpect(jsonPath("$.data.owner.username").value(activeOwner.getUsername()));
+
+        // Locked owner -> store is not public (404)
+        User lockedOwner = createUser("SELLER", UserStatus.LOCKED);
+        Store lockedOwnerStore = createStore(lockedOwner, StoreStatus.ACTIVE, null);
+        mockMvc.perform(get("/api/v1/stores/{id}", lockedOwnerStore.getId()))
+            .andExpect(status().isNotFound());
+
+        // Soft-deleted owner -> store is not public (404)
+        User deletedOwner = createUser("SELLER", UserStatus.ACTIVE);
+        deletedOwner.setDeletedAt(LocalDateTime.now());
+        deletedOwner = userRepository.saveAndFlush(deletedOwner);
+        Store deletedOwnerStore = createStore(deletedOwner, StoreStatus.ACTIVE, null);
+        mockMvc.perform(get("/api/v1/stores/{id}", deletedOwnerStore.getId()))
+            .andExpect(status().isNotFound());
+
+        // Suspended store -> not public (404)
+        User suspOwner = createUser("SELLER", UserStatus.ACTIVE);
+        Store suspStore = createStore(suspOwner, StoreStatus.SUSPENDED, null);
+        mockMvc.perform(get("/api/v1/stores/{id}", suspStore.getId()))
+            .andExpect(status().isNotFound());
+    }
 }
