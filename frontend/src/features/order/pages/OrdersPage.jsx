@@ -1,16 +1,22 @@
 import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardList,
+  Copy,
+  CreditCard,
+  Layers,
   Package,
-  ReceiptText,
+  PackageOpen,
+  RotateCcw,
   Search,
   ShoppingBag,
   Store,
@@ -25,7 +31,6 @@ import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
 import { OrderHistoryTabs } from '@/features/order/components/OrderHistoryTabs'
-import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 
 const INITIAL_VISIBLE_ITEMS = 2
 
@@ -39,13 +44,13 @@ const VALID_STATUS_GROUPS = new Set([
 ])
 
 const ORDER_STATUS_TEXT_MAP = {
-  PENDING: { label: 'Chờ xác nhận', className: 'text-amber-600' },
-  CONFIRMED: { label: 'Đã xác nhận', className: 'text-blue-600' },
-  PROCESSING: { label: 'Đang xử lý', className: 'text-blue-600' },
-  PARTIALLY_SHIPPED: { label: 'Giao một phần', className: 'text-blue-600' },
-  SHIPPED: { label: 'Đang giao hàng', className: 'text-blue-600' },
-  DELIVERED: { label: 'Hoàn thành', className: 'text-emerald-600' },
-  CANCELLED: { label: 'Đã hủy', className: 'text-rose-600' },
+  PENDING: { label: 'Chờ xác nhận', textClass: 'text-amber-600' },
+  CONFIRMED: { label: 'Đang xử lý', textClass: 'text-blue-600' },
+  PROCESSING: { label: 'Đang xử lý', textClass: 'text-blue-600' },
+  PARTIALLY_SHIPPED: { label: 'Giao một phần', textClass: 'text-blue-600' },
+  SHIPPED: { label: 'Đang giao hàng', textClass: 'text-blue-600' },
+  DELIVERED: { label: 'Hoàn thành', textClass: 'text-emerald-600' },
+  CANCELLED: { label: 'Đã hủy', textClass: 'text-rose-600' },
 }
 
 function formatShortOrderDate(isoString) {
@@ -64,7 +69,7 @@ function OrderItemThumb({ src, alt }) {
   const showImage = Boolean(src && failedSrc !== src)
 
   return (
-    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 sm:h-18 sm:w-18">
+    <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 sm:h-[72px] sm:w-[72px]">
       {showImage ? (
         <img
           src={src}
@@ -82,13 +87,16 @@ function OrderItemThumb({ src, alt }) {
 }
 
 function ShopOrderCard({ sellerOrder, onRequestCancel }) {
+  const navigate = useNavigate()
   const [itemsExpanded, setItemsExpanded] = useState(false)
+  const [copiedTracking, setCopiedTracking] = useState(false)
 
   const items = sellerOrder.items || []
   const totalItemQuantity = items.reduce((sum, item) => sum + (item.quantity || 0), 0)
   const hasMoreItems = items.length > INITIAL_VISIBLE_ITEMS
   const visibleItems =
     hasMoreItems && !itemsExpanded ? items.slice(0, INITIAL_VISIBLE_ITEMS) : items
+  const hiddenCount = items.length - INITIAL_VISIBLE_ITEMS
 
   const storeIdNum = Number(sellerOrder.storeId)
   const storePath =
@@ -97,18 +105,19 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
   const siblingCount = Number(sellerOrder.siblingCount ?? 1)
 
   const isRefunded = sellerOrder.payment?.paymentStatus === 'REFUNDED'
+  const isCancelled = sellerOrder.status === 'CANCELLED'
   const statusMeta = isRefunded
-    ? { label: 'Đã hoàn tiền', className: 'text-rose-600' }
+    ? { label: 'Đã hoàn tiền', textClass: 'text-rose-600' }
     : ORDER_STATUS_TEXT_MAP[sellerOrder.status] || {
-        label: sellerOrder.status || 'Không rõ',
-        className: 'text-slate-600',
+        label: sellerOrder.status || 'Đang xử lý',
+        textClass: 'text-slate-600',
       }
 
-  const showTrackingStrip =
-    sellerOrder.status !== 'CANCELLED' &&
-    Boolean(sellerOrder.shipment?.trackingCode)
-  const showVnpayPendingStrip =
-    sellerOrder.status !== 'CANCELLED' &&
+  const trackingCode = sellerOrder.shipment?.trackingCode || null
+  const isShippedWithTracking =
+    sellerOrder.status === 'SHIPPED' && Boolean(trackingCode)
+  const isAwaitingVnpay =
+    !isCancelled &&
     sellerOrder.payment?.paymentMethod === 'VNPAY' &&
     sellerOrder.payment?.paymentStatus === 'PENDING'
 
@@ -117,12 +126,20 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
   )
   const paymentMethodLabel = sellerOrder.payment?.paymentMethod || 'COD'
 
+  const handleCopyTracking = (e) => {
+    e.stopPropagation()
+    if (!trackingCode) return
+    navigator.clipboard?.writeText(trackingCode).catch(() => {})
+    setCopiedTracking(true)
+    setTimeout(() => setCopiedTracking(false), 1800)
+  }
+
   return (
-    <article className="border-y border-slate-200/80 bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-xs">
-      {/* Tầng 1: Đầu thẻ đúng 1 dòng duy nhất */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-2.5 md:px-4">
+    <article className="overflow-hidden border-y border-slate-200/80 bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-xs">
+      {/* TẦNG 1: ĐẦU THẺ ĐÚNG 1 DÒNG DUY NHẤT (Tên shop | Chữ trạng thái màu) */}
+      <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-3.5 py-3 md:px-5">
         <div className="flex min-w-0 items-center gap-2">
-          <Store className="h-4 w-4 shrink-0 text-slate-600" aria-hidden="true" />
+          <Store className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
           {storePath ? (
             <Link
               to={storePath}
@@ -136,44 +153,49 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
             </span>
           )}
           {siblingCount > 1 && (
-            <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-600">
+            <span className="hidden shrink-0 items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-600 sm:inline-flex">
+              <Layers className="h-3 w-3" aria-hidden="true" />
               Cùng đơn {siblingCount} shop
             </span>
           )}
         </div>
 
-        <span className={`shrink-0 text-xs font-semibold sm:text-sm ${statusMeta.className}`}>
+        <span className={`shrink-0 text-xs font-semibold sm:text-sm ${statusMeta.textClass}`}>
           {statusMeta.label}
         </span>
       </div>
 
-      {/* Tầng 2: Hàng sản phẩm chuẩn Shopee (bấm đi tới chi tiết đơn) */}
-      <Link
-        to={parentOrderPath}
-        className="block divide-y divide-slate-100 px-3.5 py-3 transition-colors hover:bg-slate-50/50 md:px-4"
+      {/* TẦNG 2: DANH SÁCH SẢN PHẨM CHUẨN SHOPEE (Bấm vào để xem chi tiết đơn) */}
+      <div
+        onClick={() => navigate(parentOrderPath)}
+        className="cursor-pointer divide-y divide-slate-100 px-3.5 md:px-5"
       >
         {visibleItems.map((item) => (
-          <div
-            key={item.id}
-            className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
-          >
+          <div key={item.id} className="flex items-start gap-3 py-3">
             <OrderItemThumb src={item.productImage} alt={item.productName} />
 
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="line-clamp-1 text-sm font-medium text-slate-900">
+            <div className="min-w-0 flex-1">
+              <h3 className="line-clamp-1 text-sm font-medium text-slate-900">
                 {item.productName}
-              </p>
+              </h3>
 
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-xs text-slate-500">
-                  {item.variantDescription ? `Phân loại: ${item.variantDescription}` : ''}
-                </p>
-                <span className="shrink-0 text-xs font-medium text-slate-500 tabular-nums">
+              <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="truncate">
+                  {item.variantDescription
+                    ? `Phân loại: ${item.variantDescription}`
+                    : 'Mặc định'}
+                </span>
+                <span className="shrink-0 font-medium text-slate-600 tabular-nums">
                   x{item.quantity}
                 </span>
               </div>
 
-              <div className="flex justify-end pt-0.5">
+              <div className="mt-2 flex items-center justify-end gap-2">
+                {item.quantity > 1 && item.unitPrice != null && (
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {formatCurrency(item.unitPrice)} / sp
+                  </span>
+                )}
                 <span className="text-sm font-semibold text-slate-900 tabular-nums">
                   {formatCurrency(item.subtotal)}
                 </span>
@@ -181,60 +203,76 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
             </div>
           </div>
         ))}
-      </Link>
+      </div>
 
-      {/* Thu gọn / Mở rộng nhiều sản phẩm */}
+      {/* Nút mở rộng / thu gọn khi đơn có nhiều sản phẩm */}
       {hasMoreItems && (
         <button
           type="button"
           onClick={() => setItemsExpanded((prev) => !prev)}
           aria-expanded={itemsExpanded}
-          className="flex w-full cursor-pointer items-center justify-center gap-1 border-t border-slate-100 py-2 text-xs font-medium text-slate-500 transition-colors hover:text-blue-600"
+          className="flex w-full cursor-pointer items-center justify-center gap-1 border-t border-slate-100 py-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-50 hover:text-blue-600"
         >
           {itemsExpanded ? (
             <>
-              Thu gọn sản phẩm <ChevronUp className="size-3.5" aria-hidden="true" />
+              Thu gọn
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
             </>
           ) : (
             <>
-              Xem thêm {items.length - INITIAL_VISIBLE_ITEMS} sản phẩm{' '}
-              <ChevronDown className="size-3.5" aria-hidden="true" />
+              Xem thêm {hiddenCount} sản phẩm
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
             </>
           )}
         </button>
       )}
 
-      {/* Dải thông tin vận chuyển / VNPay nhẹ (chỉ hiện khi có thông tin hữu ích) */}
-      {(showTrackingStrip || showVnpayPendingStrip) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3.5 py-2 text-xs md:px-4">
-          {showTrackingStrip && (
-            <div className="flex flex-wrap items-center gap-2 text-slate-600">
-              <Truck className="size-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-              {sellerOrder.shipment.providerName && (
-                <span className="font-medium text-slate-700">
-                  {sellerOrder.shipment.providerName}
-                </span>
-              )}
-              <TrackingCodeBadge trackingCode={sellerOrder.shipment.trackingCode} />
+      {/* DẢI PHỤ MỎNG (KHÔNG đóng khung viền lồng — chỉ hiện khi Đang giao có mã vận đơn hoặc VNPay chờ thanh toán) */}
+      {(isShippedWithTracking || isAwaitingVnpay) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-3.5 py-2 text-xs md:px-5">
+          {isShippedWithTracking ? (
+            <div className="flex min-w-0 items-center gap-2 text-slate-600">
+              <Truck className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
+              <span className="truncate font-medium text-slate-700">
+                {sellerOrder.shipment.providerName || 'Đơn vị vận chuyển'}
+              </span>
+              <span className="text-slate-300">·</span>
+              <span className="font-mono text-slate-700">{trackingCode}</span>
+              <button
+                type="button"
+                onClick={handleCopyTracking}
+                className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
+                title="Sao chép mã vận đơn"
+              >
+                {copiedTracking ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                    <span className="text-emerald-600">Đã chép</span>
+                  </>
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+              </button>
             </div>
-          )}
-          {showVnpayPendingStrip && (
-            <span className="font-medium text-amber-700">
-              Chờ thanh toán qua VNPay
-            </span>
+          ) : (
+            <div className="flex items-center gap-1.5 text-amber-700">
+              <CreditCard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Đơn VNPay đang chờ hoàn tất thanh toán</span>
+            </div>
           )}
         </div>
       )}
 
-      {/* Tầng 3: Chân thẻ 2 dòng căn phải kiểu Shopee */}
-      <div className="border-t border-slate-100 px-3.5 py-3 md:px-4">
-        <div className="flex items-baseline justify-between gap-2">
+      {/* TẦNG 3: CHÂN THẺ 2 DÒNG CĂN PHẢI CHUẨN SHOPEE */}
+      <div className="border-t border-slate-100 bg-white px-3.5 py-3 md:px-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <span className="text-xs text-slate-400 tabular-nums">
             {paymentMethodLabel}
             {shortDate ? ` · ${shortDate}` : ''}
           </span>
-          <div className="flex flex-wrap items-baseline justify-end gap-1.5">
-            <span className="text-xs text-slate-600">
+
+          <div className="ml-auto flex items-baseline gap-1.5 text-right">
+            <span className="text-xs text-slate-600 sm:text-sm">
               {isRefunded
                 ? 'Số tiền hoàn:'
                 : `Tổng số tiền (${totalItemQuantity} sản phẩm):`}
@@ -245,25 +283,22 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
           </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-end gap-2">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
           {sellerOrder.status === 'PENDING' && (
             <button
               type="button"
               onClick={() => onRequestCancel(sellerOrder)}
-              className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border border-rose-200 px-4 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 sm:text-sm"
+              className="h-9 cursor-pointer rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 sm:text-sm"
             >
               Hủy đơn
             </button>
           )}
+
           <Link
             to={parentOrderPath}
-            className={
-              sellerOrder.status === 'CANCELLED'
-                ? 'inline-flex h-9 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:text-sm'
-                : 'inline-flex h-9 items-center justify-center rounded-lg bg-blue-600 px-4 text-xs font-medium text-white transition-colors hover:bg-blue-700 sm:text-sm'
-            }
+            className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:text-sm"
           >
-            {sellerOrder.status === 'CANCELLED' ? 'Xem chi tiết đơn hủy' : 'Xem chi tiết'}
+            {isCancelled ? 'Xem chi tiết đơn hủy' : 'Xem chi tiết'}
           </Link>
         </div>
       </div>
@@ -325,6 +360,7 @@ export function OrdersPage() {
       if (so.storeName?.toLowerCase().includes(normalizedSearch)) return true
       if (so.sellerOrderCode?.toLowerCase().includes(normalizedSearch)) return true
       if (so.parentOrderCode?.toLowerCase().includes(normalizedSearch)) return true
+      if (so.shipment?.trackingCode?.toLowerCase().includes(normalizedSearch)) return true
       return (so.items || []).some((item) =>
         item.productName?.toLowerCase().includes(normalizedSearch),
       )
@@ -345,43 +381,53 @@ export function OrdersPage() {
 
   return (
     <AppShell bleedMobile>
-      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-6 md:bg-transparent">
-        <div className="mx-auto w-full max-w-[880px] space-y-2 md:space-y-3 md:px-4 md:py-5">
-          {/* Tiêu đề 1 dòng gọn */}
-          <div className="bg-white px-3.5 pt-3 pb-1 md:bg-transparent md:px-0 md:py-0">
-            <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
-              Đơn mua của tôi
-            </h1>
+      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-10 md:bg-slate-50">
+        {/* ĐẦU TRANG GỌN 1 DÒNG + THANH 7 TAB */}
+        <div className="border-b border-slate-200 bg-white">
+          <div className="mx-auto max-w-[880px]">
+            <div className="flex items-center justify-between px-3.5 pt-3 pb-1 md:px-4 md:pt-4">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                  <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                </div>
+                <h1 className="text-base font-bold text-slate-900 sm:text-lg">
+                  Đơn mua của tôi
+                </h1>
+              </div>
+            </div>
+
+            <OrderHistoryTabs
+              activeTab={statusGroup}
+              statusCounts={statusCounts}
+              onSelectOrderTab={handleSelectTab}
+              embedded
+            />
           </div>
+        </div>
 
-          {/* Thanh 7 tab trạng thái (sticky top-14 z-20) */}
-          <OrderHistoryTabs
-            activeTab={statusGroup}
-            statusCounts={statusCounts}
-            onSelectOrderTab={handleSelectTab}
-          />
-
-          {/* Ô tìm kiếm đơn hàng 1 dòng */}
-          <div className="border-b border-slate-200/80 bg-white px-3.5 py-2.5 md:rounded-xl md:border md:border-slate-200 md:px-3 md:py-2 md:shadow-xs">
-            <div className="relative flex items-center">
+        {/* NỘI DUNG CHÍNH: Ô TÌM KIẾM + DANH SÁCH THẺ ĐƠN */}
+        <div className="mx-auto max-w-[880px] md:px-4 md:pt-4">
+          {/* Ô tìm kiếm 1 dòng gọn gàng */}
+          <div className="border-b border-slate-200/80 bg-white px-3.5 py-2.5 md:mb-4 md:border-0 md:bg-transparent md:p-0">
+            <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
                 aria-hidden="true"
               />
               <input
-                type="search"
+                type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm theo tên shop, mã đơn hoặc tên sản phẩm..."
                 aria-label="Tìm kiếm đơn hàng"
-                className="h-9 w-full rounded-lg bg-slate-100/80 pr-9 pl-9 text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:bg-slate-100/60"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-100/80 pr-9 pl-10 text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:bg-white"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Xóa từ khóa tìm kiếm"
-                  className="absolute right-2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -396,7 +442,7 @@ export function OrdersPage() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.18 }}
-                className="px-3.5 md:px-0"
+                className="mt-2 px-3.5 md:mt-0 md:mb-3 md:px-0"
               >
                 <Alert className="border-green-200 bg-green-50 text-green-800">
                   <CheckCircle2 className="size-4" aria-hidden="true" />
@@ -410,31 +456,32 @@ export function OrdersPage() {
           </AnimatePresence>
 
           {ordersQuery.isLoading ? (
-            <div className="space-y-2 md:space-y-3" aria-busy="true" aria-label="Đang tải đơn hàng">
+            <div className="mt-2 space-y-2 md:mt-0 md:space-y-3.5" aria-busy="true" aria-label="Đang tải đơn hàng">
               {[1, 2, 3].map((idx) => (
                 <div
                   key={idx}
-                  className="border-y border-slate-200/80 bg-white p-3.5 md:rounded-2xl md:border md:p-4"
+                  className="border-y border-slate-200/80 bg-white p-3.5 md:rounded-2xl md:border md:border-slate-200 md:p-5 md:shadow-xs"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <Skeleton className="h-4 w-40" />
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <Skeleton className="h-4 w-44" />
                     <Skeleton className="h-4 w-24" />
                   </div>
                   <div className="flex items-start gap-3 py-3">
-                    <Skeleton className="h-16 w-16 shrink-0 rounded-lg" />
+                    <Skeleton className="h-16 w-16 shrink-0 rounded-lg sm:h-[72px] sm:w-[72px]" />
                     <div className="flex-1 space-y-2">
                       <Skeleton className="h-4 w-3/4" />
                       <Skeleton className="h-3.5 w-1/3" />
                     </div>
                   </div>
-                  <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between border-t border-slate-100 pt-3">
+                    <Skeleton className="h-4 w-24" />
                     <Skeleton className="h-9 w-28 rounded-lg" />
                   </div>
                 </div>
               ))}
             </div>
           ) : ordersQuery.isError ? (
-            <div className="px-3.5 md:px-0">
+            <div className="mt-2 px-3.5 md:mt-0 md:px-0">
               <Alert variant="destructive">
                 <AlertCircle className="size-4" aria-hidden="true" />
                 <AlertTitle>Không thể tải lịch sử đơn hàng</AlertTitle>
@@ -443,58 +490,48 @@ export function OrdersPage() {
                 </AlertDescription>
               </Alert>
             </div>
-          ) : sellerOrders.length === 0 ? (
-            <div className="border-y border-slate-200/80 bg-white px-4 py-16 text-center md:rounded-2xl md:border md:shadow-xs">
-              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                <ReceiptText className="size-8" aria-hidden="true" />
-              </span>
-              <div className="mx-auto mt-4 max-w-sm space-y-1">
-                <h2 className="text-base font-semibold text-slate-900">
-                  {statusGroup === 'ALL'
+          ) : filteredOrders.length === 0 ? (
+            <div className="mt-2 flex flex-col items-center justify-center border-y border-slate-200/80 bg-white px-4 py-14 text-center md:mt-0 md:rounded-2xl md:border md:border-slate-200 md:shadow-xs">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                <PackageOpen className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <p className="mt-3 text-sm font-semibold text-slate-800">
+                {searchQuery.trim()
+                  ? 'Không tìm thấy đơn hàng nào'
+                  : statusGroup === 'ALL'
                     ? 'Bạn chưa có đơn hàng nào'
                     : 'Chưa có đơn hàng ở trạng thái này'}
-                </h2>
-                <p className="text-sm text-slate-500">
-                  {statusGroup === 'ALL'
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {searchQuery.trim()
+                  ? 'Thử đổi từ khóa tìm kiếm hoặc chuyển sang tab Tất cả.'
+                  : statusGroup === 'ALL'
                     ? 'Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.'
-                    : 'Hãy chuyển sang tab khác hoặc xem tất cả đơn hàng của bạn.'}
-                </p>
-              </div>
-              {statusGroup === 'ALL' ? (
+                    : 'Chưa có đơn hàng nào ở trạng thái này.'}
+              </p>
+              {searchQuery.trim() || statusGroup !== 'ALL' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    handleSelectTab('ALL')
+                  }}
+                  className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Xem tất cả đơn hàng
+                </button>
+              ) : (
                 <Button asChild className="mt-4">
                   <Link to="/products">
                     <ShoppingBag className="size-4" aria-hidden="true" />
                     Khám phá sản phẩm
                   </Link>
                 </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleSelectTab('ALL')}
-                  className="mt-4 cursor-pointer"
-                >
-                  Xem tất cả đơn hàng
-                </Button>
               )}
             </div>
-          ) : filteredOrders.length === 0 ? (
-            <div className="border-y border-slate-200/80 bg-white px-4 py-12 text-center md:rounded-2xl md:border md:shadow-xs">
-              <p className="text-sm font-medium text-slate-700">
-                Không tìm thấy đơn hàng nào khớp với &ldquo;{searchQuery.trim()}&rdquo;
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSearchQuery('')}
-                className="mt-3 cursor-pointer"
-              >
-                Xóa bộ lọc tìm kiếm
-              </Button>
-            </div>
           ) : (
-            <div className="space-y-2 md:space-y-3">
+            <div className="mt-2 space-y-2 md:mt-0 md:space-y-3.5">
               {filteredOrders.map((sellerOrder) => (
                 <ShopOrderCard
                   key={sellerOrder.id}
