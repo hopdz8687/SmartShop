@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowRight,
@@ -11,13 +12,7 @@ import {
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { OrderHistoryTabs } from '@/features/order/components/OrderHistoryTabs'
@@ -28,6 +23,85 @@ import {
   mapReturnErrorMessage,
 } from '@/features/returns/utils/returnFormatters'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
+
+function ReturnRequestCard({ item }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18 }}
+    >
+      <Card className="overflow-hidden border-border/80 shadow-sm transition-shadow hover:shadow-md">
+        <CardHeader className="space-y-2.5 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <Store className="size-3.5" aria-hidden="true" />
+                </span>
+                <span className="truncate text-sm font-bold text-foreground">
+                  {item.storeName}
+                </span>
+                <span className="max-w-full truncate rounded-md border border-border/70 bg-background px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                  {item.returnCode}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  <span>Đơn cửa hàng:</span>
+                  <span className="font-mono font-medium text-foreground/90 break-all">
+                    {item.sellerOrderCode}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  •
+                </span>
+                <span className="tabular-nums">Tạo lúc: {formatDateTime(item.createdAt)}</span>
+              </div>
+            </div>
+
+            <div className="shrink-0">
+              <ReturnStatusBadge status={item.status} />
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4 px-4 py-4 sm:px-5">
+          <div className="space-y-1.5 rounded-xl border border-border/60 bg-muted/20 px-3.5 py-3 text-xs">
+            <p className="text-muted-foreground">
+              Lý do trả hàng:{' '}
+              <span className="font-semibold text-foreground">
+                {getReturnReasonLabel(item.reasonType)}
+              </span>
+            </p>
+            {item.reasonDetail && (
+              <p className="line-clamp-2 break-words leading-relaxed text-muted-foreground">
+                {item.reasonDetail}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 sm:justify-start">
+              <span className="text-xs text-muted-foreground">Số tiền hoàn:</span>
+              <span className="text-base font-bold text-primary tabular-nums sm:text-lg">
+                {formatCurrency(item.refundAmount)}
+              </span>
+            </div>
+
+            <Button asChild variant="outline" size="sm" className="w-full sm:w-fit">
+              <Link to={`/returns/${item.id}`}>
+                Xem chi tiết
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.div>
+  )
+}
 
 export function CustomerReturnsPage() {
   const [page, setPage] = useState(0)
@@ -72,14 +146,14 @@ export function CustomerReturnsPage() {
               <Card key={idx} className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60 pb-3">
                   <div className="flex items-center justify-between gap-2">
-                    <Skeleton className="h-5 w-44" />
+                    <Skeleton className="h-5 w-48" />
                     <Skeleton className="h-5 w-24 rounded-full" />
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 pt-4">
-                  <Skeleton className="h-4 w-2/3" />
-                  <div className="flex items-center justify-between pt-1">
-                    <Skeleton className="h-6 w-32" />
+                  <Skeleton className="h-14 w-full rounded-xl" />
+                  <div className="flex items-center justify-between pt-2">
+                    <Skeleton className="h-6 w-36" />
                     <Skeleton className="h-8 w-28 rounded-lg" />
                   </div>
                 </CardContent>
@@ -104,86 +178,34 @@ export function CustomerReturnsPage() {
             </AlertDescription>
           </Alert>
         ) : returns.length === 0 ? (
-          <Card className="border-border/80 shadow-sm">
-            <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <span className="flex size-14 items-center justify-center rounded-full bg-secondary text-primary">
-                <RotateCcw className="size-7" aria-hidden="true" />
-              </span>
-              <div className="max-w-sm space-y-1">
-                <h2 className="text-lg font-semibold text-foreground">
-                  Bạn chưa có yêu cầu trả hàng nào
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  Bạn có thể tạo yêu cầu trả hàng trong chi tiết đơn đã giao thành công (DELIVERED).
-                </p>
-              </div>
-              <Button asChild variant="outline" className="mt-1">
-                <Link to="/orders">Xem đơn mua của tôi</Link>
-              </Button>
-            </CardContent>
-          </Card>
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <Card className="border-border/80 shadow-sm">
+              <CardContent className="flex flex-col items-center justify-center gap-4 py-16 text-center">
+                <span className="flex size-16 items-center justify-center rounded-full bg-secondary text-primary">
+                  <RotateCcw className="size-8" aria-hidden="true" />
+                </span>
+                <div className="max-w-sm space-y-1">
+                  <h2 className="text-lg font-semibold text-foreground">
+                    Bạn chưa có yêu cầu trả hàng nào
+                  </h2>
+                  <p className="text-sm text-muted-foreground">
+                    Bạn có thể tạo yêu cầu trả hàng trong chi tiết đơn đã giao thành công (DELIVERED).
+                  </p>
+                </div>
+                <Button asChild variant="outline" className="mt-1">
+                  <Link to="/orders">Xem đơn mua của tôi</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          </motion.div>
         ) : (
           <div className="space-y-4">
             {returns.map((item) => (
-              <Card
-                key={item.id}
-                className="overflow-hidden border-border/80 shadow-sm transition-shadow hover:shadow-md"
-              >
-                <CardHeader className="flex flex-col gap-2.5 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                  <div className="min-w-0">
-                    <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                      <span className="font-mono text-primary">{item.returnCode}</span>
-                      <ReturnStatusBadge status={item.status} />
-                    </CardTitle>
-                    <CardDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                      <span>
-                        Đơn cửa hàng:{' '}
-                        <span className="font-mono font-medium text-foreground/90">
-                          {item.sellerOrderCode}
-                        </span>
-                      </span>
-                      <span aria-hidden="true" className="text-border">
-                        •
-                      </span>
-                      <span className="tabular-nums">
-                        Tạo lúc: {formatDateTime(item.createdAt)}
-                      </span>
-                    </CardDescription>
-                  </div>
-
-                  <div className="shrink-0 text-left sm:text-right">
-                    <p className="text-xs text-muted-foreground">Số tiền hoàn</p>
-                    <p className="text-lg font-bold text-primary tabular-nums">
-                      {formatCurrency(item.refundAmount)}
-                    </p>
-                  </div>
-                </CardHeader>
-
-                <CardContent className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                  <div className="min-w-0 space-y-1 text-xs text-muted-foreground">
-                    <p className="flex items-center gap-1.5 font-semibold text-foreground">
-                      <Store className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span className="truncate">{item.storeName}</span>
-                    </p>
-                    <p>
-                      Lý do:{' '}
-                      <span className="font-medium text-foreground">
-                        {getReturnReasonLabel(item.reasonType)}
-                      </span>
-                    </p>
-                    {item.reasonDetail && (
-                      <p className="line-clamp-2 text-muted-foreground">{item.reasonDetail}</p>
-                    )}
-                  </div>
-
-                  <Button asChild variant="outline" size="sm" className="w-full shrink-0 sm:w-fit">
-                    <Link to={`/returns/${item.id}`}>
-                      Xem chi tiết
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                </CardContent>
-              </Card>
+              <ReturnRequestCard key={item.id} item={item} />
             ))}
 
             {totalPages > 1 ? (
