@@ -1742,3 +1742,32 @@
 - **Phần chưa kiểm thử:**
   - Chưa kiểm thử trực quan trên trình duyệt live tại `/stores/:id` (kiểm tra hiển thị avatar fallback, responsive, và click điều hướng sang `/users/:userId`).
 - **Trạng thái:** `PROFILE-09.2 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-09.3 – REVIEW AUTHOR PROFILE NAVIGATION
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Triển khai điều hướng từ người đánh giá (avatar và tên người đánh giá) trên cả **Product Review** và **Store Review** tới Social Profile `/users/:userId`.
+- **Files đã tạo / chỉnh sửa:**
+  - Chỉnh sửa Backend: `backend/src/main/java/com/smartshop/modules/review/dto/ProductReviewResponse.java`, `backend/src/main/java/com/smartshop/modules/review/dto/StoreReviewResponse.java`, `backend/src/main/java/com/smartshop/modules/review/mapper/ReviewMapper.java`.
+  - Chỉnh sửa Backend Test: `backend/src/test/java/com/smartshop/modules/review/ReviewDtoAndMapperTest.java`, `backend/src/test/java/com/smartshop/modules/review/PublicReviewControllerIntegrationTest.java`.
+  - Chỉnh sửa Frontend: `frontend/src/features/review/components/ReviewCard.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Thay đổi DTO & Mapping:**
+  - Bổ sung trường nullable `Long authorUserId` vào cả `ProductReviewResponse` và `StoreReviewResponse` (giữ nguyên toàn bộ trường cũ, không trả PII).
+  - `ReviewMapper.toProductReviewResponse(...)` và `ReviewMapper.toStoreReviewResponse(...)` ánh xạ `authorUserId` từ `author.getId()` với xử lý null an toàn khi `author == null`.
+- **Thay đổi Frontend & Hành vi điều hướng:**
+  - Trong `ReviewCard.jsx` (dùng chung cho cả `PRODUCT` và `STORE` qua `ReviewSection.jsx` và `SellerReviewsPage.jsx`), kiểm tra `authorUserId` là số nguyên dương hợp lệ trước khi tạo đường dẫn `/users/${parsedAuthorUserId}` (tránh `/users/undefined` hoặc `/users/null`).
+  - Avatar và tên người đánh giá dùng `<Link>` riêng biệt tới `/users/${parsedAuthorUserId}` (không bọc toàn bộ `ReviewCard`), có `aria-label` cho avatar và `focus-visible` ring; giữ nguyên `truncate` cho tên dài, nút Báo cáo, Xem thêm / Thu gọn, `StarRating`, `ReviewMediaGallery`, `SellerReplyCard`, và bổ sung `onError` fallback initials khi ảnh avatar lỗi.
+- **Test đã chạy & kết quả thực tế:**
+  - Backend: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=ReviewDtoAndMapperTest,PublicReviewControllerIntegrationTest,ProductReviewServiceIntegrationTest,StoreReviewServiceIntegrationTest"` → **`Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend:
+    - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài `ReviewCard.jsx`).
+    - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (`2.44s`).
+  - `git diff --check`: exit code `0`, không có lỗi whitespace.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live cho Product Review và Store Review (click avatar/tên sang `/users/:userId`, ảnh avatar lỗi fallback initials, responsive mobile/desktop, tương tác Báo cáo / Xem thêm / Thu gọn / Media / SellerReplyCard).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `PROFILE-09.3 – Completed – Awaiting Review`.

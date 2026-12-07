@@ -253,6 +253,11 @@ class PublicReviewControllerIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalElements").value(1))
             .andExpect(jsonPath("$.data.content[0].id").value(prVisible1.getId()))
+            .andExpect(jsonPath("$.data.content[0].authorUserId").value(c1.getId()))
+            .andExpect(jsonPath("$.data.content[0].email").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].phone").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].passwordHash").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].tokenVersion").doesNotExist())
             .andExpect(jsonPath("$.data.content[0].media", hasSize(1)))
             .andExpect(jsonPath("$.data.content[0].sellerReply.replyText").value("Thank you!"));
 
@@ -261,7 +266,8 @@ class PublicReviewControllerIntegrationTest {
                 .param("hasComment", "false"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.totalElements").value(1))
-            .andExpect(jsonPath("$.data.content[0].id").value(prVisible2.getId()));
+            .andExpect(jsonPath("$.data.content[0].id").value(prVisible2.getId()))
+            .andExpect(jsonPath("$.data.content[0].authorUserId").value(c2.getId()));
 
         // 2. Guest Product Review Summary
         mockMvc.perform(get("/api/v1/products/{productId}/reviews/summary", product.getId()))
@@ -277,6 +283,11 @@ class PublicReviewControllerIntegrationTest {
             .andExpect(jsonPath("$.success").value(true))
             .andExpect(jsonPath("$.data.totalElements").value(1))
             .andExpect(jsonPath("$.data.content[0].id").value(srVisible.getId()))
+            .andExpect(jsonPath("$.data.content[0].authorUserId").value(c1.getId()))
+            .andExpect(jsonPath("$.data.content[0].email").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].phone").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].passwordHash").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].tokenVersion").doesNotExist())
             .andExpect(content().string(not(containsString("Hidden store comment"))));
 
         // 4. Guest Store Review Summary

@@ -93,6 +93,7 @@ class ReviewDtoAndMapperTest {
         assertThat(resUnedited.getId()).isEqualTo(1L);
         assertThat(resUnedited.getProductId()).isEqualTo(20L);
         assertThat(resUnedited.getOrderItemId()).isEqualTo(30L);
+        assertThat(resUnedited.getAuthorUserId()).isEqualTo(10L);
         assertThat(resUnedited.getAuthorName()).isEqualTo("Nguyen Van A");
         assertThat(resUnedited.getAuthorAvatarUrl()).isEqualTo("https://cdn/avatar.jpg");
         assertThat(resUnedited.getVariantDescription()).isEqualTo("Black / 128GB");
@@ -134,10 +135,40 @@ class ReviewDtoAndMapperTest {
         assertThat(res.getId()).isEqualTo(2L);
         assertThat(res.getStoreId()).isEqualTo(21L);
         assertThat(res.getSellerOrderId()).isEqualTo(31L);
+        assertThat(res.getAuthorUserId()).isEqualTo(11L);
         assertThat(res.getAuthorName()).isEqualTo("Tran Thi B");
         assertThat(res.getRating()).isEqualTo(4);
         assertThat(res.getStatus()).isEqualTo(ReviewStatus.VISIBLE);
         assertThat(res.getEdited()).isTrue();
+    }
+
+    @Test
+    void handlesNullAuthorSafelyForProductAndStoreReviews() {
+        ProductReview productReview = ProductReview.builder()
+            .id(101L)
+            .product(Product.builder().id(20L).build())
+            .orderItem(OrderItem.builder().id(30L).build())
+            .user(null)
+            .rating(5)
+            .status(ReviewStatus.VISIBLE)
+            .build();
+        ProductReviewResponse productRes = mapper.toProductReviewResponse(productReview, null, null);
+        assertThat(productRes.getAuthorUserId()).isNull();
+        assertThat(productRes.getAuthorName()).isNull();
+        assertThat(productRes.getAuthorAvatarUrl()).isNull();
+
+        StoreReview storeReview = StoreReview.builder()
+            .id(102L)
+            .store(Store.builder().id(21L).build())
+            .sellerOrder(SellerOrder.builder().id(31L).build())
+            .user(null)
+            .rating(5)
+            .status(ReviewStatus.VISIBLE)
+            .build();
+        StoreReviewResponse storeRes = mapper.toStoreReviewResponse(storeReview, null, null);
+        assertThat(storeRes.getAuthorUserId()).isNull();
+        assertThat(storeRes.getAuthorName()).isNull();
+        assertThat(storeRes.getAuthorAvatarUrl()).isNull();
     }
 
     @Test

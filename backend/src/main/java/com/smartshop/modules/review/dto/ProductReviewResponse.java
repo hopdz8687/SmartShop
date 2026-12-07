@@ -18,6 +18,7 @@ public class ProductReviewResponse {
     private Long id;
     private Long productId;
     private Long orderItemId;
+    private Long authorUserId;
     private String authorName;
     private String authorAvatarUrl;
     private String variantDescription;

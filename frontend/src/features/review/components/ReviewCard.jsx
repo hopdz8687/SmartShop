@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronUp, Flag } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,10 +23,17 @@ export function ReviewCard({
   footer = null,
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState(null)
 
   if (!review) return null
 
   const authorName = review.authorName || 'Khách hàng SmartShop'
+  const parsedAuthorUserId = Number(review.authorUserId)
+  const authorProfilePath =
+    Number.isInteger(parsedAuthorUserId) && parsedAuthorUserId > 0
+      ? `/users/${parsedAuthorUserId}`
+      : null
+  const showAvatarImage = Boolean(review.authorAvatarUrl && failedAvatarUrl !== review.authorAvatarUrl)
   const createdLabel = formatReviewDate(review.createdAt)
   const commentText = review.comment?.trim() || ''
   const isLongComment = commentText.length > COMMENT_COLLAPSE_THRESHOLD
@@ -34,27 +42,51 @@ export function ReviewCard({
       ? `${commentText.slice(0, COMMENT_COLLAPSE_THRESHOLD).trimEnd()}…`
       : commentText
 
+  const avatarContent = (
+    <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-xs font-semibold text-secondary-foreground">
+      {showAvatarImage ? (
+        <img
+          src={review.authorAvatarUrl}
+          alt={`Ảnh đại diện của ${authorName}`}
+          className="h-full w-full object-cover"
+          onError={() => setFailedAvatarUrl(review.authorAvatarUrl)}
+        />
+      ) : (
+        <span aria-hidden="true">{getAuthorInitials(authorName)}</span>
+      )}
+    </div>
+  )
+
   return (
     <Card className="border-border/80 bg-card shadow-xs transition-colors hover:border-border">
       <CardContent className="p-4 sm:p-5">
         <div className="flex items-start gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-secondary text-xs font-semibold text-secondary-foreground">
-            {review.authorAvatarUrl ? (
-              <img
-                src={review.authorAvatarUrl}
-                alt={`Ảnh đại diện của ${authorName}`}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span aria-hidden="true">{getAuthorInitials(authorName)}</span>
-            )}
-          </div>
+          {authorProfilePath ? (
+            <Link
+              to={authorProfilePath}
+              aria-label={`Xem trang cá nhân của ${authorName}`}
+              className="shrink-0 rounded-full transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {avatarContent}
+            </Link>
+          ) : (
+            avatarContent
+          )}
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-foreground">
-                  {authorName}
+                  {authorProfilePath ? (
+                    <Link
+                      to={authorProfilePath}
+                      className="rounded-xs transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                    >
+                      {authorName}
+                    </Link>
+                  ) : (
+                    authorName
+                  )}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <StarRating rating={review.rating} size="sm" />

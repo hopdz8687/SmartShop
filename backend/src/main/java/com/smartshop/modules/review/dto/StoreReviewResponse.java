@@ -18,6 +18,7 @@ public class StoreReviewResponse {
     private Long id;
     private Long storeId;
     private Long sellerOrderId;
+    private Long authorUserId;
     private String authorName;
     private String authorAvatarUrl;
     private Integer rating;
