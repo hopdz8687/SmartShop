@@ -37,7 +37,48 @@ const EXCEPTION_STATUS_META = {
   },
 }
 
-export function CustomerShipmentTracking({ shipment }) {
+export function CustomerShipmentTracking({ shipment, sellerOrder = null }) {
+  if (sellerOrder?.status === 'CANCELLED' && !shipment) {
+    const hasCancelReason = Boolean(sellerOrder.cancellationReason)
+    const hasCancelTime = Boolean(sellerOrder.cancelledAt)
+
+    return (
+      <div className="py-3.5">
+        <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50/80 px-4 py-3.5 text-red-800 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
+              <XCircle className="size-4" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-red-800">
+                Đơn hàng đã được hủy
+              </p>
+              <p className="text-xs text-red-700/90">
+                Đơn hàng này đã kết thúc và không được bàn giao cho đơn vị vận chuyển
+              </p>
+              {(hasCancelReason || hasCancelTime) && (
+                <div className="space-y-0.5 pt-1 text-xs text-red-800/90">
+                  {hasCancelReason ? (
+                    <p>Lý do hủy: {sellerOrder.cancellationReason}</p>
+                  ) : null}
+                  {hasCancelTime ? (
+                    <p className="tabular-nums">
+                      Thời điểm hủy: {formatDateTime(sellerOrder.cancelledAt)}
+                    </p>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <span className="inline-flex w-fit shrink-0 items-center rounded-full border border-red-200 bg-white/80 px-2.5 py-0.5 text-xs font-semibold text-red-700">
+            Đã hủy
+          </span>
+        </div>
+      </div>
+    )
+  }
+
   if (!shipment) {
     return (
       <div className="py-3.5">

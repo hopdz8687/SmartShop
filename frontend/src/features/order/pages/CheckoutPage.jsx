@@ -21,7 +21,6 @@ import {
   Star,
   Store,
   Ticket,
-  Truck,
   X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -951,33 +950,6 @@ export function CheckoutPage() {
                       {...register('customerNote')}
                     />
                   </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card className="border-border/80 shadow-sm">
-                <CardHeader className="border-b border-border/60">
-                  <div className="flex items-center gap-2">
-                    <Banknote className="size-5 text-primary" aria-hidden="true" />
-                    <div>
-                      <CardTitle className="text-lg">Phương thức thanh toán</CardTitle>
-                      <CardDescription>
-                        MVP hiện hỗ trợ thanh toán tiền mặt khi nhận hàng (COD).
-                      </CardDescription>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-4">
-                  <div className="flex items-start gap-3 rounded-lg border border-primary bg-secondary/40 p-3.5">
-                    <Truck className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
-                    <div className="text-sm">
-                      <p className="font-semibold text-foreground">
-                        Thanh toán khi nhận hàng (COD)
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        Hệ thống tạo riêng một phiếu thanh toán COD cho mỗi cửa hàng.
-                      </p>
-                    </div>
                   </div>
                 </CardContent>
               </Card>

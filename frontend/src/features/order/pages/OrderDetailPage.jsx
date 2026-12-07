@@ -536,7 +536,7 @@ export function OrderDetailPage() {
                   </CardHeader>
 
                   <CardContent className="divide-y divide-border/50 pt-2">
-                    <CustomerShipmentTracking shipment={so.shipment} />
+                    <CustomerShipmentTracking shipment={so.shipment} sellerOrder={so} />
 
                     {(so.items || []).map((item) => {
                       const itemReviewStatus = itemReviewStatusById.get(item.id)
