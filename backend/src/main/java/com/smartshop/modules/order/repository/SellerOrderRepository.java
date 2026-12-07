@@ -63,6 +63,14 @@ public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long> 
     List<Object[]> countByStatusForUser(@Param("userId") Long userId);
 
     @Query("""
+        SELECT so.status, COUNT(so.id)
+        FROM SellerOrder so
+        WHERE so.store.id = :storeId
+        GROUP BY so.status
+        """)
+    List<Object[]> countByStatusForStore(@Param("storeId") Long storeId);
+
+    @Query("""
         SELECT so.order.id, COUNT(so.id)
         FROM SellerOrder so
         WHERE so.order.id IN :orderIds

@@ -39,6 +39,11 @@ export const orderApi = {
     return res.data
   },
 
+  async getSellerOrderStatusCounts() {
+    const res = await apiClient.get('/seller/orders/status-counts')
+    return res.data
+  },
+
   async getSellerOrderDetail(id) {
     const res = await apiClient.get(`/seller/orders/${id}`)
     return res.data

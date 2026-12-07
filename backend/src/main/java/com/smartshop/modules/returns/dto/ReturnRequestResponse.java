@@ -27,6 +27,8 @@ public class ReturnRequestResponse {
     private String orderCode;
     private Long customerId;
     private String customerName;
+    private String customerPhone;
+    private String shippingAddress;
     private Long storeId;
     private String storeName;
     private ReturnReasonType reasonType;
@@ -75,6 +77,8 @@ public class ReturnRequestResponse {
             .orderCode(r.getSellerOrder().getOrder().getOrderCode())
             .customerId(r.getCustomer().getId())
             .customerName(r.getCustomer().getFullName())
+            .customerPhone(r.getSellerOrder().getOrder().getRecipientPhone())
+            .shippingAddress(formatShippingAddress(r))
             .storeId(r.getStore().getId())
             .storeName(r.getStore().getStoreName())
             .reasonType(r.getReasonType())
@@ -115,5 +119,21 @@ public class ReturnRequestResponse {
             return "****";
         }
         return "*".repeat(trimmed.length() - 4) + trimmed.substring(trimmed.length() - 4);
+    }
+
+    private static String formatShippingAddress(ReturnRequest r) {
+        if (r.getSellerOrder() == null || r.getSellerOrder().getOrder() == null) {
+            return null;
+        }
+        var order = r.getSellerOrder().getOrder();
+        List<String> parts = java.util.stream.Stream.of(
+                order.getShippingAddress(),
+                order.getShippingWard(),
+                order.getShippingDistrict(),
+                order.getShippingProvince()
+            )
+            .filter(s -> s != null && !s.isBlank())
+            .toList();
+        return parts.isEmpty() ? null : String.join(", ", parts);
     }
 }

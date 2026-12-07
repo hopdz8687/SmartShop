@@ -342,15 +342,28 @@ public class ReturnService {
         Pageable pageable
     ) {
         Store store = resolveSellerStore(sellerUserId);
-        return returnRequestRepository.findByStoreIdAndOptionalStatus(store.getId(), status, pageable)
-            .map(r -> ReturnRequestResponse.from(r, false));
+        Page<ReturnRequest> page = returnRequestRepository.findByStoreIdAndOptionalStatus(store.getId(), status, pageable);
+        List<Long> sellerOrderIds = page.getContent().stream()
+            .map(r -> r.getSellerOrder().getId())
+            .distinct()
+            .toList();
+        Map<Long, List<OrderItemResponse>> itemsBySellerOrderId = loadOrderItemsBySellerOrderIds(sellerOrderIds);
+
+        return page.map(r -> ReturnRequestResponse.from(
+            r,
+            false,
+            itemsBySellerOrderId.getOrDefault(r.getSellerOrder().getId(), List.of())
+        ));
     }
 
     @Transactional(readOnly = true)
     public ReturnRequestResponse getSellerReturnRequestDetail(Long sellerUserId, Long returnId) {
         Store store = resolveSellerStore(sellerUserId);
         ReturnRequest r = findOwnedSellerReturn(returnId, store.getId());
-        return ReturnRequestResponse.from(r, false);
+        Long sellerOrderId = r.getSellerOrder().getId();
+        List<OrderItemResponse> items = loadOrderItemsBySellerOrderIds(List.of(sellerOrderId))
+            .getOrDefault(sellerOrderId, List.of());
+        return ReturnRequestResponse.from(r, false, items);
     }
 
     @Transactional

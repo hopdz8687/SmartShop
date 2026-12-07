@@ -31,19 +31,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
+import { SellerOrderHistoryTabs } from '@/features/order/components/SellerOrderHistoryTabs'
 
 const MAX_INITIAL_ITEMS = 2
 
-const SELLER_ORDER_TABS = [
-  { key: 'ALL', label: 'Tất cả' },
-  { key: 'PENDING', label: 'Chờ xác nhận' },
-  { key: 'AWAITING_PICKUP', label: 'Chờ lấy hàng' },
-  { key: 'SHIPPED', label: 'Đang giao' },
-  { key: 'DELIVERED', label: 'Đã giao' },
-  { key: 'CANCELLED', label: 'Đã hủy' },
-]
-
-const VALID_STATUS_GROUPS = new Set(SELLER_ORDER_TABS.map((tab) => tab.key))
+const VALID_STATUS_GROUPS = new Set([
+  'ALL',
+  'PENDING',
+  'AWAITING_PICKUP',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+])
 
 const STATUS_STYLE_MAP = {
   PENDING: { label: 'Chờ xác nhận', textClass: 'text-amber-600' },
@@ -435,6 +434,14 @@ export function SellerOrdersPage() {
     },
   })
 
+  const statusCountsQuery = useQuery({
+    queryKey: ['seller', 'orders', 'status-counts'],
+    queryFn: async () => {
+      const res = await orderApi.getSellerOrderStatusCounts()
+      return res.data
+    },
+  })
+
   const confirmMutation = useMutation({
     mutationFn: (id) => orderApi.confirmSellerOrder(id),
     onMutate: (id) => {
@@ -500,6 +507,7 @@ export function SellerOrdersPage() {
   })
 
   const pageData = ordersQuery.data
+  const statusCounts = statusCountsQuery.data
   const orders = useMemo(() => pageData?.content || [], [pageData])
   const totalPages = pageData?.totalPages ?? 0
   const currentPageNumber = pageData?.number ?? page
@@ -593,45 +601,12 @@ export function SellerOrdersPage() {
               </div>
             </div>
 
-            <nav
-              aria-label="Lọc trạng thái đơn hàng cửa hàng"
-              className="flex flex-nowrap items-center overflow-x-auto px-2 md:px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              {SELLER_ORDER_TABS.map((tab) => {
-                const isActive = statusGroup === tab.key
-                const activeCount = isActive ? (pageData?.totalElements ?? 0) : 0
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => handleSelectTab(tab.key)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`relative flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-3 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm ${
-                      isActive
-                        ? 'font-semibold text-blue-600'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {isActive && activeCount > 0 && (
-                      <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-600 tabular-nums">
-                        {activeCount}
-                      </span>
-                    )}
-                    {isActive && (
-                      <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-blue-600" />
-                    )}
-                  </button>
-                )
-              })}
-
-              <Link
-                to="/seller/returns"
-                className="relative flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-3 text-xs font-medium whitespace-nowrap text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
-              >
-                <span>Trả hàng/Hoàn tiền</span>
-              </Link>
-            </nav>
+            <SellerOrderHistoryTabs
+              activeTab={statusGroup}
+              statusCounts={statusCounts}
+              onSelectOrderTab={handleSelectTab}
+              embedded
+            />
           </div>
         </div>
 

@@ -195,6 +195,16 @@ public class OrderService {
     }
 
     private Map<String, Long> computeCustomerStatusCounts(Long userId) {
+        return aggregateStatusCounts(sellerOrderRepository.countByStatusForUser(userId));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Long> getSellerOrderStatusCounts(Long sellerUserId) {
+        Store store = resolveSellerStore(sellerUserId);
+        return aggregateStatusCounts(sellerOrderRepository.countByStatusForStore(store.getId()));
+    }
+
+    private Map<String, Long> aggregateStatusCounts(List<Object[]> rows) {
         Map<String, Long> counts = new LinkedHashMap<>();
         counts.put("ALL", 0L);
         counts.put("PENDING", 0L);
@@ -204,7 +214,7 @@ public class OrderService {
         counts.put("CANCELLED", 0L);
 
         long total = 0L;
-        for (Object[] row : sellerOrderRepository.countByStatusForUser(userId)) {
+        for (Object[] row : rows) {
             SellerOrderStatus status = (SellerOrderStatus) row[0];
             long count = ((Number) row[1]).longValue();
             total += count;

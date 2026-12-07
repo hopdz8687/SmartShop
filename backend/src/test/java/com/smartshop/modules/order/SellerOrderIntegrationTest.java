@@ -384,5 +384,16 @@ class SellerOrderIntegrationTest {
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errorCode").value("INVALID_STATUS_GROUP"));
+
+        // Status counts across all store orders
+        mockMvc.perform(get("/api/v1/seller/orders/status-counts")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.ALL").value(3))
+            .andExpect(jsonPath("$.data.PENDING").value(2))
+            .andExpect(jsonPath("$.data.AWAITING_PICKUP").value(0))
+            .andExpect(jsonPath("$.data.SHIPPED").value(1))
+            .andExpect(jsonPath("$.data.DELIVERED").value(0))
+            .andExpect(jsonPath("$.data.CANCELLED").value(0));
     }
 }

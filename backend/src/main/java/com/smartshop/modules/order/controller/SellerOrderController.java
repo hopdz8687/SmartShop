@@ -46,6 +46,16 @@ public class SellerOrderController {
         return ResponseEntity.ok(ApiResponse.ok("Seller orders retrieved", page));
     }
 
+    @GetMapping("/status-counts")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Long>>> getMyStoreOrderStatusCounts(
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok(
+            "Seller order status counts retrieved",
+            orderService.getSellerOrderStatusCounts(currentUser.getUserId())
+        ));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<SellerOrderManageResponse>> getMyStoreOrderDetail(
         @PathVariable Long id,
