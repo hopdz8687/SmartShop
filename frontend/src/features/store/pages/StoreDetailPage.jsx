@@ -595,7 +595,7 @@ export function StoreDetailPage() {
                   </div>
 
                   {featuredProductsQuery.isLoading ? (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
                       {Array.from({ length: 4 }).map((_, idx) => (
                         <Skeleton key={idx} className="h-72 rounded-xl" />
                       ))}
@@ -618,7 +618,7 @@ export function StoreDetailPage() {
                       </CardContent>
                     </Card>
                   ) : (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
                       {featuredProducts.map((product) => (
                         <ProductCard key={product.id} product={product} />
                       ))}
@@ -652,13 +652,13 @@ export function StoreDetailPage() {
                   </div>
 
                   {latestProductsQuery.isLoading ? (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
                       {Array.from({ length: 4 }).map((_, idx) => (
                         <Skeleton key={idx} className="h-72 rounded-xl" />
                       ))}
                     </div>
                   ) : latestProducts.length > 0 ? (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
                       {latestProducts.map((product) => (
                         <ProductCard key={product.id} product={product} />
                       ))}

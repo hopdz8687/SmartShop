@@ -173,7 +173,7 @@ class ReviewDtoAndMapperTest {
 
     @Test
     void mapsReplyReportAndNullableModerationLog() {
-        Store store = Store.builder().id(5L).storeName("Smart Store").build();
+        Store store = Store.builder().id(5L).storeName("Smart Store").logoUrl("https://cdn/store-logo.png").build();
         ReviewReply reply = ReviewReply.builder()
             .id(100L)
             .reviewType(ReviewType.STORE)
@@ -183,7 +183,9 @@ class ReviewDtoAndMapperTest {
             .build();
         ReviewReplyResponse replyRes = mapper.toReplyResponse(reply);
         assertThat(replyRes.getReviewType()).isEqualTo(ReviewType.STORE);
+        assertThat(replyRes.getStoreId()).isEqualTo(5L);
         assertThat(replyRes.getStoreName()).isEqualTo("Smart Store");
+        assertThat(replyRes.getStoreLogoUrl()).isEqualTo("https://cdn/store-logo.png");
 
         User reporter = User.builder().id(15L).fullName("Reporter").build();
         User admin = User.builder().id(1L).fullName("Admin").build();

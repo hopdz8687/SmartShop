@@ -19,6 +19,7 @@ public class ReviewReplyResponse {
     private Long reviewId;
     private Long storeId;
     private String storeName;
+    private String storeLogoUrl;
     private String replyText;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

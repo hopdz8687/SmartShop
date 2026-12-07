@@ -1800,3 +1800,35 @@
   - Chưa kiểm thử runtime trực quan trên trình duyệt live ở Desktop và Mobile cho cả `/products` và `/stores/:id?tab=products` (tìm theo tên/thương hiệu, danh mục, khoảng giá, sort, chuyển trang rồi đổi lọc, xác nhận network request `storeId` thực tế).
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-PRODUCTS-UI-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-ORDERS-UI-01 – REDESIGN CUSTOMER ORDER HISTORY: ONE CARD PER SHOP ORDER
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Thiết kế lại trang `/orders` (`OrdersPage.jsx`) theo trải nghiệm từng đơn Shop riêng biệt: mỗi `SellerOrder` (Shop Order) hiển thị thành một Card độc lập, vẫn giữ nguyên quan hệ tham chiếu về `Parent Order` (`Order`) và cấu trúc API/Backend hiện tại.
+- **Files thay đổi:**
+  - Chỉnh sửa: `frontend/src/features/order/pages/OrdersPage.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Cách render Shop Order độc lập:**
+  - Tiếp tục sử dụng `GET /api/v1/orders/my?page={page}&size=10` (phân trang theo Parent Order, thứ tự Parent Order mới nhất trước và `sellerOrders` giữ nguyên thứ tự từ Backend).
+  - Flatten `orders[].sellerOrders[]` thành danh sách `shopOrderEntries` với stable `key={sellerOrder.id}` và render mỗi phần tử qua `ShopOrderCard`.
+  - Mỗi `ShopOrderCard` gồm 5 phần rõ ràng:
+    1. Nhận diện: icon `Store`, tên cửa hàng (liên kết `/stores/{storeId}` khi hợp lệ), mã Shop Order (`sellerOrderCode`), ngày đặt, và `OrderStatusBadge` riêng của chính `sellerOrder.status`.
+    2. Sản phẩm: ảnh (`OrderItemThumb` có fallback `Package` khi thiếu/lỗi ảnh), tên sản phẩm, phân loại (`variantDescription`), số lượng, đơn giá, thành tiền (`subtotal`), thu gọn còn 2 dòng đầu và có nút `Xem thêm / Thu gọn sản phẩm` khi có nhiều hơn 2 sản phẩm.
+    3. Thanh toán & vận chuyển: `PaymentStatusBadge`, `ShipmentStatusBadge`, tên ĐVVC, `TrackingCodeBadge`, hoặc trạng thái phù hợp khi chưa có shipment (`Chưa bàn giao ĐVVC` / `Đã hủy trước khi bàn giao ĐVVC`).
+    4. Tổng tiền: hiển thị `Tổng tiền shop ({totalItemQuantity} sản phẩm): {formatCurrency(sellerOrder.totalAmount)}` (không nhầm với `order.totalAmount`).
+    5. Hành động: nút `Hủy đơn` chỉ hiển thị khi `sellerOrder.status === 'PENDING'` (mở `CancelOrderDialog` gọi `cancelSellerOrderByCustomer` và invalidate query hiện có); nút `Xem chi tiết` điều hướng tới `/orders/{parentOrder.id}`.
+- **Cách giữ Parent Order reference:**
+  - Hiển thị mã tham chiếu `Đơn đặt hàng: {parentOrder.orderCode}` có thể bấm để mở `/orders/{parentOrder.id}` trên từng Card.
+  - Khi một Parent Order có nhiều hơn 1 Shop Order (`siblingCount > 1`), hiển thị nhãn `Cùng đơn đặt hàng ({siblingCount} shop)` để người mua nhận biết mối liên hệ, không lặp lại thông tin người nhận hay tổng tiền Parent Order trên từng Card.
+  - Header hiển thị rõ `Tổng cộng {pageData.totalElements} lần đặt hàng` để không nhầm lẫn số Parent Order với số Shop Order.
+- **Kiểm thử & Kết quả:**
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (chỉ còn 5 cảnh báo pre-existing ngoài `OrdersPage.jsx`).
+  - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (`2.69s`, 3399 modules).
+  - `git diff --check`: exit code `0`, không có lỗi whitespace.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live tại `/orders` cho các kịch bản: Parent Order 1 Shop / 2+ Shop khác trạng thái, Shop Order nhiều sản phẩm (Xem thêm / Thu gọn), Shop Order đã hủy, chưa có Shipment / có Shipment + tracking code, hủy 1 Shop Order trong Parent Order nhiều Shop, bấm `Xem chi tiết` sang `/orders/:id`, và responsive Desktop/Mobile.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-ORDERS-UI-01 – Completed – Awaiting Review`.

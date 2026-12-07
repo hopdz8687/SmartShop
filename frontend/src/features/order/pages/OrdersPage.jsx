@@ -6,24 +6,22 @@ import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Layers,
   Package,
   ReceiptText,
   ShoppingBag,
   Store,
+  Truck,
   XCircle,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
@@ -35,6 +33,238 @@ import {
 } from '@/features/order/components/OrderStatusBadge'
 import { TrackingCodeBadge } from '@/features/order/components/TrackingCodeBadge'
 import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
+
+const INITIAL_VISIBLE_ITEMS = 2
+
+function OrderItemThumb({ src, alt }) {
+  const [failedSrc, setFailedSrc] = useState(null)
+  const showImage = Boolean(src && failedSrc !== src)
+
+  return (
+    <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/30">
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          className="h-full w-full object-cover"
+          onError={() => setFailedSrc(src)}
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center text-muted-foreground/50">
+          <Package className="size-6" aria-hidden="true" />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel }) {
+  const [itemsExpanded, setItemsExpanded] = useState(false)
+
+  const items = sellerOrder.items || []
+  const totalItemQuantity = items.reduce((sum, item) => sum + (item.quantity || 0), 0)
+  const hasMoreItems = items.length > INITIAL_VISIBLE_ITEMS
+  const visibleItems =
+    hasMoreItems && !itemsExpanded ? items.slice(0, INITIAL_VISIBLE_ITEMS) : items
+
+  const storeIdNum = Number(sellerOrder.storeId)
+  const storePath =
+    Number.isInteger(storeIdNum) && storeIdNum > 0 ? `/stores/${storeIdNum}` : null
+  const parentOrderPath = `/orders/${parentOrder.id}`
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18 }}
+    >
+      <Card className="overflow-hidden border-border/80 shadow-sm transition-shadow hover:shadow-md">
+        {/* Card Header: Shop Identity, Shop Order Code, Parent Reference, Status */}
+        <CardHeader className="space-y-2.5 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                  <Store className="size-3.5" aria-hidden="true" />
+                </span>
+                {storePath ? (
+                  <Link
+                    to={storePath}
+                    className="truncate text-sm font-bold text-foreground transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {sellerOrder.storeName}
+                  </Link>
+                ) : (
+                  <span className="truncate text-sm font-bold text-foreground">
+                    {sellerOrder.storeName}
+                  </span>
+                )}
+                <span className="rounded-md border border-border/70 bg-background px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground">
+                  {sellerOrder.sellerOrderCode}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  Ngày đặt: {formatDateTime(sellerOrder.createdAt || parentOrder.createdAt)}
+                </span>
+                <span aria-hidden="true" className="text-border">
+                  •
+                </span>
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  <span>Đơn đặt hàng:</span>
+                  <Link
+                    to={parentOrderPath}
+                    className="font-mono font-medium text-foreground/90 underline-offset-2 hover:text-primary hover:underline"
+                  >
+                    {parentOrder.orderCode}
+                  </Link>
+                </span>
+                {siblingCount > 1 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+                    <Layers className="size-3" aria-hidden="true" />
+                    Cùng đơn đặt hàng ({siblingCount} shop)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0">
+              <OrderStatusBadge status={sellerOrder.status} />
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4 px-4 py-4 sm:px-5">
+          {/* Products List */}
+          <div className="divide-y divide-border/50">
+            {visibleItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0"
+              >
+                <OrderItemThumb src={item.productImage} alt={item.productName} />
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="line-clamp-2 text-sm font-medium text-foreground">
+                    {item.productName}
+                  </p>
+                  {item.variantDescription && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      Phân loại: {item.variantDescription}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      x{item.quantity}
+                      {item.unitPrice !== undefined && item.unitPrice !== null
+                        ? ` • ${formatCurrency(item.unitPrice)}`
+                        : ''}
+                    </span>
+                    <span className="text-sm font-semibold text-foreground tabular-nums sm:hidden">
+                      {formatCurrency(item.subtotal)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="hidden shrink-0 text-right sm:block">
+                  <p className="text-sm font-semibold text-foreground tabular-nums">
+                    {formatCurrency(item.subtotal)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {hasMoreItems && (
+            <button
+              type="button"
+              onClick={() => setItemsExpanded((prev) => !prev)}
+              aria-expanded={itemsExpanded}
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {itemsExpanded ? (
+                <>
+                  Thu gọn sản phẩm <ChevronUp className="size-3.5" aria-hidden="true" />
+                </>
+              ) : (
+                <>
+                  Xem thêm {items.length - INITIAL_VISIBLE_ITEMS} sản phẩm{' '}
+                  <ChevronDown className="size-3.5" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          )}
+
+          {/* Payment & Shipment Summary */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5 text-xs">
+            {sellerOrder.payment && (
+              <PaymentStatusBadge
+                status={sellerOrder.payment.paymentStatus}
+                method={sellerOrder.payment.paymentMethod}
+              />
+            )}
+
+            {sellerOrder.shipment ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <ShipmentStatusBadge status={sellerOrder.shipment.shipmentStatus} />
+                {sellerOrder.shipment.providerName && (
+                  <span className="inline-flex items-center gap-1 text-muted-foreground">
+                    <Truck className="size-3.5 shrink-0" aria-hidden="true" />
+                    {sellerOrder.shipment.providerName}
+                  </span>
+                )}
+                {sellerOrder.shipment.trackingCode && (
+                  <TrackingCodeBadge trackingCode={sellerOrder.shipment.trackingCode} />
+                )}
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <Truck className="size-3 shrink-0" aria-hidden="true" />
+                {sellerOrder.status === 'CANCELLED'
+                  ? 'Đã hủy trước khi bàn giao ĐVVC'
+                  : 'Chưa bàn giao ĐVVC'}
+              </span>
+            )}
+          </div>
+
+          {/* Shop Order Total & Actions */}
+          <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 sm:justify-start">
+              <span className="text-xs text-muted-foreground">
+                Tổng tiền shop ({totalItemQuantity} sản phẩm):
+              </span>
+              <span className="text-base font-bold text-primary tabular-nums sm:text-lg">
+                {formatCurrency(sellerOrder.totalAmount)}
+              </span>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+              {sellerOrder.status === 'PENDING' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onRequestCancel(sellerOrder)}
+                  className="w-full cursor-pointer border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 sm:w-fit"
+                >
+                  <XCircle className="size-3.5" aria-hidden="true" />
+                  Hủy đơn
+                </Button>
+              )}
+              <Button asChild variant="outline" size="sm" className="w-full sm:w-fit">
+                <Link to={parentOrderPath}>
+                  Xem chi tiết
+                  <ArrowRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.div>
+  )
+}
 
 export function OrdersPage() {
   const queryClient = useQueryClient()
@@ -77,26 +307,36 @@ export function OrdersPage() {
   const orders = pageData?.content || []
   const totalPages = pageData?.totalPages ?? 0
 
+  const shopOrderEntries = orders.flatMap((order) => {
+    const childOrders = order.sellerOrders || []
+    const siblingCount = childOrders.length
+    return childOrders.map((sellerOrder) => ({
+      sellerOrder,
+      parentOrder: order,
+      siblingCount,
+    }))
+  })
+
   return (
     <AppShell>
-      <div className="space-y-6">
+      <div className="space-y-5 sm:space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
               <ReceiptText className="size-5" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
                 Đơn mua của tôi
               </h1>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Theo dõi lịch sử đặt hàng, tiến trình vận chuyển theo từng cửa hàng và thanh toán COD / VNPay.
+                Theo dõi từng đơn hàng theo cửa hàng, tiến trình vận chuyển và thanh toán COD / VNPay.
               </p>
             </div>
           </div>
           {pageData && (
             <span className="inline-flex w-fit items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
-              Tổng cộng {pageData.totalElements} đơn hàng
+              Tổng cộng {pageData.totalElements} lần đặt hàng
             </span>
           )}
         </div>
@@ -125,15 +365,21 @@ export function OrdersPage() {
             {[1, 2, 3].map((idx) => (
               <Card key={idx} className="border-border/80 shadow-sm">
                 <CardHeader className="border-b border-border/60 pb-3">
-                  <div className="flex items-center justify-between">
-                    <Skeleton className="h-5 w-40" />
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-5 w-48" />
                     <Skeleton className="h-5 w-24 rounded-full" />
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3 pt-4">
-                  <Skeleton className="h-4 w-2/3" />
-                  <div className="flex items-center justify-between pt-1">
-                    <Skeleton className="h-6 w-32" />
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-16 shrink-0 rounded-lg" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-4 w-3/4" />
+                      <Skeleton className="h-3.5 w-1/3" />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2">
+                    <Skeleton className="h-6 w-36" />
                     <Skeleton className="h-8 w-28 rounded-lg" />
                   </div>
                 </CardContent>
@@ -148,7 +394,7 @@ export function OrdersPage() {
               {ordersQuery.error?.message || 'Vui lòng thử lại sau.'}
             </AlertDescription>
           </Alert>
-        ) : orders.length === 0 ? (
+        ) : shopOrderEntries.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -164,7 +410,7 @@ export function OrdersPage() {
                     Bạn chưa có đơn hàng nào
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng sẽ hiển thị tại đây.
+                    Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.
                   </p>
                 </div>
                 <Button asChild className="mt-1">
@@ -178,141 +424,25 @@ export function OrdersPage() {
           </motion.div>
         ) : (
           <div className="space-y-4">
-            {orders.map((order) => {
-              const sellerOrders = order.sellerOrders || []
-              const totalItemsCount = sellerOrders.reduce(
-                (sum, so) =>
-                  sum +
-                  (so.items || []).reduce((itemSum, item) => itemSum + item.quantity, 0),
-                0,
-              )
-
-              return (
-                <motion.div
-                  key={order.id}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.18 }}
-                >
-                  <Card className="border-border/80 shadow-sm transition-shadow hover:shadow-md">
-                    <CardHeader className="flex flex-col gap-2 border-b border-border/60 bg-muted/20 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                          <span className="font-mono">{order.orderCode}</span>
-                          <OrderStatusBadge status={order.orderStatus} />
-                        </CardTitle>
-                        <CardDescription className="mt-0.5 text-xs">
-                          Ngày đặt: {formatDateTime(order.createdAt)} • {totalItemsCount}{' '}
-                          sản phẩm
-                        </CardDescription>
-                      </div>
-
-                      <div className="text-left sm:text-right">
-                        <p className="text-xs text-muted-foreground">Tổng thanh toán</p>
-                        <p className="text-lg font-bold text-primary tabular-nums">
-                          {formatCurrency(order.totalAmount)}
-                        </p>
-                      </div>
-                    </CardHeader>
-
-                    <CardContent className="space-y-4 pt-4">
-                      <div className="space-y-2">
-                        {sellerOrders.map((so) => (
-                          <div
-                            key={so.id}
-                            className="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
-                          >
-                            <div className="min-w-0 space-y-1.5">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <Store className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                                <span className="font-semibold text-foreground">
-                                  {so.storeName}
-                                </span>
-                                <span className="font-mono text-muted-foreground">
-                                  ({so.sellerOrderCode})
-                                </span>
-                                <OrderStatusBadge status={so.status} />
-                                {so.payment && (
-                                  <PaymentStatusBadge
-                                    status={so.payment.paymentStatus}
-                                    method={so.payment.paymentMethod}
-                                  />
-                                )}
-                              </div>
-
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                {so.shipment ? (
-                                  <>
-                                    <ShipmentStatusBadge status={so.shipment.shipmentStatus} />
-                                    {so.shipment.providerName ? (
-                                      <span className="text-muted-foreground">
-                                        {so.shipment.providerName}
-                                      </span>
-                                    ) : null}
-                                    {so.shipment.trackingCode ? (
-                                      <TrackingCodeBadge trackingCode={so.shipment.trackingCode} />
-                                    ) : null}
-                                  </>
-                                ) : so.status !== 'CANCELLED' ? (
-                                  <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                    Chưa bàn giao ĐVVC
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-3 sm:justify-end">
-                              <span className="text-sm font-bold text-foreground tabular-nums">
-                                {formatCurrency(so.totalAmount)}
-                              </span>
-                              {so.status === 'PENDING' && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setCancelError(null)
-                                    setCancelTarget({
-                                      id: so.id,
-                                      label: `${so.sellerOrderCode} (${so.storeName})`,
-                                    })
-                                  }}
-                                  className="h-7 cursor-pointer border-red-200 px-2.5 text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
-                                >
-                                  <XCircle className="size-3.5" aria-hidden="true" />
-                                  Hủy đơn
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
-                          <Package className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">
-                            Giao tới: {order.recipientName} ({order.recipientPhone}) —{' '}
-                            {order.shippingProvince}
-                          </span>
-                        </p>
-
-                        <Button asChild variant="outline" size="sm" className="w-full shrink-0 sm:w-fit">
-                          <Link to={`/orders/${order.id}`}>
-                            Xem chi tiết
-                            <ArrowRight className="size-3.5" aria-hidden="true" />
-                          </Link>
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              )
-            })}
+            {shopOrderEntries.map(({ sellerOrder, parentOrder, siblingCount }) => (
+              <ShopOrderCard
+                key={sellerOrder.id}
+                sellerOrder={sellerOrder}
+                parentOrder={parentOrder}
+                siblingCount={siblingCount}
+                onRequestCancel={(so) => {
+                  setCancelError(null)
+                  setCancelTarget({
+                    id: so.id,
+                    label: `${so.sellerOrderCode} (${so.storeName})`,
+                  })
+                }}
+              />
+            ))}
 
             {totalPages > 1 && (
               <div className="flex items-center justify-between border-t border-border/60 pt-4">
-                <span className="text-xs text-muted-foreground">
+                <span className="text-xs text-muted-foreground tabular-nums">
                   Trang {page + 1} / {totalPages}
                 </span>
                 <div className="flex gap-2">

@@ -199,6 +199,8 @@ class PublicReviewControllerIntegrationTest {
     void guestCanQueryProductAndStoreReviewsAndSummaries_withFiltersPaginationAndNoSensitiveFields() throws Exception {
         User seller = createUser("seller");
         Store activeStore = createStore(seller, StoreStatus.ACTIVE);
+        activeStore.setLogoUrl("https://cdn.smartshop.test/store-logo.png");
+        activeStore = storeRepository.saveAndFlush(activeStore);
         Product product = createProduct(activeStore);
 
         User c1 = createUser("c1");
@@ -259,6 +261,8 @@ class PublicReviewControllerIntegrationTest {
             .andExpect(jsonPath("$.data.content[0].passwordHash").doesNotExist())
             .andExpect(jsonPath("$.data.content[0].tokenVersion").doesNotExist())
             .andExpect(jsonPath("$.data.content[0].media", hasSize(1)))
+            .andExpect(jsonPath("$.data.content[0].sellerReply.storeId").value(activeStore.getId()))
+            .andExpect(jsonPath("$.data.content[0].sellerReply.storeLogoUrl").value("https://cdn.smartshop.test/store-logo.png"))
             .andExpect(jsonPath("$.data.content[0].sellerReply.replyText").value("Thank you!"));
 
         // Filter hasComment=false
@@ -302,6 +306,8 @@ class PublicReviewControllerIntegrationTest {
     void returns404ForMissingProductOrInactiveStore_and400ForInvalidQueryParameters() throws Exception {
         User seller = createUser("seller");
         Store activeStore = createStore(seller, StoreStatus.ACTIVE);
+        activeStore.setLogoUrl("https://cdn.smartshop.test/store-logo.png");
+        activeStore = storeRepository.saveAndFlush(activeStore);
         Product product = createProduct(activeStore);
 
         User inactiveSeller = createUser("inactive-seller");

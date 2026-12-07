@@ -92,6 +92,7 @@ public class ReviewMapper {
             .reviewId(reply.getReviewId())
             .storeId(store != null ? store.getId() : null)
             .storeName(store != null ? store.getStoreName() : null)
+            .storeLogoUrl(store != null ? store.getLogoUrl() : null)
             .replyText(reply.getReplyText())
             .createdAt(reply.getCreatedAt())
             .updatedAt(reply.getUpdatedAt())
