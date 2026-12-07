@@ -36,6 +36,15 @@ import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 const INITIAL_VISIBLE_ITEMS = 2
 
+const ORDER_STATUS_TABS = [
+  { key: 'ALL', label: 'Tất cả' },
+  { key: 'PENDING', label: 'Chờ xác nhận' },
+  { key: 'AWAITING_PICKUP', label: 'Chờ lấy hàng' },
+  { key: 'SHIPPED', label: 'Đang giao' },
+  { key: 'DELIVERED', label: 'Đã giao' },
+  { key: 'CANCELLED', label: 'Đã hủy' },
+]
+
 function OrderItemThumb({ src, alt }) {
   const [failedSrc, setFailedSrc] = useState(null)
   const showImage = Boolean(src && failedSrc !== src)
@@ -58,7 +67,7 @@ function OrderItemThumb({ src, alt }) {
   )
 }
 
-function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel }) {
+function ShopOrderCard({ sellerOrder, onRequestCancel }) {
   const [itemsExpanded, setItemsExpanded] = useState(false)
 
   const items = sellerOrder.items || []
@@ -70,7 +79,8 @@ function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel
   const storeIdNum = Number(sellerOrder.storeId)
   const storePath =
     Number.isInteger(storeIdNum) && storeIdNum > 0 ? `/stores/${storeIdNum}` : null
-  const parentOrderPath = `/orders/${parentOrder.id}`
+  const parentOrderPath = `/orders/${sellerOrder.parentOrderId}`
+  const siblingCount = Number(sellerOrder.siblingCount ?? 1)
 
   return (
     <motion.div
@@ -106,7 +116,8 @@ function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel
 
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
                 <span className="tabular-nums">
-                  Ngày đặt: {formatDateTime(sellerOrder.createdAt || parentOrder.createdAt)}
+                  Ngày đặt:{' '}
+                  {formatDateTime(sellerOrder.createdAt || sellerOrder.parentOrderCreatedAt)}
                 </span>
                 <span aria-hidden="true" className="text-border">
                   •
@@ -117,7 +128,7 @@ function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel
                     to={parentOrderPath}
                     className="font-mono font-medium text-foreground/90 underline-offset-2 hover:text-primary hover:underline"
                   >
-                    {parentOrder.orderCode}
+                    {sellerOrder.parentOrderCode}
                   </Link>
                 </span>
                 {siblingCount > 1 && (
@@ -268,15 +279,16 @@ function ShopOrderCard({ sellerOrder, parentOrder, siblingCount, onRequestCancel
 
 export function OrdersPage() {
   const queryClient = useQueryClient()
+  const [statusGroup, setStatusGroup] = useState('ALL')
   const [page, setPage] = useState(0)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelError, setCancelError] = useState(null)
   const [feedback, setFeedback] = useState(null)
 
   const ordersQuery = useQuery({
-    queryKey: ['orders', 'my', page],
+    queryKey: ['orders', 'my', 'seller-orders', { page, statusGroup }],
     queryFn: async () => {
-      const res = await orderApi.getMyOrders({ page, size: 10 })
+      const res = await orderApi.getMySellerOrders({ page, size: 10, statusGroup })
       return res.data
     },
   })
@@ -304,18 +316,16 @@ export function OrdersPage() {
   })
 
   const pageData = ordersQuery.data
-  const orders = pageData?.content || []
+  const sellerOrders = pageData?.content || []
   const totalPages = pageData?.totalPages ?? 0
+  const statusCounts = pageData?.statusCounts
+  const totalAllOrders = statusCounts?.ALL ?? pageData?.totalElements ?? 0
 
-  const shopOrderEntries = orders.flatMap((order) => {
-    const childOrders = order.sellerOrders || []
-    const siblingCount = childOrders.length
-    return childOrders.map((sellerOrder) => ({
-      sellerOrder,
-      parentOrder: order,
-      siblingCount,
-    }))
-  })
+  const handleSelectTab = (nextStatusGroup) => {
+    if (nextStatusGroup === statusGroup) return
+    setStatusGroup(nextStatusGroup)
+    setPage(0)
+  }
 
   return (
     <AppShell>
@@ -336,9 +346,48 @@ export function OrdersPage() {
           </div>
           {pageData && (
             <span className="inline-flex w-fit items-center rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-semibold text-foreground tabular-nums">
-              Tổng cộng {pageData.totalElements} lần đặt hàng
+              Tổng cộng {totalAllOrders} đơn shop
             </span>
           )}
+        </div>
+
+        {/* Status Filter Tabs (Shopee-style horizontal bar) */}
+        <div className="rounded-xl border border-border/80 bg-card shadow-xs">
+          <nav
+            aria-label="Lọc đơn hàng theo trạng thái"
+            className="flex flex-nowrap items-center overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {ORDER_STATUS_TABS.map((tab) => {
+              const isActive = statusGroup === tab.key
+              const count = statusCounts?.[tab.key]
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => handleSelectTab(tab.key)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-3 text-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isActive
+                      ? 'border-primary font-semibold text-primary'
+                      : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {typeof count === 'number' && (
+                    <span
+                      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        isActive
+                          ? 'bg-primary/10 text-primary'
+                          : 'bg-muted text-muted-foreground'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </nav>
         </div>
 
         <AnimatePresence>
@@ -394,7 +443,7 @@ export function OrdersPage() {
               {ordersQuery.error?.message || 'Vui lòng thử lại sau.'}
             </AlertDescription>
           </Alert>
-        ) : shopOrderEntries.length === 0 ? (
+        ) : sellerOrders.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -407,29 +456,42 @@ export function OrdersPage() {
                 </span>
                 <div className="max-w-sm space-y-1">
                   <h2 className="text-lg font-semibold text-foreground">
-                    Bạn chưa có đơn hàng nào
+                    {statusGroup === 'ALL'
+                      ? 'Bạn chưa có đơn hàng nào'
+                      : 'Chưa có đơn hàng ở trạng thái này'}
                   </h2>
                   <p className="text-sm text-muted-foreground">
-                    Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.
+                    {statusGroup === 'ALL'
+                      ? 'Khi bạn đặt hàng thành công, toàn bộ thông tin đơn hàng theo từng cửa hàng sẽ hiển thị tại đây.'
+                      : 'Hãy chuyển sang tab khác hoặc xem tất cả đơn hàng của bạn.'}
                   </p>
                 </div>
-                <Button asChild className="mt-1">
-                  <Link to="/products">
-                    <ShoppingBag className="size-4" aria-hidden="true" />
-                    Khám phá sản phẩm
-                  </Link>
-                </Button>
+                {statusGroup === 'ALL' ? (
+                  <Button asChild className="mt-1">
+                    <Link to="/products">
+                      <ShoppingBag className="size-4" aria-hidden="true" />
+                      Khám phá sản phẩm
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleSelectTab('ALL')}
+                    className="mt-1 cursor-pointer"
+                  >
+                    Xem tất cả đơn hàng
+                  </Button>
+                )}
               </CardContent>
             </Card>
           </motion.div>
         ) : (
           <div className="space-y-4">
-            {shopOrderEntries.map(({ sellerOrder, parentOrder, siblingCount }) => (
+            {sellerOrders.map((sellerOrder) => (
               <ShopOrderCard
                 key={sellerOrder.id}
                 sellerOrder={sellerOrder}
-                parentOrder={parentOrder}
-                siblingCount={siblingCount}
                 onRequestCancel={(so) => {
                   setCancelError(null)
                   setCancelTarget({

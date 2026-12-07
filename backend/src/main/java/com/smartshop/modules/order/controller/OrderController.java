@@ -4,6 +4,7 @@ import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewRequest;
 import com.smartshop.modules.order.dto.CheckoutPreviewResponse;
 import com.smartshop.modules.order.dto.CheckoutRequest;
+import com.smartshop.modules.order.dto.CustomerSellerOrderHistoryPageResponse;
 import com.smartshop.modules.order.dto.OrderResponse;
 import com.smartshop.modules.order.service.CheckoutService;
 import com.smartshop.modules.order.service.OrderService;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -58,6 +60,20 @@ public class OrderController {
     ) {
         Page<OrderResponse> orders = orderService.getMyOrders(currentUser.getUserId(), pageable);
         return ResponseEntity.ok(ApiResponse.ok("Orders retrieved", orders));
+    }
+
+    @GetMapping("/my/seller-orders")
+    public ResponseEntity<ApiResponse<CustomerSellerOrderHistoryPageResponse>> getMySellerOrders(
+        @AuthenticationPrincipal CustomUserDetails currentUser,
+        @RequestParam(required = false) String statusGroup,
+        @PageableDefault(size = 10) Pageable pageable
+    ) {
+        CustomerSellerOrderHistoryPageResponse response = orderService.getMySellerOrders(
+            currentUser.getUserId(),
+            statusGroup,
+            pageable
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Seller orders retrieved", response));
     }
 
     @GetMapping("/{id}")

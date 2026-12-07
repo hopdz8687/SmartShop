@@ -29,6 +29,40 @@ public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long> 
     @EntityGraph(attributePaths = {"store", "order"})
     Optional<SellerOrder> findWithOrderAndStoreById(Long id);
 
+    @EntityGraph(attributePaths = {"store", "order"})
+    @Query(
+        value = "SELECT so FROM SellerOrder so WHERE so.order.user.id = :userId ORDER BY so.order.createdAt DESC, so.id ASC",
+        countQuery = "SELECT COUNT(so.id) FROM SellerOrder so WHERE so.order.user.id = :userId"
+    )
+    Page<SellerOrder> findCustomerHistoryAll(@Param("userId") Long userId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"store", "order"})
+    @Query(
+        value = "SELECT so FROM SellerOrder so WHERE so.order.user.id = :userId AND so.status IN :statuses ORDER BY so.order.createdAt DESC, so.id ASC",
+        countQuery = "SELECT COUNT(so.id) FROM SellerOrder so WHERE so.order.user.id = :userId AND so.status IN :statuses"
+    )
+    Page<SellerOrder> findCustomerHistoryByStatuses(
+        @Param("userId") Long userId,
+        @Param("statuses") List<SellerOrderStatus> statuses,
+        Pageable pageable
+    );
+
+    @Query("""
+        SELECT so.status, COUNT(so.id)
+        FROM SellerOrder so
+        WHERE so.order.user.id = :userId
+        GROUP BY so.status
+        """)
+    List<Object[]> countByStatusForUser(@Param("userId") Long userId);
+
+    @Query("""
+        SELECT so.order.id, COUNT(so.id)
+        FROM SellerOrder so
+        WHERE so.order.id IN :orderIds
+        GROUP BY so.order.id
+        """)
+    List<Object[]> countByOrderIdIn(@Param("orderIds") List<Long> orderIds);
+
     @Query(value = "SELECT id FROM seller_orders WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Long> lockByIdForUpdate(@Param("id") Long id);
 

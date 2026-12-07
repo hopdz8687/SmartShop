@@ -5,6 +5,8 @@ import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
 import com.smartshop.modules.order.dto.AppliedVoucherResponse;
 import com.smartshop.modules.order.dto.CancelOrderRequest;
+import com.smartshop.modules.order.dto.CustomerSellerOrderHistoryItemResponse;
+import com.smartshop.modules.order.dto.CustomerSellerOrderHistoryPageResponse;
 import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.order.dto.OrderResponse;
 import com.smartshop.modules.order.dto.PaymentResponse;
@@ -34,6 +36,7 @@ import com.smartshop.modules.voucher.entity.VoucherUsageStatus;
 import com.smartshop.modules.voucher.repository.VoucherRepository;
 import com.smartshop.modules.voucher.repository.VoucherUsageRepository;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -101,6 +105,132 @@ public class OrderService {
             sellerOrdersByOrderId.getOrDefault(order.getId(), List.of()),
             appliedVouchersByOrderId.getOrDefault(order.getId(), List.of())
         ));
+    }
+
+    @Transactional(readOnly = true)
+    public CustomerSellerOrderHistoryPageResponse getMySellerOrders(
+        Long userId,
+        String statusGroup,
+        Pageable pageable
+    ) {
+        List<SellerOrderStatus> filterStatuses = resolveCustomerStatusGroup(statusGroup);
+        int safePage = pageable != null ? Math.max(0, pageable.getPageNumber()) : 0;
+        int safeSize = pageable != null ? Math.min(50, Math.max(1, pageable.getPageSize())) : 10;
+        Pageable safePageable = PageRequest.of(safePage, safeSize);
+
+        Page<SellerOrder> sellerOrdersPage = filterStatuses == null
+            ? sellerOrderRepository.findCustomerHistoryAll(userId, safePageable)
+            : sellerOrderRepository.findCustomerHistoryByStatuses(userId, filterStatuses, safePageable);
+
+        Map<String, Long> statusCounts = computeCustomerStatusCounts(userId);
+
+        List<SellerOrder> sellerOrders = sellerOrdersPage.getContent();
+        if (sellerOrders.isEmpty()) {
+            return CustomerSellerOrderHistoryPageResponse.builder()
+                .content(List.of())
+                .page(sellerOrdersPage.getNumber())
+                .size(sellerOrdersPage.getSize())
+                .totalElements(sellerOrdersPage.getTotalElements())
+                .totalPages(sellerOrdersPage.getTotalPages())
+                .first(sellerOrdersPage.isFirst())
+                .last(sellerOrdersPage.isLast())
+                .statusCounts(statusCounts)
+                .build();
+        }
+
+        List<Long> sellerOrderIds = sellerOrders.stream().map(SellerOrder::getId).toList();
+        List<Long> parentOrderIds = sellerOrders.stream()
+            .map(so -> so.getOrder().getId())
+            .distinct()
+            .toList();
+
+        Map<Long, List<OrderItemResponse>> itemsMap = loadItemsMap(sellerOrderIds);
+        Map<Long, PaymentResponse> paymentsMap = loadPaymentsMap(sellerOrderIds);
+        Map<Long, ShipmentSummaryResponse> shipmentsMap = new HashMap<>();
+        for (Shipment shipment : shipmentRepository.findBySellerOrderIdIn(sellerOrderIds)) {
+            shipmentsMap.put(shipment.getSellerOrder().getId(), ShipmentSummaryResponse.from(shipment));
+        }
+        Map<Long, Long> siblingCountsByOrderId = loadSiblingCountsByOrderIds(parentOrderIds);
+
+        List<CustomerSellerOrderHistoryItemResponse> content = sellerOrders.stream()
+            .map(so -> CustomerSellerOrderHistoryItemResponse.of(
+                so,
+                siblingCountsByOrderId.getOrDefault(so.getOrder().getId(), 1L),
+                itemsMap.getOrDefault(so.getId(), List.of()),
+                paymentsMap.get(so.getId()),
+                shipmentsMap.get(so.getId())
+            ))
+            .toList();
+
+        return CustomerSellerOrderHistoryPageResponse.builder()
+            .content(content)
+            .page(sellerOrdersPage.getNumber())
+            .size(sellerOrdersPage.getSize())
+            .totalElements(sellerOrdersPage.getTotalElements())
+            .totalPages(sellerOrdersPage.getTotalPages())
+            .first(sellerOrdersPage.isFirst())
+            .last(sellerOrdersPage.isLast())
+            .statusCounts(statusCounts)
+            .build();
+    }
+
+    private List<SellerOrderStatus> resolveCustomerStatusGroup(String statusGroup) {
+        if (statusGroup == null || statusGroup.isBlank()) {
+            return null;
+        }
+        String normalized = statusGroup.trim().toUpperCase();
+        return switch (normalized) {
+            case "ALL" -> null;
+            case "PENDING" -> List.of(SellerOrderStatus.PENDING);
+            case "AWAITING_PICKUP" -> List.of(SellerOrderStatus.CONFIRMED, SellerOrderStatus.PROCESSING);
+            case "SHIPPED" -> List.of(SellerOrderStatus.SHIPPED);
+            case "DELIVERED" -> List.of(SellerOrderStatus.DELIVERED);
+            case "CANCELLED" -> List.of(SellerOrderStatus.CANCELLED);
+            default -> throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_STATUS_GROUP",
+                "Invalid statusGroup: " + statusGroup
+            );
+        };
+    }
+
+    private Map<String, Long> computeCustomerStatusCounts(Long userId) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        counts.put("ALL", 0L);
+        counts.put("PENDING", 0L);
+        counts.put("AWAITING_PICKUP", 0L);
+        counts.put("SHIPPED", 0L);
+        counts.put("DELIVERED", 0L);
+        counts.put("CANCELLED", 0L);
+
+        long total = 0L;
+        for (Object[] row : sellerOrderRepository.countByStatusForUser(userId)) {
+            SellerOrderStatus status = (SellerOrderStatus) row[0];
+            long count = ((Number) row[1]).longValue();
+            total += count;
+            switch (status) {
+                case PENDING -> counts.merge("PENDING", count, Long::sum);
+                case CONFIRMED, PROCESSING -> counts.merge("AWAITING_PICKUP", count, Long::sum);
+                case SHIPPED -> counts.merge("SHIPPED", count, Long::sum);
+                case DELIVERED -> counts.merge("DELIVERED", count, Long::sum);
+                case CANCELLED -> counts.merge("CANCELLED", count, Long::sum);
+            }
+        }
+        counts.put("ALL", total);
+        return counts;
+    }
+
+    private Map<Long, Long> loadSiblingCountsByOrderIds(List<Long> orderIds) {
+        if (orderIds == null || orderIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : sellerOrderRepository.countByOrderIdIn(orderIds)) {
+            Long orderId = ((Number) row[0]).longValue();
+            Long count = ((Number) row[1]).longValue();
+            counts.put(orderId, count);
+        }
+        return counts;
     }
 
     @Transactional(readOnly = true)

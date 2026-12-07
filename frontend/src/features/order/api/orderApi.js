@@ -16,6 +16,15 @@ export const orderApi = {
     return res.data
   },
 
+  async getMySellerOrders({ page = 0, size = 10, statusGroup = 'ALL' } = {}) {
+    const params = { page, size }
+    if (statusGroup && statusGroup !== 'ALL') {
+      params.statusGroup = statusGroup
+    }
+    const res = await apiClient.get('/orders/my/seller-orders', { params })
+    return res.data
+  },
+
   async getOrderDetail(id) {
     const res = await apiClient.get(`/orders/${id}`)
     return res.data

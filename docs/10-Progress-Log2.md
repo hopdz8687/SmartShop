@@ -1832,3 +1832,35 @@
   - Chưa kiểm thử trực quan trên trình duyệt live tại `/orders` cho các kịch bản: Parent Order 1 Shop / 2+ Shop khác trạng thái, Shop Order nhiều sản phẩm (Xem thêm / Thu gọn), Shop Order đã hủy, chưa có Shipment / có Shipment + tracking code, hủy 1 Shop Order trong Parent Order nhiều Shop, bấm `Xem chi tiết` sang `/orders/:id`, và responsive Desktop/Mobile.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-ORDERS-UI-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-ORDERS-UI-02 – CUSTOMER ORDER STATUS TABS
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Bổ sung thanh tab phân loại đơn hàng theo trạng thái (`Tất cả`, `Chờ xác nhận`, `Chờ lấy hàng`, `Đang giao`, `Đã giao`, `Đã hủy`) trên trang `/orders`, kèm API Backend phân trang & lọc trực tiếp trên `SellerOrder` và thống kê số lượng theo toàn bộ lịch sử người dùng.
+- **API / DTO / Repository thay đổi (Backend):**
+  - Tạo mới DTO:
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CustomerSellerOrderHistoryItemResponse.java`
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CustomerSellerOrderHistoryPageResponse.java`
+  - Cập nhật `SellerOrderRepository.java`: bổ sung `findCustomerHistoryAll`, `findCustomerHistoryByStatuses` (cùng `@EntityGraph(attributePaths = {"store", "order"})` và `ORDER BY so.order.createdAt DESC, so.id ASC`), `countByStatusForUser` (aggregate theo `so.status` trên toàn bộ lịch sử user), và `countByOrderIdIn` (tính `siblingCount` theo batch).
+  - Cập nhật `OrderService.java`: bổ sung `getMySellerOrders(userId, statusGroup, pageable)` ánh xạ `ALL`, `PENDING`, `AWAITING_PICKUP` (`CONFIRMED`, `PROCESSING`), `SHIPPED`, `DELIVERED`, `CANCELLED` (từ chối `statusGroup` không hợp lệ bằng `400 INVALID_STATUS_GROUP`), batch-load `items`, `payment`, `shipment` và `siblingCount` tránh N+1, luôn trả đủ 6 khóa `statusCounts` kể cả khi bằng `0`; giữ nguyên `getMyOrders(...)` (`/api/v1/orders/my`).
+  - Cập nhật `OrderController.java`: thêm endpoint `GET /api/v1/orders/my/seller-orders?page=0&size=10&statusGroup=...`.
+  - Cập nhật `OrderHistoryIntegrationTest.java`: thêm test `shouldReturnFilteredAndPaginatedSellerOrderHistoryWithStatusCountsForCurrentUserOnly`.
+- **Frontend thay đổi:**
+  - `frontend/src/features/order/api/orderApi.js`: thêm `getMySellerOrders({ page, size, statusGroup })` (giữ nguyên `getMyOrders`).
+  - `frontend/src/features/order/pages/OrdersPage.jsx`: thêm thanh tab 6 trạng thái theo phong cách Shopee ngay dưới tiêu đề `Đơn mua của tôi` (cuộn ngang mượt trên mobile, viền dưới nhấn mạnh tab đang chọn), hiển thị badge số lượng từ `statusCounts`, `queryKey: ['orders', 'my', 'seller-orders', { page, statusGroup }]`, đổi tab reset `page = 0`, giữ nguyên `ShopOrderCard`, `CancelOrderDialog`, và invalidate `['orders', 'my']` sau khi hủy thành công.
+- **Quyết định kỹ thuật:**
+  - Dùng endpoint riêng `/api/v1/orders/my/seller-orders` thay vì thay đổi `/api/v1/orders/my` để không ảnh hưởng màn hình hoặc client khác đang dùng phân trang Parent Order.
+  - Không dùng `keepPreviousData` trên React Query khi đổi tab để hiển thị skeleton rõ ràng, tránh hiển thị nhầm dữ liệu tab cũ trong lúc đang tải tab mới.
+- **Test đã chạy & kết quả:**
+  - Order Backend suite (`OrderHistoryIntegrationTest,OrderCancellationIntegrationTest,SellerOrderIntegrationTest`): **`Tests run: 8, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Full Backend suite (`backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test`): **`Tests run: 410, Failures: 2, Errors: 0, Skipped: 1`** — toàn bộ các test thuộc `order` đều pass; 2 failure không liên quan ở `EmailChangeIntegrationTest.requestStatusConfirmAndJwtInvalidationWorkEndToEnd` (`JavaMailSender.send` gọi 3 lần thay vì 1) và `VoucherManagementIntegrationTest.customerPublicApiShouldReturnOnlyAvailableVouchersWithoutAdminFieldsAndAtomicCountersShouldWork` (`PUBLIC30K` không có trong trang đầu DB test).
+  - Frontend lint (`npm.cmd --prefix frontend run lint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài `OrdersPage.jsx` / `orderApi.js`).
+  - Frontend build (`npm.cmd --prefix frontend run build`): exit code `0` (`3.23s`, 3399 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live cho luồng chuyển qua lại 6 tab, phân trang từng tab, hủy 1 Shop Order cập nhật lại `statusCounts` và danh sách, cũng như responsive Desktop/Mobile thực tế.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-ORDERS-UI-02 – Completed – Awaiting Review`.
