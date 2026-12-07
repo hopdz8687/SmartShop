@@ -225,13 +225,7 @@ public class ReturnService {
             .distinct()
             .toList();
 
-        Map<Long, List<OrderItemResponse>> itemsBySellerOrderId = sellerOrderIds.isEmpty()
-            ? Map.of()
-            : orderItemRepository.findBySellerOrderIdInOrderByIdAsc(sellerOrderIds).stream()
-                .collect(Collectors.groupingBy(
-                    oi -> oi.getSellerOrder().getId(),
-                    Collectors.mapping(OrderItemResponse::from, Collectors.toList())
-                ));
+        Map<Long, List<OrderItemResponse>> itemsBySellerOrderId = loadOrderItemsBySellerOrderIds(sellerOrderIds);
 
         return page.map(r -> ReturnRequestResponse.from(
             r,
@@ -246,7 +240,21 @@ public class ReturnService {
         if (!r.getCustomer().getId().equals(customerId)) {
             throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Access denied");
         }
-        return ReturnRequestResponse.from(r, true);
+        Long sellerOrderId = r.getSellerOrder().getId();
+        List<OrderItemResponse> items = loadOrderItemsBySellerOrderIds(List.of(sellerOrderId))
+            .getOrDefault(sellerOrderId, List.of());
+        return ReturnRequestResponse.from(r, true, items);
+    }
+
+    private Map<Long, List<OrderItemResponse>> loadOrderItemsBySellerOrderIds(List<Long> sellerOrderIds) {
+        if (sellerOrderIds == null || sellerOrderIds.isEmpty()) {
+            return Map.of();
+        }
+        return orderItemRepository.findBySellerOrderIdInOrderByIdAsc(sellerOrderIds).stream()
+            .collect(Collectors.groupingBy(
+                oi -> oi.getSellerOrder().getId(),
+                Collectors.mapping(OrderItemResponse::from, Collectors.toList())
+            ));
     }
 
     @Transactional

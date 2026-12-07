@@ -22,6 +22,7 @@ import org.springframework.data.domain.Pageable;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -167,5 +168,148 @@ class ReturnServiceTest {
 
         assertThat(result.getContent()).isEmpty();
         assertThat(batchCallCount.get()).isEqualTo(0);
+    }
+
+    @Test
+    void getMyReturnRequestDetail_shouldReturnOrderItemSnapshots() {
+        User customer = User.builder().id(10L).fullName("Khách hàng").build();
+        Store store = Store.builder().id(20L).storeName("Shop A").build();
+        Order order = Order.builder().id(30L).orderCode("ORD-1").user(customer).build();
+        SellerOrder so = SellerOrder.builder().id(101L).sellerOrderCode("SO-1").order(order).store(store).build();
+
+        ReturnRequest rr = ReturnRequest.builder()
+            .id(1L)
+            .returnCode("RET-1")
+            .sellerOrder(so)
+            .customer(customer)
+            .store(store)
+            .reasonType(ReturnReasonType.DEFECTIVE)
+            .refundAmount(new BigDecimal("300000"))
+            .status(ReturnRequestStatus.REQUESTED)
+            .build();
+
+        ProductVariant v1 = ProductVariant.builder().id(501L).build();
+        ProductVariant v2 = ProductVariant.builder().id(502L).build();
+
+        OrderItem oi1 = OrderItem.builder()
+            .id(1001L)
+            .sellerOrder(so)
+            .variant(v1)
+            .productName("Áo thun SmartShop")
+            .productImage("https://cdn.example/ao.jpg")
+            .variantDescription("Xanh - Size L")
+            .sku("SKU-AO-L")
+            .unitPrice(new BigDecimal("150000"))
+            .quantity(2)
+            .subtotal(new BigDecimal("300000"))
+            .build();
+
+        OrderItem oi2 = OrderItem.builder()
+            .id(1002L)
+            .sellerOrder(so)
+            .variant(v2)
+            .productName("Quần short")
+            .productImage(null)
+            .variantDescription("Đen - Size M")
+            .sku("SKU-QUAN-M")
+            .unitPrice(new BigDecimal("100000"))
+            .quantity(1)
+            .subtotal(new BigDecimal("100000"))
+            .build();
+
+        AtomicInteger queryCount = new AtomicInteger(0);
+
+        ReturnRequestRepository returnRepo = (ReturnRequestRepository) Proxy.newProxyInstance(
+            ReturnRequestRepository.class.getClassLoader(),
+            new Class<?>[]{ReturnRequestRepository.class},
+            (proxy, method, args) -> {
+                if ("findWithDetailsById".equals(method.getName())) {
+                    return Optional.of(rr);
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+
+        OrderItemRepository orderItemRepo = (OrderItemRepository) Proxy.newProxyInstance(
+            OrderItemRepository.class.getClassLoader(),
+            new Class<?>[]{OrderItemRepository.class},
+            (proxy, method, args) -> {
+                if ("findBySellerOrderIdInOrderByIdAsc".equals(method.getName())) {
+                    queryCount.incrementAndGet();
+                    assertThat(args[0]).isEqualTo(List.of(101L));
+                    return List.of(oi1, oi2);
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+
+        ReturnService returnService = new ReturnService(
+            returnRepo, null, orderItemRepo, null, null, null, null, null, null, null
+        );
+
+        ReturnRequestResponse result = returnService.getMyReturnRequestDetail(10L, 1L);
+
+        assertThat(result.getReturnCode()).isEqualTo("RET-1");
+        assertThat(result.getItems()).hasSize(2);
+        assertThat(result.getItems().get(0).getId()).isEqualTo(1001L);
+        assertThat(result.getItems().get(0).getProductName()).isEqualTo("Áo thun SmartShop");
+        assertThat(result.getItems().get(0).getProductImage()).isEqualTo("https://cdn.example/ao.jpg");
+        assertThat(result.getItems().get(0).getVariantDescription()).isEqualTo("Xanh - Size L");
+        assertThat(result.getItems().get(0).getSku()).isEqualTo("SKU-AO-L");
+        assertThat(result.getItems().get(0).getUnitPrice()).isEqualByComparingTo("150000");
+        assertThat(result.getItems().get(0).getQuantity()).isEqualTo(2);
+        assertThat(result.getItems().get(0).getSubtotal()).isEqualByComparingTo("300000");
+        assertThat(result.getItems().get(1).getProductName()).isEqualTo("Quần short");
+        assertThat(result.getItems().get(1).getProductImage()).isNull();
+        assertThat(queryCount.get()).isEqualTo(1);
+    }
+
+    @Test
+    void getMyReturnRequestDetail_shouldReturnEmptyItemsWhenNoOrderItemsFound() {
+        User customer = User.builder().id(10L).fullName("Khách hàng").build();
+        Store store = Store.builder().id(20L).storeName("Shop A").build();
+        Order order = Order.builder().id(30L).orderCode("ORD-1").user(customer).build();
+        SellerOrder so = SellerOrder.builder().id(101L).sellerOrderCode("SO-1").order(order).store(store).build();
+
+        ReturnRequest rr = ReturnRequest.builder()
+            .id(1L)
+            .returnCode("RET-1")
+            .sellerOrder(so)
+            .customer(customer)
+            .store(store)
+            .reasonType(ReturnReasonType.DEFECTIVE)
+            .refundAmount(new BigDecimal("300000"))
+            .status(ReturnRequestStatus.REQUESTED)
+            .build();
+
+        ReturnRequestRepository returnRepo = (ReturnRequestRepository) Proxy.newProxyInstance(
+            ReturnRequestRepository.class.getClassLoader(),
+            new Class<?>[]{ReturnRequestRepository.class},
+            (proxy, method, args) -> {
+                if ("findWithDetailsById".equals(method.getName())) {
+                    return Optional.of(rr);
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+
+        OrderItemRepository orderItemRepo = (OrderItemRepository) Proxy.newProxyInstance(
+            OrderItemRepository.class.getClassLoader(),
+            new Class<?>[]{OrderItemRepository.class},
+            (proxy, method, args) -> {
+                if ("findBySellerOrderIdInOrderByIdAsc".equals(method.getName())) {
+                    return List.of();
+                }
+                throw new UnsupportedOperationException(method.getName());
+            }
+        );
+
+        ReturnService returnService = new ReturnService(
+            returnRepo, null, orderItemRepo, null, null, null, null, null, null, null
+        );
+
+        ReturnRequestResponse result = returnService.getMyReturnRequestDetail(10L, 1L);
+
+        assertThat(result.getItems()).isEmpty();
     }
 }

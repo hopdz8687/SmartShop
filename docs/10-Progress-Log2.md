@@ -1889,3 +1889,32 @@
   - Chưa kiểm thử trực quan trên trình duyệt live cho luồng chuyển qua lại giữa `/orders` và `/returns`, điều hướng từ 6 tab trên `/returns` về `/orders?statusGroup=...`, mở chi tiết `/returns/:id`, hủy/khiếu nại yêu cầu trả hàng, tạo ReturnRequest từ `OrderDetailPage`, và responsive Desktop/Mobile thực tế.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-ORDERS-UI-03 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-RETURNS-DATA-02 – ADD PRODUCT DETAILS TO RETURN DETAIL API
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Bổ sung danh sách sản phẩm (`OrderItemResponse`) từ snapshot đơn hàng (`OrderItem` theo `sellerOrderId`) vào API chi tiết yêu cầu trả hàng `GET /api/v1/returns/{id}` để trang `/returns/:id` hiển thị đầy đủ ảnh, tên, phân loại, số lượng, đơn giá và thành tiền.
+- **Files đã chỉnh sửa:**
+  - Backend:
+    - `backend/src/main/java/com/smartshop/modules/returns/service/ReturnService.java`
+    - `backend/src/test/java/com/smartshop/modules/returns/ReturnServiceTest.java`
+  - Tài liệu:
+    - `docs/10-Progress-Log2.md`
+- **Triển khai:**
+  - Xác định nguyên nhân: `ReturnRequestResponse` đã có trường `List<OrderItemResponse> items`, nhưng `ReturnService.getMyReturnRequestDetail(...)` trước đây chỉ gọi `ReturnRequestResponse.from(r, true)` (mặc định `items = List.of()`).
+  - Tách helper dùng chung `loadOrderItemsBySellerOrderIds(List<Long> sellerOrderIds)` trong `ReturnService.java` gọi `orderItemRepository.findBySellerOrderIdInOrderByIdAsc(...)` và map qua `OrderItemResponse::from`, tái sử dụng cho cả `getMyReturnRequests` và `getMyReturnRequestDetail` (chỉ 1 truy vấn, giữ đúng thứ tự `OrderByIdAsc`, không N+1 query).
+  - Kiểm tra `frontend/src/features/returns/pages/CustomerReturnDetailPage.jsx`: đã có sẵn block render `item.items` (`productImage` với fallback icon `<Package />` khi null/lỗi, `productName`, `variantDescription`, `sku`, `quantity`, `unitPrice`, `subtotal`) nên không cần chỉnh sửa thêm.
+  - Bổ sung 2 unit test trong `ReturnServiceTest.java`:
+    - `getMyReturnRequestDetail_shouldReturnOrderItemSnapshots` (có sản phẩm, kiểm tra snapshot fields và số lần gọi query = 1).
+    - `getMyReturnRequestDetail_shouldReturnEmptyItemsWhenNoOrderItemsFound` (trường hợp không có sản phẩm trả về `[]`).
+- **Kết quả kiểm thử:**
+  - `.\mvnw.cmd test -Dtest=ReturnServiceTest` (tại `backend`, chạy ngoài sandbox vì Maven cần ghi `.m2/.locks`): `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`).
+  - `npm.cmd run lint` (tại `frontend`, `oxlint`): exit code `0`, `0 errors`, `5 warnings` (các warning có sẵn ở file ngoài phạm vi).
+  - `npm.cmd run build` (tại `frontend`, `vite build`): exit code `0` (`2.02s`, 3400 modules).
+- **Phần chưa kiểm thử:**
+  - Chưa chạy integration test (`ReturnIntegrationTest`) với database thật và chưa kiểm thử trực quan trên trình duyệt live tại `/returns/:id`.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-RETURNS-DATA-02 – Completed – Awaiting Review`.
