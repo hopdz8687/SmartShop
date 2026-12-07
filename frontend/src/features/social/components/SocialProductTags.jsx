@@ -26,7 +26,7 @@ function ProductThumb({ src, alt }) {
   )
 }
 
-export function SocialProductTags({ products = [] }) {
+export function SocialProductTags({ products = [], readOnly = false }) {
   if (!products || products.length === 0) return null
 
   return (
@@ -60,12 +60,8 @@ export function SocialProductTags({ products = [] }) {
             )
           }
 
-          return (
-            <Link
-              key={product.id}
-              to={`/products/${product.id}`}
-              className="group flex w-[236px] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-muted/30 p-2 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 sm:w-[260px]"
-            >
+          const cardContent = (
+            <>
               <ProductThumb
                 src={product.primaryImageUrl}
                 alt={product.name || 'Sản phẩm'}
@@ -82,6 +78,27 @@ export function SocialProductTags({ products = [] }) {
                 className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                 aria-hidden="true"
               />
+            </>
+          )
+
+          if (readOnly) {
+            return (
+              <div
+                key={product.id}
+                className="group flex w-[236px] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-muted/30 p-2 text-left sm:w-[260px]"
+              >
+                {cardContent}
+              </div>
+            )
+          }
+
+          return (
+            <Link
+              key={product.id}
+              to={`/products/${product.id}`}
+              className="group flex w-[236px] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-muted/30 p-2 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 sm:w-[260px]"
+            >
+              {cardContent}
             </Link>
           )
         })}

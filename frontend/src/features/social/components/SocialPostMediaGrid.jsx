@@ -47,11 +47,12 @@ function SafePostImage({
 function ImageGroupBlock({ images, onImageClick }) {
   if (images.length === 1) {
     return (
-      <div className="mt-2.5 overflow-hidden bg-muted/40 md:mx-4 md:rounded-xl">
+      <div className="mt-2.5 flex justify-center overflow-hidden bg-slate-50 md:mx-4 md:rounded-xl md:border md:border-slate-100">
         <SafePostImage
           item={images[0]}
           onClick={onImageClick}
-          imageClassName="max-h-[520px] w-full object-cover"
+          className="flex justify-center bg-slate-50"
+          imageClassName="max-h-[560px] w-auto max-w-full cursor-zoom-in object-contain"
         />
       </div>
     )
@@ -74,20 +75,20 @@ function ImageGroupBlock({ images, onImageClick }) {
 
   if (images.length === 3) {
     return (
-      <div className="mt-2.5 grid grid-cols-2 gap-0.5 overflow-hidden bg-muted/40 md:mx-4 md:gap-1 md:rounded-xl">
+      <div className="mt-2.5 grid grid-cols-2 gap-0.5 overflow-hidden bg-slate-100 md:mx-4 md:gap-1 md:rounded-xl md:border md:border-slate-100">
         <SafePostImage
           item={images[0]}
           onClick={onImageClick}
-          className="col-span-2 aspect-[16/10]"
-          imageClassName="h-full w-full object-cover"
+          className="col-span-2 flex justify-center bg-slate-50"
+          imageClassName="max-h-[460px] w-auto max-w-full cursor-zoom-in object-contain"
         />
         {images.slice(1, 3).map((img) => (
           <SafePostImage
             key={img.mediaId}
             item={img}
             onClick={onImageClick}
-            className="aspect-square"
-            imageClassName="h-full w-full object-cover"
+            className="aspect-square bg-slate-200"
+            imageClassName="h-full w-full cursor-zoom-in object-cover transition-transform duration-200 group-hover:scale-[1.02]"
           />
         ))}
       </div>
@@ -220,7 +221,7 @@ export function SocialPostMediaGrid({ media = [] }) {
                 controls
                 preload="metadata"
                 playsInline
-                className="max-h-[480px] w-full object-contain"
+                className="max-h-[560px] w-full object-contain"
               />
             ) : (
               <div className="flex h-48 items-center justify-center gap-2 text-sm text-slate-300">

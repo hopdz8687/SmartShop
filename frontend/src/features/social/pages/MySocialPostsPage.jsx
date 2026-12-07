@@ -89,9 +89,10 @@ export function MySocialPostsPage() {
     statusFilter !== 'ALL' && filteredPosts.length === 0 && myPostsQuery.isFetchingNextPage
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-2xl">
-        <div className="mb-5 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5">
+    <AppShell bleedMobile>
+      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-6 md:bg-transparent">
+        <div className="mx-auto w-full max-w-[680px] space-y-2 md:space-y-4 md:px-4 md:py-5">
+          <div className="border-b border-border/80 bg-card px-3.5 py-4 md:rounded-2xl md:border md:p-5 md:shadow-xs">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
@@ -137,60 +138,66 @@ export function MySocialPostsPage() {
         </div>
 
         {deleteSuccessMessage && (
-          <Alert className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-900">
-            <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
-            <AlertDescription className="flex items-center justify-between gap-2">
-              <span>{deleteSuccessMessage}</span>
-              <button
-                type="button"
-                onClick={() => setDeleteSuccessMessage(null)}
-                aria-label="Đóng thông báo"
-                className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
-              >
-                <X className="size-3.5" aria-hidden="true" />
-              </button>
-            </AlertDescription>
-          </Alert>
+          <div className="px-3.5 md:px-0">
+            <Alert className="border-emerald-200 bg-emerald-50 text-emerald-900">
+              <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+              <AlertDescription className="flex items-center justify-between gap-2">
+                <span>{deleteSuccessMessage}</span>
+                <button
+                  type="button"
+                  onClick={() => setDeleteSuccessMessage(null)}
+                  aria-label="Đóng thông báo"
+                  className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </AlertDescription>
+            </Alert>
+          </div>
         )}
 
         {myPostsQuery.isLoading || isScanningPages ? (
           <SocialFeedSkeleton count={3} />
         ) : myPostsQuery.isError ? (
-          <Alert variant="destructive" className="rounded-2xl">
-            <AlertCircle className="size-4" aria-hidden="true" />
-            <AlertTitle>Không thể tải danh sách bài viết</AlertTitle>
-            <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <span>{mapSocialErrorMessage(myPostsQuery.error)}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => myPostsQuery.refetch()}
-                className="w-fit cursor-pointer bg-card"
-              >
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                Thử lại
-              </Button>
-            </AlertDescription>
-          </Alert>
+          <div className="px-3.5 md:px-0">
+            <Alert variant="destructive" className="rounded-2xl">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              <AlertTitle>Không thể tải danh sách bài viết</AlertTitle>
+              <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <span>{mapSocialErrorMessage(myPostsQuery.error)}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => myPostsQuery.refetch()}
+                  className="w-fit cursor-pointer bg-card"
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  Thử lại
+                </Button>
+              </AlertDescription>
+            </Alert>
+          </div>
         ) : filteredPosts.length === 0 ? (
-          <SocialEmptyState
-            title={
-              statusFilter === 'ALL'
-                ? 'Bạn chưa đăng bài viết nào'
-                : 'Không có bài viết nào ở trạng thái này'
-            }
-            description={
-              statusFilter === 'ALL'
-                ? 'Hãy chia sẻ sản phẩm yêu thích hoặc đánh giá trải nghiệm của bạn ngay hôm nay.'
-                : 'Chuyển sang tab Tất cả để xem toàn bộ bài viết của bạn.'
-            }
-            actionLabel={statusFilter === 'ALL' ? 'Đăng bài viết' : 'Xem tất cả'}
-            actionTo={statusFilter === 'ALL' ? '/feed/create' : null}
-            onAction={statusFilter !== 'ALL' ? () => setStatusFilter('ALL') : null}
-          />
+          <div className="px-3.5 md:px-0">
+            <SocialEmptyState
+              title={
+                statusFilter === 'ALL'
+                  ? 'Bạn chưa đăng bài viết nào'
+                  : 'Không có bài viết nào ở trạng thái này'
+              }
+              description={
+                statusFilter === 'ALL'
+                  ? 'Hãy chia sẻ sản phẩm yêu thích hoặc đánh giá trải nghiệm của bạn ngay hôm nay.'
+                  : 'Chuyển sang tab Tất cả để xem toàn bộ bài viết của bạn.'
+              }
+              actionLabel={statusFilter === 'ALL' ? 'Đăng bài viết' : 'Xem tất cả'}
+              actionTo={statusFilter === 'ALL' ? '/feed/create' : null}
+              onAction={statusFilter !== 'ALL' ? () => setStatusFilter('ALL') : null}
+            />
+          </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-2 md:space-y-4">
             {filteredPosts.map((post) => (
               <SocialPostCard
                 key={post.id}
@@ -232,6 +239,7 @@ export function MySocialPostsPage() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       <SocialDeletePostDialog

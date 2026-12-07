@@ -1,16 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  FileText,
   Flame,
   Image as ImageIcon,
   Loader2,
   RefreshCw,
-  ShoppingBag,
-  Sparkles,
   Tag,
   User,
   X,
@@ -149,7 +146,7 @@ export function SocialFeedPage() {
   return (
     <AppShell bleedMobile>
       <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-6 md:bg-transparent">
-        <div className="mx-auto max-w-[980px] md:px-4 md:py-5 lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start lg:gap-5">
+        <div className="mx-auto w-full max-w-[680px] md:px-4 md:py-5">
           {/* CỘT CHÍNH (FEED) */}
           <div className="min-w-0 space-y-2 md:space-y-4">
             {/* 1. QUICK COMPOSER */}
@@ -365,39 +362,6 @@ export function SocialFeedPage() {
               </div>
             )}
           </div>
-
-          {/* CỘT PHẢI STICKY TRÊN DESKTOP */}
-          <aside className="sticky top-20 hidden space-y-4 lg:block">
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-foreground">
-                  Cộng đồng SmartShop
-                </h2>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                Nơi người mua và người bán chia sẻ trải nghiệm sản phẩm thực tế, mẹo mua sắm và đánh giá chân thực.
-              </p>
-
-              <div className="mt-4 space-y-2">
-                <button
-                  type="button"
-                  onClick={handleMyPostsClick}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-secondary/50 hover:text-primary"
-                >
-                  <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
-                  Bài viết của tôi
-                </button>
-                <Link
-                  to="/products"
-                  className="flex w-full items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-secondary/50 hover:text-primary"
-                >
-                  <ShoppingBag className="h-4 w-4 text-primary" aria-hidden="true" />
-                  Khám phá sản phẩm
-                </Link>
-              </div>
-            </div>
-          </aside>
         </div>
       </div>
 
