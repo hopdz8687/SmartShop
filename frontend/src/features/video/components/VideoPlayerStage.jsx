@@ -195,8 +195,9 @@ export function VideoPlayerStage({
       el.muted = isMuted
       const playPromise = el.play()
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          if (!el.muted) {
+        playPromise.catch((err) => {
+          if (err?.name === 'AbortError') return
+          if (err?.name === 'NotAllowedError' && !el.muted) {
             el.muted = true
             onAutoplayBlocked?.()
             el.play().catch(() => {
@@ -328,6 +329,15 @@ export function VideoPlayerStage({
   const handleTogglePlay = () => {
     const el = videoRef.current
     if (!el || hasError) return
+    if (autoplayMutedFallback && isMuted) {
+      onToggleMute?.()
+      el.muted = false
+      if (el.paused) {
+        setUserPaused(false)
+        el.play().catch(() => {})
+      }
+      return
+    }
     if (el.paused) {
       setUserPaused(false)
       el.muted = isMuted
