@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -36,10 +37,11 @@ public class SellerOrderController {
     @GetMapping
     public ResponseEntity<ApiResponse<Page<SellerOrderManageResponse>>> listMyStoreOrders(
         @AuthenticationPrincipal CustomUserDetails currentUser,
+        @RequestParam(required = false) String statusGroup,
         @PageableDefault(size = 10) Pageable pageable
     ) {
         Page<SellerOrderManageResponse> page = orderService.getSellerOrders(
-            currentUser.getUserId(), pageable
+            currentUser.getUserId(), statusGroup, pageable
         );
         return ResponseEntity.ok(ApiResponse.ok("Seller orders retrieved", page));
     }

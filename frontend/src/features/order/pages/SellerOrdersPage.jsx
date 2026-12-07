@@ -63,14 +63,6 @@ const PAYMENT_STATUS_LABEL = {
   REFUNDED: { text: 'Đã hoàn tiền', className: 'text-slate-500' },
 }
 
-function matchesSellerStatusGroup(status, statusGroup) {
-  if (statusGroup === 'ALL') return true
-  if (statusGroup === 'AWAITING_PICKUP') {
-    return status === 'CONFIRMED' || status === 'PROCESSING'
-  }
-  return status === statusGroup
-}
-
 function formatShortSellerDateTime(isoString) {
   if (!isoString) return ''
   const date = new Date(isoString)
@@ -426,8 +418,9 @@ export function SellerOrdersPage() {
   const rawStatusGroup = searchParams.get('statusGroup')
   const statusGroup =
     rawStatusGroup && VALID_STATUS_GROUPS.has(rawStatusGroup) ? rawStatusGroup : 'ALL'
+  const rawPage = Number.parseInt(searchParams.get('page') || '0', 10)
+  const page = Number.isInteger(rawPage) && rawPage >= 0 ? rawPage : 0
 
-  const [page, setPage] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [busyId, setBusyId] = useState(null)
   const [feedback, setFeedback] = useState(null)
@@ -435,9 +428,9 @@ export function SellerOrdersPage() {
   const [cancelError, setCancelError] = useState(null)
 
   const ordersQuery = useQuery({
-    queryKey: ['seller', 'orders', page],
+    queryKey: ['seller', 'orders', { page, statusGroup }],
     queryFn: async () => {
-      const res = await orderApi.getSellerOrders({ page, size: 10 })
+      const res = await orderApi.getSellerOrders({ page, size: 10, statusGroup })
       return res.data
     },
   })
@@ -509,26 +502,22 @@ export function SellerOrdersPage() {
   const pageData = ordersQuery.data
   const orders = useMemo(() => pageData?.content || [], [pageData])
   const totalPages = pageData?.totalPages ?? 0
-
-  const tabCounts = useMemo(() => {
-    const map = { ALL: pageData?.totalElements ?? orders.length }
-    for (const tab of SELLER_ORDER_TABS) {
-      if (tab.key !== 'ALL') {
-        map[tab.key] = orders.filter((o) =>
-          matchesSellerStatusGroup(o.status, tab.key),
-        ).length
-      }
-    }
-    return map
-  }, [orders, pageData?.totalElements])
+  const currentPageNumber = pageData?.number ?? page
+  const hasPrevious = pageData
+    ? typeof pageData.first === 'boolean'
+      ? !pageData.first
+      : currentPageNumber > 0
+    : false
+  const hasNext = pageData
+    ? typeof pageData.last === 'boolean'
+      ? !pageData.last
+      : currentPageNumber + 1 < totalPages
+    : false
 
   const normalizedSearch = searchQuery.trim().toLowerCase()
   const filteredOrders = useMemo(() => {
+    if (!normalizedSearch) return orders
     return orders.filter((order) => {
-      if (!matchesSellerStatusGroup(order.status, statusGroup)) {
-        return false
-      }
-      if (!normalizedSearch) return true
       if (order.sellerOrderCode?.toLowerCase().includes(normalizedSearch)) return true
       if (order.orderCode?.toLowerCase().includes(normalizedSearch)) return true
       if (order.recipientName?.toLowerCase().includes(normalizedSearch)) return true
@@ -548,17 +537,43 @@ export function SellerOrdersPage() {
         item.productName?.toLowerCase().includes(normalizedSearch),
       )
     })
-  }, [orders, statusGroup, normalizedSearch])
+  }, [orders, normalizedSearch])
 
-  const handleSelectTab = (nextStatusGroup) => {
-    if (nextStatusGroup === statusGroup) return
+  const updateUrlParams = ({ nextStatusGroup = statusGroup, nextPage = 0 }) => {
     const nextParams = new URLSearchParams(searchParams)
-    if (nextStatusGroup === 'ALL') {
-      nextParams.delete('statusGroup')
-    } else {
+    if (nextStatusGroup && nextStatusGroup !== 'ALL') {
       nextParams.set('statusGroup', nextStatusGroup)
+    } else {
+      nextParams.delete('statusGroup')
+    }
+    if (nextPage > 0) {
+      nextParams.set('page', String(nextPage))
+    } else {
+      nextParams.delete('page')
     }
     setSearchParams(nextParams, { replace: true })
+  }
+
+  const handleSelectTab = (nextStatusGroup) => {
+    if (nextStatusGroup === statusGroup && page === 0) return
+    updateUrlParams({ nextStatusGroup, nextPage: 0 })
+  }
+
+  const handleSearchChange = (nextValue) => {
+    setSearchQuery(nextValue)
+    if (page !== 0) {
+      updateUrlParams({ nextStatusGroup: statusGroup, nextPage: 0 })
+    }
+  }
+
+  const handleResetAll = () => {
+    const isAlreadyDefault = statusGroup === 'ALL' && page === 0
+    setSearchQuery('')
+    if (!isAlreadyDefault) {
+      updateUrlParams({ nextStatusGroup: 'ALL', nextPage: 0 })
+    } else {
+      ordersQuery.refetch()
+    }
   }
 
   return (
@@ -584,7 +599,7 @@ export function SellerOrdersPage() {
             >
               {SELLER_ORDER_TABS.map((tab) => {
                 const isActive = statusGroup === tab.key
-                const count = tabCounts[tab.key] || 0
+                const activeCount = isActive ? (pageData?.totalElements ?? 0) : 0
                 return (
                   <button
                     key={tab.key}
@@ -598,15 +613,9 @@ export function SellerOrdersPage() {
                     }`}
                   >
                     <span>{tab.label}</span>
-                    {count > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
-                          isActive
-                            ? 'bg-blue-50 font-semibold text-blue-600'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {count}
+                    {isActive && activeCount > 0 && (
+                      <span className="rounded-full bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-600 tabular-nums">
+                        {activeCount}
                       </span>
                     )}
                     {isActive && (
@@ -637,7 +646,7 @@ export function SellerOrdersPage() {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => handleSearchChange(e.target.value)}
                 placeholder="Tìm theo tên khách, SĐT, mã đơn SO-/ORD- hoặc tên sản phẩm..."
                 aria-label="Tìm kiếm đơn hàng cửa hàng"
                 className="h-10 w-full rounded-xl border border-slate-200 bg-slate-100/80 pr-9 pl-10 text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:bg-white"
@@ -645,7 +654,7 @@ export function SellerOrdersPage() {
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => handleSearchChange('')}
                   aria-label="Xóa từ khóa tìm kiếm"
                   className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
                 >
@@ -756,13 +765,10 @@ export function SellerOrdersPage() {
                     ? 'Khi khách hàng đặt mua sản phẩm từ cửa hàng của bạn, đơn hàng sẽ xuất hiện tại đây.'
                     : 'Chưa có đơn hàng nào của cửa hàng ở trạng thái này.'}
               </p>
-              {(searchQuery.trim() || statusGroup !== 'ALL') && (
+              {(searchQuery.trim() || statusGroup !== 'ALL' || page > 0) && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('')
-                    handleSelectTab('ALL')
-                  }}
+                  onClick={handleResetAll}
                   className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -792,15 +798,20 @@ export function SellerOrdersPage() {
               {totalPages > 1 && (
                 <div className="flex items-center justify-between px-3.5 pt-2 md:px-0">
                   <span className="text-xs text-slate-500 tabular-nums">
-                    Trang {page + 1} / {totalPages}
+                    Trang {currentPageNumber + 1} / {totalPages}
                   </span>
                   <div className="flex gap-2">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={page === 0}
-                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                      disabled={!hasPrevious}
+                      onClick={() =>
+                        updateUrlParams({
+                          nextStatusGroup: statusGroup,
+                          nextPage: Math.max(0, currentPageNumber - 1),
+                        })
+                      }
                       className="cursor-pointer bg-white"
                     >
                       <ChevronLeft className="size-4" aria-hidden="true" />
@@ -810,8 +821,13 @@ export function SellerOrdersPage() {
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={page + 1 >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
+                      disabled={!hasNext}
+                      onClick={() =>
+                        updateUrlParams({
+                          nextStatusGroup: statusGroup,
+                          nextPage: currentPageNumber + 1,
+                        })
+                      }
                       className="cursor-pointer bg-white"
                     >
                       Sau

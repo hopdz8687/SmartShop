@@ -324,10 +324,26 @@ public class OrderService {
 
     @Transactional(readOnly = true)
     public Page<SellerOrderManageResponse> getSellerOrders(Long sellerUserId, Pageable pageable) {
+        return getSellerOrders(sellerUserId, null, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SellerOrderManageResponse> getSellerOrders(
+        Long sellerUserId,
+        String statusGroup,
+        Pageable pageable
+    ) {
         Store store = resolveSellerStore(sellerUserId);
-        Page<SellerOrder> page = sellerOrderRepository.findByStoreIdOrderByCreatedAtDesc(
-            store.getId(), pageable
-        );
+        List<SellerOrderStatus> filterStatuses = resolveCustomerStatusGroup(statusGroup);
+        int safePage = pageable != null ? Math.max(0, pageable.getPageNumber()) : 0;
+        int safeSize = pageable != null ? Math.min(50, Math.max(1, pageable.getPageSize())) : 10;
+        Pageable safePageable = PageRequest.of(safePage, safeSize);
+
+        Page<SellerOrder> page = filterStatuses == null
+            ? sellerOrderRepository.findByStoreIdOrderByCreatedAtDesc(store.getId(), safePageable)
+            : sellerOrderRepository.findByStoreIdAndStatusInOrderByCreatedAtDesc(
+                store.getId(), filterStatuses, safePageable
+            );
         List<SellerOrder> sellerOrders = page.getContent();
         if (sellerOrders.isEmpty()) {
             return page.map(so -> SellerOrderManageResponse.of(so, List.of(), null));

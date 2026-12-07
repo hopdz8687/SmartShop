@@ -30,8 +30,12 @@ export const orderApi = {
     return res.data
   },
 
-  async getSellerOrders({ page = 0, size = 10 } = {}) {
-    const res = await apiClient.get('/seller/orders', { params: { page, size } })
+  async getSellerOrders({ page = 0, size = 10, statusGroup = 'ALL' } = {}) {
+    const params = { page, size }
+    if (statusGroup && statusGroup !== 'ALL') {
+      params.statusGroup = statusGroup
+    }
+    const res = await apiClient.get('/seller/orders', { params })
     return res.data
   },
 

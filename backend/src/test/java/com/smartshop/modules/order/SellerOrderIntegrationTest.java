@@ -320,4 +320,69 @@ class SellerOrderIntegrationTest {
         mockMvc.perform(get("/api/v1/seller/orders"))
             .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void sellerShouldFilterByStatusGroupBeforePaginationAndReturnAccuratePageMetadata() throws Exception {
+        User customer = createUser("CUSTOMER");
+        User seller = createUser("SELLER");
+        Store store = storeRepository.saveAndFlush(Store.builder()
+            .user(seller)
+            .storeName("Filter Store")
+            .slug("filter-" + UUID.randomUUID().toString().substring(0, 8))
+            .status(StoreStatus.ACTIVE)
+            .build());
+
+        SellerOrder pending1 = createSellerOrder(customer, store, "P1");
+        SellerOrder pending2 = createSellerOrder(customer, store, "P2");
+        SellerOrder shipped1 = createSellerOrder(customer, store, "SH1");
+        shipped1.setStatus(SellerOrderStatus.SHIPPED);
+        sellerOrderRepository.saveAndFlush(shipped1);
+
+        String token = tokenFor(seller, "SELLER");
+
+        // SHIPPED has only 1 order out of 3 total -> totalElements=1, totalPages=1, last=true
+        mockMvc.perform(get("/api/v1/seller/orders")
+                .param("statusGroup", "SHIPPED")
+                .param("page", "0")
+                .param("size", "2")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.totalPages").value(1))
+            .andExpect(jsonPath("$.data.last").value(true))
+            .andExpect(jsonPath("$.data.content.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(shipped1.getId()));
+
+        // PENDING has 2 orders -> size=1 gives 2 pages; page=1 returns the 2nd PENDING order
+        mockMvc.perform(get("/api/v1/seller/orders")
+                .param("statusGroup", "PENDING")
+                .param("page", "1")
+                .param("size", "1")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.number").value(1))
+            .andExpect(jsonPath("$.data.first").value(false))
+            .andExpect(jsonPath("$.data.last").value(true))
+            .andExpect(jsonPath("$.data.content.length()").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(pending1.getId()));
+
+        // ALL returns all 3 orders
+        mockMvc.perform(get("/api/v1/seller/orders")
+                .param("page", "0")
+                .param("size", "10")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(3))
+            .andExpect(jsonPath("$.data.totalPages").value(1))
+            .andExpect(jsonPath("$.data.content.length()").value(3));
+
+        // Invalid statusGroup -> 400
+        mockMvc.perform(get("/api/v1/seller/orders")
+                .param("statusGroup", "INVALID_GROUP")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_STATUS_GROUP"));
+    }
 }

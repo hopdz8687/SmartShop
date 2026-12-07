@@ -27,6 +27,13 @@ public interface SellerOrderRepository extends JpaRepository<SellerOrder, Long> 
     Page<SellerOrder> findByStoreIdOrderByCreatedAtDesc(Long storeId, Pageable pageable);
 
     @EntityGraph(attributePaths = {"store", "order"})
+    Page<SellerOrder> findByStoreIdAndStatusInOrderByCreatedAtDesc(
+        Long storeId,
+        List<SellerOrderStatus> statuses,
+        Pageable pageable
+    );
+
+    @EntityGraph(attributePaths = {"store", "order"})
     Optional<SellerOrder> findWithOrderAndStoreById(Long id);
 
     @EntityGraph(attributePaths = {"store", "order"})
