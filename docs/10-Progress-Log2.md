@@ -1918,3 +1918,57 @@
   - Chưa chạy integration test (`ReturnIntegrationTest`) với database thật và chưa kiểm thử trực quan trên trình duyệt live tại `/returns/:id`.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-RETURNS-DATA-02 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-SELLER-ORDERS-UI-01 – REDESIGN SELLER ORDER LIST
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Thiết kế lại trang `/seller/orders` theo phong cách thống nhất với `/orders` của khách hàng (card 3 tầng gọn gàng, dễ quét thông tin, responsive Desktop/Mobile) và giữ nguyên toàn bộ logic, API, phân trang và thao tác đơn hàng hiện có.
+- **Files đã chỉnh sửa:**
+  - `frontend/src/features/order/pages/SellerOrdersPage.jsx`
+  - `docs/10-Progress-Log2.md` (append ở cuối file)
+- **Triển khai:**
+  - Kiểm tra `SellerOrderController.java` và `SellerOrderManageResponse.java`: API `GET /api/v1/seller/orders` hiện chỉ nhận `Pageable` (`page`, `size`), chưa hỗ trợ tham số lọc trạng thái/tìm kiếm phía server hay `statusCounts`, nên giữ nguyên danh sách phân trang chính xác (không tạo tab thống kê hoặc bộ lọc giả). DTO `SellerOrderManageResponse` có sẵn `items` (`List<OrderItemResponse>`), thông tin người nhận, thanh toán và tổng tiền.
+  - Chuẩn hóa bố cục `SellerOrdersPage.jsx` đồng bộ với `/orders` (`AppShell bleedMobile`, nền `bg-slate-100 md:bg-slate-50`, khung `max-w-[880px]`, card `rounded-xl border-slate-200/80 bg-white`, màu nhấn `blue-600`):
+    - **Header:** Tiêu đề `Quản lý đơn hàng`, mô tả ngắn gọn và pill hiển thị `Tổng cộng {totalElements} đơn hàng` khi có `pageData`.
+    - **Card 3 tầng:**
+      - Tầng 1: `sellerOrderCode`, `OrderStatusBadge`, `PaymentStatusBadge` (nếu có `payment`), cùng dòng tham chiếu `orderCode`, `createdAt` và tổng số lượng sản phẩm.
+      - Tầng 2: Hiển thị sản phẩm đầu tiên (`productImage` có fallback `<Package />` khi thiếu/lỗi ảnh, `productName`, `variantDescription`, `quantity`, `unitPrice`/`subtotal`), dòng `"Và X sản phẩm khác"` nếu `items.length > 1`, và khối thông tin người nhận (`recipientName`, `recipientPhone`, địa chỉ giao hàng).
+      - Tầng 3: Tổng tiền (`totalAmount`, `tabular-nums`) và nhóm nút thao tác giữ nguyên điều kiện & luồng gọi API (`Xác nhận đơn`, `Chuẩn bị hàng`, `Hủy đơn` với `CancelOrderDialog`, `Xem chi tiết`).
+    - Giữ nguyên skeleton loading, trạng thái lỗi kèm nút `Thử lại`, empty state và phân trang (`Trước` / `Sau`).
+- **Kết quả kiểm thử:**
+  - `npm.cmd run lint` tại `frontend` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (các cảnh báo có sẵn ngoài phạm vi).
+  - `npm.cmd run build` tại `frontend` (`vite build`): exit code `0` (`2.15s`, 3400 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live cho trang `/seller/orders` (loading, error, empty, pagination, các nút thao tác xác nhận/chuẩn bị/hủy đơn/xem chi tiết và responsive Desktop/Mobile).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-SELLER-ORDERS-UI-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-SELLER-ORDERS-UI-01 – ALIGN SELLER ORDERS UI WITH CUSTOMER ORDERS
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Căn chỉnh lại trang `/seller/orders` để đồng bộ tối đa về cấu trúc JSX, Tailwind classes, spacing, typography, màu sắc, thanh trạng thái, ô tìm kiếm và card đơn hàng 3 tầng với `frontend/src/features/order/pages/OrdersPage.jsx`, giữ nguyên toàn bộ nghiệp vụ và API Seller hiện có.
+- **Files đã chỉnh sửa:**
+  - `frontend/src/features/order/pages/SellerOrdersPage.jsx`
+  - `docs/10-Progress-Log2.md` (append ở cuối file)
+- **Triển khai:**
+  - **Đầu trang & Thanh trạng thái:** Đồng bộ cấu trúc từ `OrdersPage.jsx` và `OrderHistoryTabs.jsx` (`AppShell bleedMobile`, `bg-slate-100 md:bg-slate-50`, `max-w-[880px]`, icon badge `bg-blue-50 text-blue-600`, tiêu đề `Quản lý đơn hàng`, tổng số đơn `pageData.totalElements`). Thanh trạng thái ngang sử dụng `SellerOrderStatus` thực tế (`Tất cả`, `Chờ xác nhận`, `Đã xác nhận`, `Đang chuẩn bị`, `Đang giao`, `Hoàn thành`, `Đã hủy`) với gạch chân `bg-blue-600`, không tạo số đếm thống kê giả.
+  - **Ô tìm kiếm:** Cùng chiều cao `h-10`, bo góc `rounded-xl`, màu nền `bg-slate-100/80 md:bg-white`, icon kính lúp và nút `X` xóa nhanh, lọc trên trang hiện tại theo mã đơn shop, mã đơn tổng, tên/SĐT người nhận và tên sản phẩm.
+  - **Card đơn hàng (`SellerOrderCard`):** Bám sát `ShopOrderCard` trong `OrdersPage.jsx` (`border-y border-slate-200/80 bg-white md:rounded-2xl md:border md:border-slate-200 md:shadow-xs`):
+    - Header card có đường phân cách và nền nhẹ `bg-slate-50/60`, hiển thị `sellerOrderCode`, `orderCode`, `PaymentStatusBadge` và trạng thái màu.
+    - Khu vực sản phẩm chỉ hiển thị sản phẩm đầu tiên (`SellerOrderItemThumb` với fallback `<Package />`, `productName`, `variantDescription`, `quantity`, `unitPrice`/`subtotal`) và dòng `"Và X sản phẩm khác"` khi `items.length > 1`.
+    - Footer hiển thị thông tin người nhận (`recipientName`, `recipientPhone`, địa chỉ giao hàng), phương thức thanh toán, ngày đặt, tổng tiền (`tabular-nums`) và các nút thao tác (`Xác nhận đơn`, `Chuẩn bị hàng`, `Hủy đơn` với `CancelOrderDialog`, `Xem chi tiết`).
+- **Kết quả kiểm thử:**
+  - `npm.cmd run lint` tại `frontend` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (các cảnh báo có sẵn ngoài phạm vi).
+  - `npm.cmd run build` tại `frontend` (`vite build`): exit code `0` (`2.11s`, 3400 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live cho `/seller/orders` (loading, error, empty, pagination, tìm kiếm, chuyển tab trạng thái, các nút xác nhận/chuẩn bị/hủy đơn/xem chi tiết và responsive Desktop/Mobile).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-SELLER-ORDERS-UI-01 – Completed – Awaiting Review`.
