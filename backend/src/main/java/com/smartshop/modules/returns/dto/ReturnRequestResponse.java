@@ -1,5 +1,6 @@
 package com.smartshop.modules.returns.dto;
 
+import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.returns.entity.ReturnReasonType;
 import com.smartshop.modules.returns.entity.ReturnRequest;
 import com.smartshop.modules.returns.entity.ReturnRequestStatus;
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @NoArgsConstructor
@@ -52,8 +54,18 @@ public class ReturnRequestResponse {
     private LocalDateTime refundedAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    @Builder.Default
+    private List<OrderItemResponse> items = List.of();
 
     public static ReturnRequestResponse from(ReturnRequest r, boolean includeBankDetails) {
+        return from(r, includeBankDetails, List.of());
+    }
+
+    public static ReturnRequestResponse from(
+        ReturnRequest r,
+        boolean includeBankDetails,
+        List<OrderItemResponse> items
+    ) {
         return ReturnRequestResponse.builder()
             .id(r.getId())
             .returnCode(r.getReturnCode())
@@ -90,6 +102,7 @@ public class ReturnRequestResponse {
             .refundedAt(r.getRefundedAt())
             .createdAt(r.getCreatedAt())
             .updatedAt(r.getUpdatedAt())
+            .items(items != null ? items : List.of())
             .build();
     }
 

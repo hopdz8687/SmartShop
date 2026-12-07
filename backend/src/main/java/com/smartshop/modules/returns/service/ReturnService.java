@@ -7,6 +7,7 @@ import com.smartshop.modules.catalog.repository.ProductVariantRepository;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaEntityType;
 import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.order.dto.OrderItemResponse;
 import com.smartshop.modules.order.entity.OrderItem;
 import com.smartshop.modules.order.entity.Payment;
 import com.smartshop.modules.order.entity.PaymentStatus;
@@ -51,8 +52,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ReturnService {
@@ -216,8 +219,25 @@ public class ReturnService {
 
     @Transactional(readOnly = true)
     public Page<ReturnRequestResponse> getMyReturnRequests(Long customerId, Pageable pageable) {
-        return returnRequestRepository.findByCustomerIdOrderByCreatedAtDescIdDesc(customerId, pageable)
-            .map(r -> ReturnRequestResponse.from(r, true));
+        Page<ReturnRequest> page = returnRequestRepository.findByCustomerIdOrderByCreatedAtDescIdDesc(customerId, pageable);
+        List<Long> sellerOrderIds = page.getContent().stream()
+            .map(r -> r.getSellerOrder().getId())
+            .distinct()
+            .toList();
+
+        Map<Long, List<OrderItemResponse>> itemsBySellerOrderId = sellerOrderIds.isEmpty()
+            ? Map.of()
+            : orderItemRepository.findBySellerOrderIdInOrderByIdAsc(sellerOrderIds).stream()
+                .collect(Collectors.groupingBy(
+                    oi -> oi.getSellerOrder().getId(),
+                    Collectors.mapping(OrderItemResponse::from, Collectors.toList())
+                ));
+
+        return page.map(r -> ReturnRequestResponse.from(
+            r,
+            true,
+            itemsBySellerOrderId.getOrDefault(r.getSellerOrder().getId(), List.of())
+        ));
     }
 
     @Transactional(readOnly = true)
