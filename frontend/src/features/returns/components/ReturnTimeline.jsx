@@ -87,51 +87,67 @@ export function ReturnTimeline({ returnRequest }) {
       <ol className="hidden md:grid md:grid-cols-5 md:gap-2" aria-label="Tiến trình đổi trả hoàn tiền">
         {MAIN_STEPS.map((step, index) => {
           const Icon = step.icon
-          const isCompleted =
-            currentIndex > index || (status === 'REFUNDED' && index === currentIndex)
-          const isCurrent = currentIndex === index
+          const isRefundedDone = status === 'REFUNDED' && index === currentIndex
+          const isCompleted = currentIndex > index || isRefundedDone
+          const isCurrent = currentIndex === index && !isRefundedDone
           const isReached = currentIndex >= index
           const timestamp = returnRequest[step.timeField]
 
           const circleClass = isCurrent
-            ? 'border-primary bg-primary text-primary-foreground ring-4 ring-primary/15'
+            ? 'border-blue-600 bg-blue-600 text-white ring-4 ring-blue-100 motion-reduce:transition-none'
             : isCompleted
-              ? 'border-emerald-600 bg-emerald-600 text-white'
-              : 'border-border bg-background text-muted-foreground'
+              ? 'border-emerald-600 bg-emerald-600 text-white motion-reduce:transition-none'
+              : 'border-slate-200 bg-white text-slate-400 motion-reduce:transition-none'
 
           const leftLine =
-            index === 0 ? 'invisible' : currentIndex >= index ? 'bg-emerald-500' : 'bg-border'
+            index === 0 ? 'invisible' : currentIndex >= index ? 'bg-emerald-500' : 'bg-slate-200'
           const rightLine =
             index === MAIN_STEPS.length - 1
               ? 'invisible'
               : currentIndex > index
                 ? 'bg-emerald-500'
-                : 'bg-border'
+                : 'bg-slate-200'
 
           return (
             <li key={step.key} className="flex flex-col items-center text-center">
               <div className="flex w-full items-center">
-                <div className={`h-0.5 flex-1 ${leftLine}`} aria-hidden="true" />
                 <div
-                  className={`flex size-9 shrink-0 items-center justify-center rounded-full border-2 ${circleClass}`}
-                >
-                  {isCompleted && !isCurrent ? (
-                    <Check className="size-4" aria-hidden="true" />
-                  ) : status === 'REFUNDED' && isCurrent ? (
-                    <CheckCircle2 className="size-4" aria-hidden="true" />
-                  ) : (
-                    <Icon className="size-4" aria-hidden="true" />
+                  className={`h-0.5 flex-1 transition-colors duration-300 motion-reduce:transition-none ${leftLine}`}
+                  aria-hidden="true"
+                />
+                <div className="relative flex shrink-0 items-center justify-center">
+                  {isCurrent && (
+                    <span
+                      className="absolute inset-0 rounded-full bg-blue-400/30 animate-ping motion-reduce:hidden"
+                      aria-hidden="true"
+                    />
                   )}
+                  <div
+                    className={`relative flex size-9 items-center justify-center rounded-full border-2 transition-colors duration-300 ${circleClass}`}
+                  >
+                    {isCompleted && !isRefundedDone ? (
+                      <Check className="size-4" aria-hidden="true" />
+                    ) : isRefundedDone ? (
+                      <CheckCircle2 className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Icon className="size-4" aria-hidden="true" />
+                    )}
+                  </div>
                 </div>
-                <div className={`h-0.5 flex-1 ${rightLine}`} aria-hidden="true" />
+                <div
+                  className={`h-0.5 flex-1 transition-colors duration-300 motion-reduce:transition-none ${rightLine}`}
+                  aria-hidden="true"
+                />
               </div>
               <span
                 className={`mt-2 text-xs leading-snug ${
                   isCurrent
-                    ? 'font-semibold text-primary'
-                    : isReached
-                      ? 'font-medium text-foreground'
-                      : 'text-muted-foreground'
+                    ? 'font-semibold text-blue-600'
+                    : isRefundedDone
+                      ? 'font-semibold text-emerald-700'
+                      : isReached
+                        ? 'font-medium text-foreground'
+                        : 'text-muted-foreground'
                 }`}
               >
                 {step.label}
@@ -150,42 +166,59 @@ export function ReturnTimeline({ returnRequest }) {
         {MAIN_STEPS.map((step, index) => {
           const Icon = step.icon
           const isLast = index === MAIN_STEPS.length - 1
-          const isCompleted =
-            currentIndex > index || (status === 'REFUNDED' && index === currentIndex)
-          const isCurrent = currentIndex === index
+          const isRefundedDone = status === 'REFUNDED' && index === currentIndex
+          const isCompleted = currentIndex > index || isRefundedDone
+          const isCurrent = currentIndex === index && !isRefundedDone
           const isReached = currentIndex >= index
           const timestamp = returnRequest[step.timeField]
 
           const circleClass = isCurrent
-            ? 'border-primary bg-primary text-primary-foreground ring-4 ring-primary/15'
+            ? 'border-blue-600 bg-blue-600 text-white ring-4 ring-blue-100 motion-reduce:transition-none'
             : isCompleted
-              ? 'border-emerald-600 bg-emerald-600 text-white'
-              : 'border-border bg-background text-muted-foreground'
+              ? 'border-emerald-600 bg-emerald-600 text-white motion-reduce:transition-none'
+              : 'border-slate-200 bg-white text-slate-400 motion-reduce:transition-none'
 
-          const lineClass = currentIndex > index ? 'bg-emerald-500' : 'bg-border'
+          const lineClass = currentIndex > index ? 'bg-emerald-500' : 'bg-slate-200'
 
           return (
             <li key={step.key} className="flex gap-3">
               <div className="flex flex-col items-center">
-                <div
-                  className={`flex size-8 shrink-0 items-center justify-center rounded-full border-2 ${circleClass}`}
-                >
-                  {isCompleted && !isCurrent ? (
-                    <Check className="size-3.5" aria-hidden="true" />
-                  ) : (
-                    <Icon className="size-3.5" aria-hidden="true" />
+                <div className="relative flex shrink-0 items-center justify-center">
+                  {isCurrent && (
+                    <span
+                      className="absolute inset-0 rounded-full bg-blue-400/30 animate-ping motion-reduce:hidden"
+                      aria-hidden="true"
+                    />
                   )}
+                  <div
+                    className={`relative flex size-8 items-center justify-center rounded-full border-2 transition-colors duration-300 ${circleClass}`}
+                  >
+                    {isCompleted && !isRefundedDone ? (
+                      <Check className="size-3.5" aria-hidden="true" />
+                    ) : isRefundedDone ? (
+                      <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Icon className="size-3.5" aria-hidden="true" />
+                    )}
+                  </div>
                 </div>
-                {!isLast && <div className={`mt-1 h-5 w-0.5 ${lineClass}`} aria-hidden="true" />}
+                {!isLast && (
+                  <div
+                    className={`mt-1 h-5 w-0.5 transition-colors duration-300 motion-reduce:transition-none ${lineClass}`}
+                    aria-hidden="true"
+                  />
+                )}
               </div>
               <div className="pt-0.5">
                 <p
                   className={`text-xs ${
                     isCurrent
-                      ? 'font-semibold text-primary'
-                      : isReached
-                        ? 'font-medium text-foreground'
-                        : 'text-muted-foreground'
+                      ? 'font-semibold text-blue-600'
+                      : isRefundedDone
+                        ? 'font-semibold text-emerald-700'
+                        : isReached
+                          ? 'font-medium text-foreground'
+                          : 'text-muted-foreground'
                   }`}
                 >
                   {step.label}
