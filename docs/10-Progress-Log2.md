@@ -1771,3 +1771,32 @@
   - Chưa kiểm thử trực quan trên trình duyệt live cho Product Review và Store Review (click avatar/tên sang `/users/:userId`, ảnh avatar lỗi fallback initials, responsive mobile/desktop, tương tác Báo cáo / Xem thêm / Thu gọn / Media / SellerReplyCard).
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `PROFILE-09.3 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-PRODUCTS-UI-01 – ĐỒNG BỘ GIAO DIỆN TÌM KIẾM VÀ BỘ LỌC SẢN PHẨM TRONG SHOP
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Đồng bộ giao diện và trải nghiệm tìm kiếm, lọc khoảng giá, sắp xếp, danh mục và chip trạng thái bộ lọc tại tab Sản phẩm của Shop (`/stores/:id?tab=products`) với trang Khám phá sản phẩm (`ProductsPage.jsx`).
+- **Files đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/catalog/components/ProductCatalogFilters.jsx`.
+  - Chỉnh sửa: `frontend/src/features/catalog/pages/ProductsPage.jsx`, `frontend/src/features/store/components/StoreProductsTab.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Thiết kế component dùng chung (`ProductCatalogFilters.jsx`):**
+  - Thanh tìm kiếm đồng bộ: icon `Search`, placeholder tùy ngữ cảnh, nút xóa từ khóa (`X`), nút `Tìm` trên Desktop, nút `Bộ lọc` kèm badge đếm bộ lọc trên Mobile; chỉ submit khi nhấn Enter hoặc bấm nút `Tìm` (không gọi API theo từng ký tự).
+  - Bộ lọc khoảng giá thống nhất: Desktop dùng Popover (`Khoảng giá`), Mobile dùng Bottom Sheet (`max-h-[85vh] overflow-y-auto`); hỗ trợ nhập `min`/`max`, preset giá nhanh, kiểm tra lỗi giá âm / không hợp lệ / `min > max` (`validatePriceRange`), nút `Áp dụng` và `Đặt lại` / `Xóa lọc`. Đóng popover hoặc sheet mà chưa áp dụng sẽ giữ nguyên bộ lọc đang áp dụng.
+  - Sắp xếp thống nhất: kiểm tra `ProductService.java` Backend xác nhận đã hỗ trợ cả 4 tùy chọn `newest`, `best_selling`, `price_asc`, `price_desc` cho cả truy vấn toàn sàn và truy vấn theo `storeId`, nên thống nhất cả 4 tùy chọn trên cả `ProductsPage` và `StoreProductsTab` (giữ nguyên `best_selling`).
+  - Danh mục 1 hàng ngang cuộn ngang mượt trên mobile (`flex-nowrap overflow-x-auto`), nổi bật danh mục đang chọn, hỗ trợ loading skeleton và retry khi lỗi.
+  - Chip trạng thái bộ lọc đang áp dụng (từ khóa, danh mục, khoảng giá, sắp xếp) cho phép gỡ từng bộ lọc hoặc `Xóa tất cả`, đồng thời đưa `page` về `0` khi đổi bất kỳ bộ lọc nào.
+- **Thay đổi tại `ProductsPage.jsx` và `StoreProductsTab.jsx`:**
+  - `ProductsPage.jsx`: loại bỏ JSX/state popover/sheet trùng lặp, dùng `ProductCatalogFilters`, giữ nguyên query toàn sàn (`size: 12`, không `storeId`), header đếm sản phẩm, lưới `ProductCard`, loading/error/empty state và phân trang.
+  - `StoreProductsTab.jsx`: thay card bộ lọc 2 hàng cũ bằng `ProductCatalogFilters`, giữ nguyên `storeId` trong `queryKey` và `catalogApi.searchPublicProducts({ storeId, ... })`, giữ nguyên header `Tìm thấy X sản phẩm`, lưới `ProductCard` (`grid-cols-2 ... lg:grid-cols-4`), loading/error/empty state và phân trang.
+- **Kết quả kiểm thử:**
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (chỉ còn 5 cảnh báo pre-existing ngoài các file đã chỉnh sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (`2.44s`, 3399 modules).
+  - `git diff --check`: exit code `0`, không có lỗi whitespace.
+- **Những vấn đề còn tồn tại / Chưa kiểm thử:**
+  - Chưa kiểm thử runtime trực quan trên trình duyệt live ở Desktop và Mobile cho cả `/products` và `/stores/:id?tab=products` (tìm theo tên/thương hiệu, danh mục, khoảng giá, sort, chuyển trang rồi đổi lọc, xác nhận network request `storeId` thực tế).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-PRODUCTS-UI-01 – Completed – Awaiting Review`.
