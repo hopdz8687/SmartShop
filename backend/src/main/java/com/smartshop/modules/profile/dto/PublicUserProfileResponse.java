@@ -36,5 +36,6 @@ public class PublicUserProfileResponse {
      * with the target profile (authenticated CUSTOMER/SELLER/ADMIN and not viewing own profile).
      */
     private boolean canMessage;
+    private PublicUserStoreSummary store;
     private LocalDateTime createdAt;
 }

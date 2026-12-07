@@ -3,11 +3,14 @@ package com.smartshop.modules.profile.service;
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
 import com.smartshop.modules.profile.dto.PublicUserProfileResponse;
+import com.smartshop.modules.profile.dto.PublicUserStoreSummary;
 import com.smartshop.modules.profile.dto.UserFollowListItemResponse;
 import com.smartshop.modules.profile.dto.UserFollowStatusResponse;
 import com.smartshop.modules.profile.repository.UserFollowRepository;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.repository.SocialPostRepository;
+import com.smartshop.modules.store.entity.StoreStatus;
+import com.smartshop.modules.store.repository.StoreRepository;
 import com.smartshop.modules.user.entity.User;
 import com.smartshop.modules.user.entity.UserStatus;
 import com.smartshop.modules.user.repository.UserRepository;
@@ -34,17 +37,20 @@ public class ProfileService {
     private final SocialPostRepository socialPostRepository;
     private final VideoRepository videoRepository;
     private final UserFollowRepository userFollowRepository;
+    private final StoreRepository storeRepository;
 
     public ProfileService(
         UserRepository userRepository,
         SocialPostRepository socialPostRepository,
         VideoRepository videoRepository,
-        UserFollowRepository userFollowRepository
+        UserFollowRepository userFollowRepository,
+        StoreRepository storeRepository
     ) {
         this.userRepository = userRepository;
         this.socialPostRepository = socialPostRepository;
         this.videoRepository = videoRepository;
         this.userFollowRepository = userFollowRepository;
+        this.storeRepository = storeRepository;
     }
 
     @Transactional(readOnly = true)
@@ -70,6 +76,11 @@ public class ProfileService {
             && userFollowRepository.existsByFollowerUserIdAndFollowingUserId(viewerUserId, targetUserId);
         boolean canMessage = viewerUserId != null && viewerHasChatRole && !isOwnProfile;
 
+        PublicUserStoreSummary activeStore = storeRepository.findByUserId(targetUserId)
+            .filter(store -> store.getDeletedAt() == null && store.getStatus() == StoreStatus.ACTIVE)
+            .map(PublicUserStoreSummary::from)
+            .orElse(null);
+
         return PublicUserProfileResponse.builder()
             .id(target.getId())
             .fullName(target.getFullName())
@@ -83,6 +94,7 @@ public class ProfileService {
             .followingByMe(followingByMe)
             .isOwnProfile(isOwnProfile)
             .canMessage(canMessage)
+            .store(activeStore)
             .createdAt(target.getCreatedAt())
             .build();
     }

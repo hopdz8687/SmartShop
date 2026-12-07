@@ -12,6 +12,7 @@ import { FollowListDialog } from '@/features/profile/components/FollowListDialog
 import { ProfileHeader } from '@/features/profile/components/ProfileHeader'
 import { ProfilePostsTab } from '@/features/profile/components/ProfilePostsTab'
 import { ProfileVideosTab } from '@/features/profile/components/ProfileVideosTab'
+import { StoreProfileCard } from '@/features/profile/components/StoreProfileCard'
 import {
   useFollowUserMutation,
   usePublicProfileQuery,
@@ -192,6 +193,8 @@ export function ProfilePage() {
                 onOpenFollowers={() => setFollowListType('followers')}
                 onOpenFollowing={() => setFollowListType('following')}
               />
+
+              <StoreProfileCard store={profile.store} />
 
               {/* Profile Content Tabs */}
               <div className="space-y-4">

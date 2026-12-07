@@ -1686,3 +1686,31 @@
 - **Các trường hợp chưa thể kiểm thử:**
   - Chưa kiểm thử trực tiếp trên thiết bị di động thật (iOS Safari / Android Chrome) và trình duyệt desktop live (vào/thoát fullscreen, xoay ngang dọc hai chiều, nhấn nút Back vật lý khi mở bình luận, kiểm tra âm thanh khi vuốt nhanh liên tục).
 - **Trạng thái:** `VIDEO-PERF-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK PROFILE-09.1 – INTEGRATE PUBLIC STORE CARD INTO SOCIAL PROFILE
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Bổ sung **Store Profile Card** vào trang cá nhân `/users/:userId` ngay bên dưới `ProfileHeader` và phía trên hai tab `Bài đăng` / `Video ngắn`, hiển thị cửa hàng công khai `ACTIVE` thuộc về chủ trang cá nhân (nếu có).
+- **Files đã tạo / chỉnh sửa:**
+  - Tạo mới: `backend/src/main/java/com/smartshop/modules/profile/dto/PublicUserStoreSummary.java`, `backend/src/test/java/com/smartshop/modules/profile/PublicProfileStoreIntegrationTest.java`, `frontend/src/features/profile/components/StoreProfileCard.jsx`.
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/profile/dto/PublicUserProfileResponse.java`, `backend/src/main/java/com/smartshop/modules/profile/service/ProfileService.java`, `frontend/src/features/profile/pages/ProfilePage.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Thiết kế API/DTO & Lý do:**
+  - Tái sử dụng `StoreRepository.findByUserId(targetUserId)` (dựa trên quan hệ `@OneToOne` `Store.user` và unique index `uk_stores_user`) ngay trong `ProfileService.getPublicProfile(...)` để nhúng `PublicUserStoreSummary store` (`storeId`, `storeName`, `slug`, `description`, `logoUrl`, `status`) vào `PublicUserProfileResponse`.
+  - Chỉ trả về khi `target` (`User`) đang `ACTIVE` + chưa soft-delete và `store.deletedAt == null && store.status == StoreStatus.ACTIVE`; tuyệt đối không lộ `contactEmail`, `contactPhone` hay `userId`, không sửa `PublicStoreResponse`, không phát sinh thêm HTTP round-trip hay layout shift ở Frontend.
+- **Trạng thái UI đã xử lý:**
+  - Có Store `ACTIVE`: hiển thị card giới thiệu (logo hoặc icon fallback, tên Shop, `StoreStatusBadge`, mô tả ngắn, CTA `Xem cửa hàng` / mũi tên), click toàn card dẫn tới `/stores/{storeId}`. Hỗ trợ truyền `store` hoặc mảng `stores` để dễ mở rộng nhiều Store sau này.
+  - Không có Store hoặc Store `INACTIVE`/`SUSPENDED`/đã xóa mềm: ẩn card hoàn toàn (không placeholder, không CTA tạo Shop).
+  - Lỗi tải / đang tải: gắn liền với `PublicUserProfileResponse` nên không gây giật bố cục hay làm sập tab khi không có dữ liệu Shop.
+- **Test đã chạy & kết quả thực tế:**
+  - Backend: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=PublicProfileStoreIntegrationTest,PublicProfileIntegrationTest,UserFollowIntegrationTest,UserFollowListIntegrationTest,PublicStorefrontIntegrationTest"` → **`Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend:
+    - `npm.cmd --prefix frontend run lint`: exit code `0`, `0 errors`, `5 warnings` (pre-existing ngoài `profile`).
+    - `npm.cmd --prefix frontend run build`: exit code `0` (`vite build` thành công).
+  - `git diff --check`: không có lỗi whitespace.
+- **Phần chưa kiểm thử / Vấn đề còn tồn tại:**
+  - Chưa kiểm thử trực quan trên trình duyệt live tại các viewport `375px–1440px` và luồng click card điều hướng thực tế.
+- **Trạng thái:** `PROFILE-09.1 – Completed – Awaiting Review`.
