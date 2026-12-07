@@ -3,6 +3,7 @@ package com.smartshop.modules.order.dto;
 import com.smartshop.modules.order.entity.Order;
 import com.smartshop.modules.order.entity.SellerOrder;
 import com.smartshop.modules.order.entity.SellerOrderStatus;
+import com.smartshop.modules.shipment.dto.ShipmentSummaryResponse;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -40,11 +41,21 @@ public class SellerOrderManageResponse {
     private LocalDateTime updatedAt;
     private List<OrderItemResponse> items;
     private PaymentResponse payment;
+    private ShipmentSummaryResponse shipment;
 
     public static SellerOrderManageResponse of(
         SellerOrder sellerOrder,
         List<OrderItemResponse> items,
         PaymentResponse payment
+    ) {
+        return of(sellerOrder, items, payment, null);
+    }
+
+    public static SellerOrderManageResponse of(
+        SellerOrder sellerOrder,
+        List<OrderItemResponse> items,
+        PaymentResponse payment,
+        ShipmentSummaryResponse shipment
     ) {
         Order parent = sellerOrder.getOrder();
         return SellerOrderManageResponse.builder()
@@ -70,6 +81,7 @@ public class SellerOrderManageResponse {
             .updatedAt(sellerOrder.getUpdatedAt())
             .items(items)
             .payment(payment)
+            .shipment(shipment)
             .build();
     }
 }

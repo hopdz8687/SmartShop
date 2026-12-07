@@ -21,6 +21,7 @@ import {
   Search,
   Truck,
   User,
+  Wallet,
   X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -58,7 +59,7 @@ const PAYMENT_STATUS_LABEL = {
   PAID: { text: 'Đã thanh toán', className: 'text-emerald-600' },
   PENDING: { text: 'Chưa thanh toán', className: 'text-amber-600' },
   UNPAID: { text: 'Chưa thanh toán', className: 'text-amber-600' },
-  CANCELLED: { text: 'Đã hủy', className: 'text-slate-400' },
+  CANCELLED: { text: 'Đã hủy', className: 'text-rose-600' },
   REFUNDED: { text: 'Đã hoàn tiền', className: 'text-slate-500' },
 }
 
@@ -134,6 +135,7 @@ function SellerOrderCard({
 
   const paymentMethod = order.payment?.paymentMethod || 'COD'
   const rawPaymentStatus = order.payment?.paymentStatus
+  const isOrderCancelled = order.status === 'CANCELLED'
   const paymentMeta =
     rawPaymentStatus === 'PENDING' && paymentMethod === 'VNPAY'
       ? { text: 'Chờ thanh toán', className: 'text-amber-600' }
@@ -141,6 +143,10 @@ function SellerOrderCard({
           text: rawPaymentStatus || '',
           className: 'text-slate-500',
         }
+  const paymentColorClass =
+    isOrderCancelled || rawPaymentStatus === 'CANCELLED'
+      ? 'text-rose-600'
+      : paymentMeta.className
 
   const shortCreatedAt = formatShortSellerDateTime(order.createdAt)
   const shippingAddressText = [
@@ -299,28 +305,33 @@ function SellerOrderCard({
 
       {/* Dải vận đơn mỏng (chỉ hiện khi Đang giao có mã vận đơn) */}
       {isShippedWithTracking && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/80 px-3.5 py-2 text-xs text-slate-600 md:px-5">
-          <Truck className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
-          <span className="font-medium text-slate-700">
-            {order.shipment.providerName || 'Đơn vị vận chuyển'}
-          </span>
-          <span className="text-slate-300" aria-hidden="true">
-            ·
-          </span>
-          <span className="font-mono text-slate-700">{trackingCode}</span>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-3.5 py-2 text-xs text-slate-600 md:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Truck className="h-3.5 w-3.5 shrink-0 text-blue-600" aria-hidden="true" />
+            <span className="truncate font-medium text-slate-700">
+              {order.shipment.providerName || 'Đơn vị vận chuyển'}
+            </span>
+            <span className="text-slate-300" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-mono font-medium text-slate-800">{trackingCode}</span>
+          </div>
           <button
             type="button"
             onClick={(e) => handleCopy(e, trackingCode, 'tracking')}
-            className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-600 transition-colors hover:bg-blue-50"
             title="Sao chép mã vận đơn"
           >
             {copiedKey === 'tracking' ? (
               <>
-                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
                 <span className="text-emerald-600">Đã chép</span>
               </>
             ) : (
-              <Copy className="h-3 w-3" aria-hidden="true" />
+              <>
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Copy</span>
+              </>
             )}
           </button>
         </div>
@@ -330,17 +341,13 @@ function SellerOrderCard({
       <div className="border-t border-slate-100 bg-white px-3.5 py-3 md:px-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-            <span className="font-medium text-slate-700">{paymentMethod}</span>
-            {paymentMeta.text ? (
-              <>
-                <span className="text-slate-300" aria-hidden="true">
-                  ·
-                </span>
-                <span className={`font-medium ${paymentMeta.className}`}>
-                  {paymentMeta.text}
-                </span>
-              </>
-            ) : null}
+            <span className={`inline-flex items-center gap-1.5 font-medium ${paymentColorClass}`}>
+              <Wallet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {paymentMethod}
+                {paymentMeta.text ? ` · ${paymentMeta.text}` : ''}
+              </span>
+            </span>
             {shortCreatedAt ? (
               <>
                 <span className="text-slate-300" aria-hidden="true">
@@ -557,8 +564,8 @@ export function SellerOrdersPage() {
   return (
     <AppShell bleedMobile>
       <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-10 md:bg-slate-50">
-        {/* ĐẦU TRANG GỌN 1 DÒNG + THANH 7 TAB DÍNH SÁT MÉP TRÊN */}
-        <div className="sticky top-14 z-20 border-b border-slate-200 bg-white">
+        {/* ĐẦU TRANG GỌN 1 DÒNG + THANH 7 TAB */}
+        <div className="border-b border-slate-200 bg-white">
           <div className="mx-auto max-w-[880px]">
             <div className="flex items-center justify-between px-3.5 pt-3 pb-1 md:px-4 md:pt-4">
               <div className="flex items-center gap-2">

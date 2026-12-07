@@ -336,11 +336,13 @@ public class OrderService {
         List<Long> ids = sellerOrders.stream().map(SellerOrder::getId).toList();
         Map<Long, List<OrderItemResponse>> itemsMap = loadItemsMap(ids);
         Map<Long, PaymentResponse> paymentsMap = loadPaymentsMap(ids);
+        Map<Long, ShipmentSummaryResponse> shipmentsMap = loadShipmentsMap(ids);
 
         return page.map(so -> SellerOrderManageResponse.of(
             so,
             itemsMap.getOrDefault(so.getId(), List.of()),
-            paymentsMap.get(so.getId())
+            paymentsMap.get(so.getId()),
+            shipmentsMap.get(so.getId())
         ));
     }
 
@@ -735,10 +737,12 @@ public class OrderService {
         List<Long> ids = List.of(so.getId());
         Map<Long, List<OrderItemResponse>> itemsMap = loadItemsMap(ids);
         Map<Long, PaymentResponse> paymentsMap = loadPaymentsMap(ids);
+        Map<Long, ShipmentSummaryResponse> shipmentsMap = loadShipmentsMap(ids);
         return SellerOrderManageResponse.of(
             so,
             itemsMap.getOrDefault(so.getId(), List.of()),
-            paymentsMap.get(so.getId())
+            paymentsMap.get(so.getId()),
+            shipmentsMap.get(so.getId())
         );
     }
 
@@ -755,6 +759,14 @@ public class OrderService {
         Map<Long, PaymentResponse> map = new HashMap<>();
         for (Payment payment : paymentRepository.findBySellerOrderIdIn(sellerOrderIds)) {
             map.put(payment.getSellerOrder().getId(), PaymentResponse.from(payment));
+        }
+        return map;
+    }
+
+    private Map<Long, ShipmentSummaryResponse> loadShipmentsMap(List<Long> sellerOrderIds) {
+        Map<Long, ShipmentSummaryResponse> map = new HashMap<>();
+        for (Shipment shipment : shipmentRepository.findBySellerOrderIdIn(sellerOrderIds)) {
+            map.put(shipment.getSellerOrder().getId(), ShipmentSummaryResponse.from(shipment));
         }
         return map;
     }
