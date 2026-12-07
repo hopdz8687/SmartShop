@@ -35,6 +35,7 @@ import {
   OrderStatusBadge,
   PaymentStatusBadge,
 } from '@/features/order/components/OrderStatusBadge'
+import { OrderStatusStepper } from '@/features/order/components/OrderStatusStepper'
 import { RecipientInfoCard } from '@/features/order/components/RecipientInfoCard'
 import { CreateReturnDialog } from '@/features/returns/components/CreateReturnDialog'
 import { useCreateReturnMutation } from '@/features/returns/hooks/useReturns'
@@ -340,6 +341,12 @@ export function OrderDetailPage() {
             transition={{ duration: 0.2 }}
             className="space-y-6"
           >
+            {/* Order Status Progress Stepper */}
+            <OrderStatusStepper
+              orderStatus={order.orderStatus}
+              sellerOrders={order.sellerOrders || []}
+            />
+
             {/* Header Summary */}
             <Card className="border-border/80 shadow-sm">
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

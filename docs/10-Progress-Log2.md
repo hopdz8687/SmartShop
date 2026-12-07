@@ -1972,3 +1972,33 @@
   - Chưa kiểm thử trực quan trên trình duyệt live cho `/seller/orders` (loading, error, empty, pagination, tìm kiếm, chuyển tab trạng thái, các nút xác nhận/chuẩn bị/hủy đơn/xem chi tiết và responsive Desktop/Mobile).
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-SELLER-ORDERS-UI-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-ORDER-DETAIL-UI-01 – ADD ORDER STATUS PROGRESS STEPPER
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Bổ sung thanh tiến trình 4 bước **"Trạng thái đơn hàng"** ở đầu trang chi tiết đơn mua `/orders/:id`, phản ánh đúng trạng thái tổng hợp của đơn hàng cha (`OrderStatus`) và hỗ trợ đơn hàng nhiều cửa hàng, đồng bộ phong cách SmartShop và giữ nguyên 100% logic hiện có.
+- **Files đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/order/components/OrderStatusStepper.jsx`
+  - Chỉnh sửa: `frontend/src/features/order/pages/OrderDetailPage.jsx`
+  - Cập nhật (append): `docs/10-Progress-Log2.md`
+- **Triển khai:**
+  - Kiểm tra `OrderStatus.java` và `OrderService.recalculateParentOrderStatus` để ánh xạ chính xác các trạng thái thực tế:
+    - `PENDING` → bước 1 (`Chờ xác nhận` – `ClipboardCheck`)
+    - `CONFIRMED` / `PROCESSING` → bước 2 (`Chờ lấy hàng` – `PackageCheck`)
+    - `PARTIALLY_SHIPPED` / `SHIPPED` → bước 3 (`Đang giao hàng` – `Truck`)
+    - `DELIVERED` → bước 4 (`Đã giao` – `CheckCircle2`, hoàn thành toàn bộ 4 bước)
+    - `CANCELLED` → hiển thị khối trạng thái riêng với icon `XCircle` màu đỏ (`"Đơn hàng đã được hủy"`), không ép vào stepper 4 bước.
+  - Xử lý đơn hàng nhiều cửa hàng: dựa trên `order.orderStatus` đã được Backend tổng hợp từ các `SellerOrder` không bị hủy; khi `sellerOrders.length > 1`, hiển thị thêm dòng tóm tắt số lượng từng trạng thái con (`Tổng hợp từ X đơn cửa hàng: ...`) bên dưới mô tả tiến trình.
+  - Giữ nguyên tiến trình và UI trả hàng/hoàn tiền, hủy đơn, VNPay và đánh giá hiện tại.
+  - Responsive 4 cột (`grid-cols-4`) trên cả Desktop và Mobile, tôn trọng `prefers-reduced-motion` (`motion-reduce:hidden` / `motion-reduce:transition-none`).
+- **Kết quả kiểm thử:**
+  - `npm.cmd run lint` tại `frontend` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (các cảnh báo có sẵn ngoài phạm vi).
+  - `npm.cmd run build` tại `frontend` (`vite build`): exit code `0` (`2.22s`, 3402 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live tại `/orders/:id` cho các trạng thái `PENDING`, `CONFIRMED`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`, đơn nhiều `SellerOrder` và responsive Desktop/Mobile.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-ORDER-DETAIL-UI-01 – Completed – Awaiting Review`.
