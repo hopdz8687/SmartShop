@@ -1864,3 +1864,28 @@
   - Chưa kiểm thử trực quan trên trình duyệt live cho luồng chuyển qua lại 6 tab, phân trang từng tab, hủy 1 Shop Order cập nhật lại `statusCounts` và danh sách, cũng như responsive Desktop/Mobile thực tế.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-ORDERS-UI-02 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-ORDERS-UI-03 – INTEGRATE CUSTOMER RETURN & REFUND TAB
+
+- **Ngày thực hiện:** 2026-12-07
+- **Mục tiêu:** Tích hợp tab **Trả hàng/Hoàn tiền** làm tab thứ 7 trên thanh tab lịch sử đơn hàng (`/orders` ↔ `/returns`), tái sử dụng module Return hiện tại, không thay đổi Backend hay nghiệp vụ Return/Refund (ADR-026).
+- **Files đã tạo / chỉnh sửa:**
+  - Tạo mới: `frontend/src/features/order/components/OrderHistoryTabs.jsx`.
+  - Chỉnh sửa: `frontend/src/features/order/pages/OrdersPage.jsx`, `frontend/src/features/returns/pages/CustomerReturnsPage.jsx`.
+  - Cập nhật (append): `docs/10-Progress-Log2.md`.
+- **Các thay đổi UI/UX:**
+  - Tách thanh tab dùng chung `OrderHistoryTabs.jsx` gồm đúng 7 mục theo thứ tự: `Tất cả`, `Chờ xác nhận`, `Chờ lấy hàng`, `Đang giao`, `Đã giao`, `Đã hủy`, `Trả hàng/Hoàn tiền`.
+  - Trên `/orders` (`OrdersPage.jsx`): 6 tab đầu lọc `SellerOrder` qua `/api/v1/orders/my/seller-orders` và đồng bộ `statusGroup` qua URL query param (`?statusGroup=...`); tab thứ 7 (`Trả hàng/Hoàn tiền`) dùng `<Link to="/returns">` (không truyền `statusGroup` giả, không tạo số lượng giả cho tab Return).
+  - Trên `/returns` (`CustomerReturnsPage.jsx`): gắn `OrderHistoryTabs` với `activeTab="RETURNS"` nổi bật trạng thái đang chọn; 6 tab đơn hàng còn lại điều hướng về `/orders` (hoặc `/orders?statusGroup=...`); tinh chỉnh spacing, `overflow-hidden`, `min-w-0`, skeleton loading, error retry và responsive Desktop/Mobile cho danh sách Return Card.
+  - Giữ nguyên toàn bộ: `CustomerReturnDetailPage.jsx`, `CreateReturnDialog.jsx`, `useMyReturnsQuery`, `useCreateReturnMutation`, `useCancelReturnMutation`, `useDisputeReturnMutation`, Backend Return API và phân quyền.
+- **Kết quả kiểm thử:**
+  - `npm.cmd --prefix frontend run lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (chỉ còn 5 cảnh báo pre-existing ngoài các file đã tạo/sửa).
+  - `npm.cmd --prefix frontend run build` (`vite build`): exit code `0` (`2.93s`, 3400 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live cho luồng chuyển qua lại giữa `/orders` và `/returns`, điều hướng từ 6 tab trên `/returns` về `/orders?statusGroup=...`, mở chi tiết `/returns/:id`, hủy/khiếu nại yêu cầu trả hàng, tạo ReturnRequest từ `OrderDetailPage`, và responsive Desktop/Mobile thực tế.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-ORDERS-UI-03 – Completed – Awaiting Review`.

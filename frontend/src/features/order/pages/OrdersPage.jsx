@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/features/catalog/utils/catalogFormatters'
 import { orderApi } from '@/features/order/api/orderApi'
 import { CancelOrderDialog } from '@/features/order/components/CancelOrderDialog'
+import { OrderHistoryTabs } from '@/features/order/components/OrderHistoryTabs'
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -36,14 +37,14 @@ import { formatDateTime } from '@/features/store/components/StoreStatusBadge'
 
 const INITIAL_VISIBLE_ITEMS = 2
 
-const ORDER_STATUS_TABS = [
-  { key: 'ALL', label: 'Tất cả' },
-  { key: 'PENDING', label: 'Chờ xác nhận' },
-  { key: 'AWAITING_PICKUP', label: 'Chờ lấy hàng' },
-  { key: 'SHIPPED', label: 'Đang giao' },
-  { key: 'DELIVERED', label: 'Đã giao' },
-  { key: 'CANCELLED', label: 'Đã hủy' },
-]
+const VALID_STATUS_GROUPS = new Set([
+  'ALL',
+  'PENDING',
+  'AWAITING_PICKUP',
+  'SHIPPED',
+  'DELIVERED',
+  'CANCELLED',
+])
 
 function OrderItemThumb({ src, alt }) {
   const [failedSrc, setFailedSrc] = useState(null)
@@ -279,7 +280,10 @@ function ShopOrderCard({ sellerOrder, onRequestCancel }) {
 
 export function OrdersPage() {
   const queryClient = useQueryClient()
-  const [statusGroup, setStatusGroup] = useState('ALL')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawStatusGroup = searchParams.get('statusGroup')
+  const statusGroup =
+    rawStatusGroup && VALID_STATUS_GROUPS.has(rawStatusGroup) ? rawStatusGroup : 'ALL'
   const [page, setPage] = useState(0)
   const [cancelTarget, setCancelTarget] = useState(null)
   const [cancelError, setCancelError] = useState(null)
@@ -323,7 +327,13 @@ export function OrdersPage() {
 
   const handleSelectTab = (nextStatusGroup) => {
     if (nextStatusGroup === statusGroup) return
-    setStatusGroup(nextStatusGroup)
+    const nextParams = new URLSearchParams(searchParams)
+    if (nextStatusGroup === 'ALL') {
+      nextParams.delete('statusGroup')
+    } else {
+      nextParams.set('statusGroup', nextStatusGroup)
+    }
+    setSearchParams(nextParams, { replace: true })
     setPage(0)
   }
 
@@ -351,44 +361,12 @@ export function OrdersPage() {
           )}
         </div>
 
-        {/* Status Filter Tabs (Shopee-style horizontal bar) */}
-        <div className="rounded-xl border border-border/80 bg-card shadow-xs">
-          <nav
-            aria-label="Lọc đơn hàng theo trạng thái"
-            className="flex flex-nowrap items-center overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {ORDER_STATUS_TABS.map((tab) => {
-              const isActive = statusGroup === tab.key
-              const count = statusCounts?.[tab.key]
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => handleSelectTab(tab.key)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-3 text-sm whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    isActive
-                      ? 'border-primary font-semibold text-primary'
-                      : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {typeof count === 'number' && (
-                    <span
-                      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                        isActive
-                          ? 'bg-primary/10 text-primary'
-                          : 'bg-muted text-muted-foreground'
-                      }`}
-                    >
-                      {count}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </nav>
-        </div>
+        {/* Status Filter Tabs + Return/Refund Tab */}
+        <OrderHistoryTabs
+          activeTab={statusGroup}
+          statusCounts={statusCounts}
+          onSelectOrderTab={handleSelectTab}
+        />
 
         <AnimatePresence>
           {feedback && (
