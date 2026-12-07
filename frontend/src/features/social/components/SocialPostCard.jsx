@@ -41,31 +41,33 @@ export function SocialPostCard({
       initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: 'easeOut' }}
-      className="rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-xs transition-shadow duration-200 hover:shadow-md sm:p-5"
+      className="border-y border-border/80 bg-card text-card-foreground md:rounded-2xl md:border md:shadow-xs"
     >
-      <SocialPostHeader
-        post={post}
-        showStatusBadge={showStatusBadge}
-        isOwner={isOwner}
-        isAuthenticated={isAuthenticated}
-        onReportPost={onReportPost}
-        onDeletePost={onDeletePost}
-      />
+      <div className="px-3.5 pt-3.5 md:px-4 md:pt-4">
+        <SocialPostHeader
+          post={post}
+          showStatusBadge={showStatusBadge}
+          isOwner={isOwner}
+          isAuthenticated={isAuthenticated}
+          onReportPost={onReportPost}
+          onDeletePost={onDeletePost}
+        />
 
-      {content && (
-        <div className="mt-3.5 text-sm leading-relaxed text-foreground sm:text-[15px]">
-          <p className="whitespace-pre-line break-words">{displayContent}</p>
-          {content.length > CONTENT_COLLAPSE_THRESHOLD && !expandContentByDefault && (
-            <button
-              type="button"
-              onClick={() => setExpanded((prev) => !prev)}
-              className="mt-1 cursor-pointer text-xs font-semibold text-primary hover:underline"
-            >
-              {expanded ? 'Thu gọn' : 'Xem thêm'}
-            </button>
-          )}
-        </div>
-      )}
+        {content && (
+          <div className="mt-2.5 text-sm leading-relaxed text-foreground">
+            <p className="whitespace-pre-line break-words">{displayContent}</p>
+            {content.length > CONTENT_COLLAPSE_THRESHOLD && !expandContentByDefault && (
+              <button
+                type="button"
+                onClick={() => setExpanded((prev) => !prev)}
+                className="mt-1 cursor-pointer text-xs font-semibold text-primary hover:underline"
+              >
+                {expanded ? 'Thu gọn' : 'Xem thêm'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       <SocialPostMediaGrid media={post?.media || []} />
       <SocialProductTags products={post?.products || []} />

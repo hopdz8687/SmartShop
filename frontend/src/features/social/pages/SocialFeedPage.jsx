@@ -1,23 +1,24 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
   FileText,
   Flame,
+  Image as ImageIcon,
   Loader2,
-  PenSquare,
   RefreshCw,
   ShoppingBag,
   Sparkles,
+  Tag,
+  User,
   X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { SocialDeletePostDialog } from '@/features/social/components/SocialDeletePostDialog'
 import { SocialEmptyState } from '@/features/social/components/SocialEmptyState'
 import { SocialFeedSkeleton } from '@/features/social/components/SocialFeedSkeleton'
@@ -39,8 +40,17 @@ const SORT_OPTIONS = [
   { value: 'LATEST', label: 'Mới nhất', icon: Clock },
 ]
 
+function getUserInitials(fullName) {
+  if (!fullName || typeof fullName !== 'string') return 'U'
+  const parts = fullName.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+}
+
 export function SocialFeedPage() {
   const { isAuthenticated, user } = useAuth()
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawSort = (searchParams.get('sort') || 'RANKED').toUpperCase()
@@ -84,6 +94,22 @@ export function SocialFeedPage() {
     setSearchParams(next)
   }
 
+  const handleCreatePostClick = () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('đăng bài viết mới')
+      return
+    }
+    navigate('/feed/create')
+  }
+
+  const handleMyPostsClick = () => {
+    if (!isAuthenticated) {
+      setGuestPromptAction('xem bài viết của bạn')
+      return
+    }
+    navigate('/feed/me')
+  }
+
   const handleReact = (vars) => reactionMutation.mutateAsync(vars)
   const handleShare = (vars) => shareMutation.mutateAsync(vars)
 
@@ -121,138 +147,181 @@ export function SocialFeedPage() {
   const sharingPostId = shareMutation.isPending ? shareMutation.variables?.postId : null
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-6xl">
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div className="min-w-0 flex-1 lg:max-w-2xl lg:mx-auto">
-            <div className="mb-5 rounded-2xl border border-border bg-card p-4 shadow-xs sm:p-5">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                    Bảng tin SmartShop
-                  </h1>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Khám phá chia sẻ mua sắm, đánh giá thực tế và sản phẩm nổi bật từ cộng đồng.
-                  </p>
-                </div>
-
-                {isAuthenticated ? (
-                  <Button asChild className="shrink-0">
-                    <Link to="/feed/create">
-                      <PenSquare className="size-4" aria-hidden="true" />
-                      Đăng bài viết
-                    </Link>
-                  </Button>
+    <AppShell bleedMobile>
+      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-6 md:bg-transparent">
+        <div className="mx-auto max-w-[980px] md:px-4 md:py-5 lg:grid lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start lg:gap-5">
+          {/* CỘT CHÍNH (FEED) */}
+          <div className="min-w-0 space-y-2 md:space-y-4">
+            {/* 1. QUICK COMPOSER */}
+            <section
+              aria-label="Tạo bài viết nhanh"
+              className="border-b border-border/80 bg-card px-3.5 py-3 md:rounded-2xl md:border md:p-4 md:shadow-xs"
+            >
+              <div className="flex items-center gap-2.5">
+                {user?.avatarUrl ? (
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.fullName || 'Tài khoản'}
+                    className="h-9 w-9 shrink-0 rounded-full border border-border bg-muted object-cover"
+                  />
                 ) : (
-                  <Button
-                    type="button"
-                    onClick={() => setGuestPromptAction('đăng bài viết mới')}
-                    className="shrink-0 cursor-pointer"
-                  >
-                    <PenSquare className="size-4" aria-hidden="true" />
-                    Đăng bài viết
-                  </Button>
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+                    {getUserInitials(user?.fullName)}
+                  </span>
                 )}
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3.5">
-                <div
-                  role="tablist"
-                  aria-label="Chế độ sắp xếp bảng tin"
-                  className="inline-flex rounded-xl bg-muted p-1"
+                <button
+                  type="button"
+                  onClick={handleCreatePostClick}
+                  className="flex-1 cursor-pointer rounded-full bg-muted/70 px-4 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted"
                 >
-                  {SORT_OPTIONS.map((option) => {
-                    const Icon = option.icon
-                    const isActive = sort === option.value
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => handleSortChange(option.value)}
-                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all ${
-                          isActive
-                            ? 'bg-card text-primary shadow-xs'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        <Icon className="size-4" aria-hidden="true" />
-                        {option.label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {authorUserId && (
-                  <Badge variant="secondary" className="gap-1.5 py-1 pr-1.5 pl-2.5">
-                    <span>
-                      Đang lọc: {filteredAuthorName || `Tác giả #${authorUserId}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleClearAuthorFilter}
-                      aria-label="Xóa bộ lọc tác giả"
-                      className="cursor-pointer rounded-full p-0.5 hover:bg-background"
-                    >
-                      <X className="size-3.5" aria-hidden="true" />
-                    </button>
-                  </Badge>
-                )}
+                  Chia sẻ đánh giá hoặc sản phẩm hay...
+                </button>
               </div>
-            </div>
 
-            {deleteSuccessMessage && (
-              <Alert className="mb-4 border-emerald-200 bg-emerald-50 text-emerald-900">
-                <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
-                <AlertDescription className="flex items-center justify-between gap-2">
-                  <span>{deleteSuccessMessage}</span>
+              <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
+                <div className="flex items-center gap-1 sm:gap-2">
                   <button
                     type="button"
-                    onClick={() => setDeleteSuccessMessage(null)}
-                    aria-label="Đóng thông báo"
-                    className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+                    onClick={handleCreatePostClick}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <ImageIcon className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                    Ảnh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreatePostClick}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Tag className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Gắn sản phẩm
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCreatePostClick}
+                  className="cursor-pointer rounded-xl bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground transition-colors hover:bg-[var(--primary-hover)]"
+                >
+                  Đăng bài
+                </button>
+              </div>
+            </section>
+
+            {/* 2. THANH TAB LỌC PILL GỌN (cuộn ngang 1 dòng) */}
+            <div className="flex items-center justify-between gap-2 overflow-x-auto border-y border-border/80 bg-card px-3.5 py-2.5 [scrollbar-width:none] md:border-0 md:bg-transparent md:px-0 md:py-0 [&::-webkit-scrollbar]:hidden">
+              <div
+                role="tablist"
+                aria-label="Chế độ sắp xếp bảng tin"
+                className="flex items-center gap-2"
+              >
+                {SORT_OPTIONS.map((option) => {
+                  const Icon = option.icon
+                  const isActive = sort === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => handleSortChange(option.value)}
+                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                        isActive
+                          ? 'bg-primary text-primary-foreground shadow-xs'
+                          : 'border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {option.label}
+                    </button>
+                  )
+                })}
+
+                <button
+                  type="button"
+                  onClick={handleMyPostsClick}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold text-muted-foreground transition-all hover:bg-muted hover:text-foreground"
+                >
+                  <User className="h-3.5 w-3.5" aria-hidden="true" />
+                  Bài viết của tôi
+                </button>
+              </div>
+
+              {authorUserId && (
+                <Badge variant="secondary" className="shrink-0 gap-1.5 py-1 pr-1.5 pl-2.5">
+                  <span>
+                    Đang lọc: {filteredAuthorName || `Tác giả #${authorUserId}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearAuthorFilter}
+                    aria-label="Xóa bộ lọc tác giả"
+                    className="cursor-pointer rounded-full p-0.5 hover:bg-background"
                   >
                     <X className="size-3.5" aria-hidden="true" />
                   </button>
-                </AlertDescription>
-              </Alert>
+                </Badge>
+              )}
+            </div>
+
+            {deleteSuccessMessage && (
+              <div className="px-3.5 md:px-0">
+                <Alert className="border-emerald-200 bg-emerald-50 text-emerald-900">
+                  <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                  <AlertDescription className="flex items-center justify-between gap-2">
+                    <span>{deleteSuccessMessage}</span>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteSuccessMessage(null)}
+                      aria-label="Đóng thông báo"
+                      className="cursor-pointer rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+                    >
+                      <X className="size-3.5" aria-hidden="true" />
+                    </button>
+                  </AlertDescription>
+                </Alert>
+              </div>
             )}
 
+            {/* 3. DANH SÁCH BÀI VIẾT */}
             {feedQuery.isLoading ? (
               <SocialFeedSkeleton count={3} />
             ) : feedQuery.isError ? (
-              <Alert variant="destructive" className="rounded-2xl">
-                <AlertCircle className="size-4" aria-hidden="true" />
-                <AlertTitle>Không thể tải bảng tin</AlertTitle>
-                <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <span>{mapSocialErrorMessage(feedQuery.error)}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => feedQuery.refetch()}
-                    className="w-fit cursor-pointer bg-card"
-                  >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    Thử lại
-                  </Button>
-                </AlertDescription>
-              </Alert>
+              <div className="px-3.5 md:px-0">
+                <Alert variant="destructive" className="rounded-2xl">
+                  <AlertCircle className="size-4" aria-hidden="true" />
+                  <AlertTitle>Không thể tải bảng tin</AlertTitle>
+                  <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <span>{mapSocialErrorMessage(feedQuery.error)}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => feedQuery.refetch()}
+                      className="w-fit cursor-pointer bg-card"
+                    >
+                      <RefreshCw className="size-3.5" aria-hidden="true" />
+                      Thử lại
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              </div>
             ) : posts.length === 0 ? (
-              <SocialEmptyState
-                title={authorUserId ? 'Tác giả chưa có bài viết công khai' : 'Chưa có bài viết nào'}
-                description={
-                  authorUserId
-                    ? 'Người dùng này chưa có bài viết công khai nào phù hợp với bộ lọc hiện tại.'
-                    : 'Hãy trở thành người đầu tiên chia sẻ trải nghiệm mua sắm trên SmartShop.'
-                }
-                actionLabel={authorUserId ? 'Xem tất cả bài viết' : isAuthenticated ? 'Đăng bài viết' : null}
-                actionTo={!authorUserId && isAuthenticated ? '/feed/create' : null}
-                onAction={authorUserId ? handleClearAuthorFilter : null}
-              />
+              <div className="px-3.5 md:px-0">
+                <SocialEmptyState
+                  title={authorUserId ? 'Tác giả chưa có bài viết công khai' : 'Chưa có bài viết nào'}
+                  description={
+                    authorUserId
+                      ? 'Người dùng này chưa có bài viết công khai nào phù hợp với bộ lọc hiện tại.'
+                      : 'Hãy trở thành người đầu tiên chia sẻ trải nghiệm mua sắm trên SmartShop.'
+                  }
+                  actionLabel={authorUserId ? 'Xem tất cả bài viết' : isAuthenticated ? 'Đăng bài viết' : null}
+                  actionTo={!authorUserId && isAuthenticated ? '/feed/create' : null}
+                  onAction={authorUserId ? handleClearAuthorFilter : null}
+                />
+              </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-2 md:space-y-4">
                 {posts.map((post) => (
                   <SocialPostCard
                     key={post.id}
@@ -297,36 +366,37 @@ export function SocialFeedPage() {
             )}
           </div>
 
-          <aside className="hidden w-80 shrink-0 space-y-4 lg:block">
-            <Card className="rounded-2xl shadow-xs">
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Sparkles className="size-4 text-primary" aria-hidden="true" />
+          {/* CỘT PHẢI STICKY TRÊN DESKTOP */}
+          <aside className="sticky top-20 hidden space-y-4 lg:block">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-foreground">
                   Cộng đồng SmartShop
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm text-muted-foreground">
-                <p className="leading-relaxed">
-                  Nơi người mua và người bán chia sẻ trải nghiệm sản phẩm thực tế, mẹo mua sắm và đánh giá chân thực.
-                </p>
-                <div className="flex flex-col gap-2 pt-1">
-                  {isAuthenticated && (
-                    <Button asChild variant="outline" className="w-full justify-start">
-                      <Link to="/feed/me">
-                        <FileText className="size-4 text-primary" aria-hidden="true" />
-                        Bài viết của tôi
-                      </Link>
-                    </Button>
-                  )}
-                  <Button asChild variant="outline" className="w-full justify-start">
-                    <Link to="/products">
-                      <ShoppingBag className="size-4 text-primary" aria-hidden="true" />
-                      Khám phá sản phẩm
-                    </Link>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+                </h2>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                Nơi người mua và người bán chia sẻ trải nghiệm sản phẩm thực tế, mẹo mua sắm và đánh giá chân thực.
+              </p>
+
+              <div className="mt-4 space-y-2">
+                <button
+                  type="button"
+                  onClick={handleMyPostsClick}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-secondary/50 hover:text-primary"
+                >
+                  <FileText className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Bài viết của tôi
+                </button>
+                <Link
+                  to="/products"
+                  className="flex w-full items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs font-medium text-foreground/85 transition-colors hover:border-primary/40 hover:bg-secondary/50 hover:text-primary"
+                >
+                  <ShoppingBag className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Khám phá sản phẩm
+                </Link>
+              </div>
+            </div>
           </aside>
         </div>
       </div>

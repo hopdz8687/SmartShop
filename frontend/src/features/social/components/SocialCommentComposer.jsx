@@ -18,6 +18,7 @@ function getFilePreviewKey(file) {
 
 export function SocialCommentComposer({
   mode = 'root',
+  pinnedBottom = false,
   isAuthenticated = false,
   isSubmitting = false,
   placeholder,
@@ -33,6 +34,7 @@ export function SocialCommentComposer({
   const [slotError, setSlotError] = useState(null)
   const [localPreviews, setLocalPreviews] = useState({})
   const fileInputRef = useRef(null)
+  const localTextareaRef = useRef(null)
   const previewUrlsRef = useRef(new Map())
 
   const isReplyMode = mode === 'reply'
@@ -74,9 +76,9 @@ export function SocialCommentComposer({
     (isReplyMode
       ? replyToName
         ? `Phản hồi ${replyToName}...`
-        : 'Viết phản hồi của bạn...'
+        : 'Viết phản hồi...'
       : isAuthenticated
-        ? 'Viết bình luận của bạn...'
+        ? 'Viết bình luận...'
         : 'Đăng nhập để viết bình luận...')
 
   const handleGuestInteraction = (event) => {
@@ -180,6 +182,15 @@ export function SocialCommentComposer({
     }
   }
 
+  const handleTextareaChange = (event) => {
+    if (!isAuthenticated) return
+    setContent(event.target.value)
+    if (localError) setLocalError(null)
+    const el = event.target
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 108)}px`
+  }
+
   const handleSubmit = async (event) => {
     event.preventDefault()
     if (handleGuestInteraction(event)) return
@@ -202,6 +213,7 @@ export function SocialCommentComposer({
       return
     }
 
+    const formEl = event.currentTarget
     try {
       await onSubmit?.({ content: trimmed, mediaIds: uploadedMediaIds })
       setContent('')
@@ -210,6 +222,10 @@ export function SocialCommentComposer({
       mediaUpload.reset()
       revokeAllPreviews()
       setLocalPreviews({})
+      const textareaEl = formEl?.querySelector('textarea')
+      if (textareaEl) {
+        textareaEl.style.height = 'auto'
+      }
     } catch (err) {
       setLocalError(
         mapSocialErrorMessage(err, 'Không thể gửi bình luận. Vui lòng thử lại.'),
@@ -219,35 +235,8 @@ export function SocialCommentComposer({
 
   const combinedMediaError = slotError || mediaUpload.validationError
 
-  return (
+  const formContent = (
     <form onSubmit={handleSubmit} className="space-y-2" noValidate>
-      <div className="relative">
-        <textarea
-          ref={inputRef}
-          rows={isReplyMode ? 2 : 3}
-          maxLength={MAX_COMMENT_LENGTH}
-          autoFocus={autoFocus}
-          disabled={isSubmitting}
-          readOnly={!isAuthenticated}
-          value={content}
-          onFocus={(event) => {
-            handleGuestInteraction(event)
-          }}
-          onChange={(event) => {
-            if (!isAuthenticated) return
-            setContent(event.target.value)
-            if (localError) setLocalError(null)
-          }}
-          placeholder={effectivePlaceholder}
-          aria-label={isReplyMode ? 'Nội dung phản hồi' : 'Nội dung bình luận'}
-          className={cn(
-            'flex w-full resize-y rounded-xl border border-input bg-background px-3 py-2 text-sm leading-relaxed text-foreground shadow-xs transition-[color,box-shadow] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60',
-            isReplyMode ? 'min-h-[68px]' : 'min-h-[84px]',
-            localError && 'border-destructive focus-visible:ring-destructive/30',
-          )}
-        />
-      </div>
-
       {combinedMediaError && (
         <p role="alert" className="text-xs text-destructive">
           {combinedMediaError}
@@ -262,13 +251,13 @@ export function SocialCommentComposer({
             return (
               <div
                 key={item.id}
-                className="flex items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-2"
+                className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-1.5"
               >
                 {item.mediaType === 'IMAGE' && previewUrl ? (
                   <img
                     src={previewUrl}
                     alt={item.filename}
-                    className="size-11 shrink-0 rounded-lg border border-border bg-background object-cover"
+                    className="size-10 shrink-0 rounded-lg border border-border bg-background object-cover"
                   />
                 ) : item.mediaType === 'VIDEO' && previewUrl ? (
                   <video
@@ -276,11 +265,11 @@ export function SocialCommentComposer({
                     muted
                     playsInline
                     preload="metadata"
-                    className="size-11 shrink-0 rounded-lg border border-border bg-black object-cover"
+                    className="size-10 shrink-0 rounded-lg border border-border bg-black object-cover"
                   />
                 ) : (
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
-                    <Film className="size-5" aria-hidden="true" />
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-primary">
+                    <Film className="size-4" aria-hidden="true" />
                   </div>
                 )}
 
@@ -346,64 +335,88 @@ export function SocialCommentComposer({
         className="hidden"
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isSubmitting || mediaUpload.isUploading || mediaUpload.items.length >= maxMediaFiles}
-            onClick={handleOpenFilePicker}
-            className="h-8 cursor-pointer gap-1.5 text-xs"
-          >
-            <ImagePlus className="size-3.5" aria-hidden="true" />
-            Ảnh / Video
-          </Button>
-          <span
-            className={cn(
-              'text-[11px] tabular-nums',
-              content.length > MAX_COMMENT_LENGTH * 0.9
-                ? 'font-medium text-amber-600 dark:text-amber-400'
-                : 'text-muted-foreground',
-            )}
-          >
-            {content.length.toLocaleString('vi-VN')}/{MAX_COMMENT_LENGTH.toLocaleString('vi-VN')} ký tự
-          </span>
+      <div className="flex items-end gap-2">
+        <button
+          type="button"
+          title="Đính kèm ảnh hoặc video"
+          aria-label="Đính kèm ảnh hoặc video"
+          disabled={isSubmitting || mediaUpload.isUploading || mediaUpload.items.length >= maxMediaFiles}
+          onClick={handleOpenFilePicker}
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-primary/40 hover:bg-secondary/60 hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <ImagePlus className="h-4 w-4" aria-hidden="true" />
+        </button>
+
+        <div
+          className={cn(
+            'relative flex-1 rounded-2xl border border-input bg-muted/40 px-3 py-1.5 focus-within:border-primary focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/15',
+            localError && 'border-destructive focus-within:ring-destructive/20',
+          )}
+        >
+          <textarea
+            ref={inputRef || localTextareaRef}
+            rows={1}
+            maxLength={MAX_COMMENT_LENGTH}
+            autoFocus={autoFocus}
+            disabled={isSubmitting}
+            readOnly={!isAuthenticated}
+            value={content}
+            onFocus={(event) => {
+              handleGuestInteraction(event)
+            }}
+            onChange={handleTextareaChange}
+            placeholder={effectivePlaceholder}
+            aria-label={isReplyMode ? 'Nội dung phản hồi' : 'Nội dung bình luận'}
+            className="block max-h-[108px] w-full resize-none bg-transparent text-sm leading-5 text-foreground placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          />
+          {content.length > 0 && (
+            <div
+              className={cn(
+                'mt-0.5 text-right text-[10px] tabular-nums',
+                content.length > MAX_COMMENT_LENGTH * 0.9
+                  ? 'font-medium text-amber-600'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {content.length}/{MAX_COMMENT_LENGTH}
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
-          {isReplyMode && onCancel && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isSubmitting}
-              onClick={onCancel}
-              className="cursor-pointer"
-            >
-              Hủy
-            </Button>
-          )}
-          <Button
-            type="submit"
-            size="sm"
-            disabled={isAuthenticated ? !canSubmit : isSubmitting}
-            className="cursor-pointer"
+        {isReplyMode && onCancel && (
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={onCancel}
+            className="h-9 shrink-0 cursor-pointer rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                Đang gửi...
-              </>
-            ) : (
-              <>
-                <Send className="size-3.5" aria-hidden="true" />
-                {isReplyMode ? 'Gửi phản hồi' : 'Gửi bình luận'}
-              </>
-            )}
-          </Button>
-        </div>
+            Hủy
+          </button>
+        )}
+
+        <button
+          type="submit"
+          disabled={isAuthenticated ? !canSubmit : isSubmitting}
+          aria-label={isReplyMode ? 'Gửi phản hồi' : 'Gửi bình luận'}
+          className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {isSubmitting ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Send className="h-4 w-4" aria-hidden="true" />
+          )}
+        </button>
       </div>
     </form>
   )
+
+  if (pinnedBottom) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-3 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] md:sticky md:bottom-0 md:mx-auto md:mt-4 md:max-w-[680px] md:rounded-2xl md:border md:shadow-sm">
+        {formContent}
+      </div>
+    )
+  }
+
+  return formContent
 }

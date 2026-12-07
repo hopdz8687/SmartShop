@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, MessageCircle, Share2, SmilePlus, ThumbsUp } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Check, MessageCircle, Share2, ThumbsUp } from 'lucide-react'
 import { SocialReactionPicker } from '@/features/social/components/SocialReactionPicker'
 import {
   formatSocialCount,
@@ -26,13 +25,28 @@ export function SocialReactionBar({
   const [actionError, setActionError] = useState(null)
   const closeTimerRef = useRef(null)
   const feedbackTimerRef = useRef(null)
+  const longPressTimerRef = useRef(null)
+  const longPressTriggeredRef = useRef(false)
+  const reactionContainerRef = useRef(null)
 
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
       if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current)
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!pickerOpen) return undefined
+    const handleOutside = (event) => {
+      if (reactionContainerRef.current && !reactionContainerRef.current.contains(event.target)) {
+        setPickerOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', handleOutside)
+    return () => document.removeEventListener('pointerdown', handleOutside)
+  }, [pickerOpen])
 
   const myReactionMeta = getSocialReactionMeta(post.myReaction)
 
@@ -50,6 +64,22 @@ export function SocialReactionBar({
     closeTimerRef.current = setTimeout(() => {
       setPickerOpen(false)
     }, 180)
+  }
+
+  const handleTouchStart = () => {
+    longPressTriggeredRef.current = false
+    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTriggeredRef.current = true
+      setPickerOpen(true)
+    }, 380)
+  }
+
+  const handleTouchEnd = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current)
+      longPressTimerRef.current = null
+    }
   }
 
   const handleTriggerReaction = async (reactionType) => {
@@ -73,6 +103,10 @@ export function SocialReactionBar({
   }
 
   const handlePrimaryReactionClick = () => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false
+      return
+    }
     if (post.myReaction) {
       handleTriggerReaction(post.myReaction)
     } else {
@@ -114,19 +148,19 @@ export function SocialReactionBar({
   }
 
   return (
-    <div className="mt-4">
+    <div className="mt-3">
       {(Number(post.reactionCount) > 0 ||
         Number(post.commentCount) > 0 ||
         Number(post.shareCount) > 0) && (
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mb-2 flex items-center justify-between gap-2 px-3.5 text-xs text-muted-foreground md:px-4">
+          <div className="flex items-center gap-1.5">
             {breakdownEntries.length > 0 && (
-              <span className="inline-flex items-center -space-x-1">
+              <span className="flex -space-x-1">
                 {breakdownEntries.slice(0, 3).map(([type]) => (
                   <span
                     key={type}
-                    title={`${SOCIAL_REACTION_META[type]?.label || type}`}
-                    className="inline-flex size-5 items-center justify-center rounded-full bg-muted text-xs ring-1 ring-card"
+                    title={SOCIAL_REACTION_META[type]?.label || type}
+                    className="flex h-4.5 w-4.5 items-center justify-center rounded-full bg-card text-xs ring-1 ring-card"
                   >
                     {SOCIAL_REACTION_META[type]?.emoji || '👍'}
                   </span>
@@ -134,39 +168,28 @@ export function SocialReactionBar({
               </span>
             )}
             {Number(post.reactionCount) > 0 && (
-              <span className="font-medium text-foreground">
+              <span className="font-medium text-foreground/85 tabular-nums">
                 {formatSocialCount(post.reactionCount)} cảm xúc
-              </span>
-            )}
-            {breakdownEntries.length > 1 && (
-              <span className="hidden sm:inline text-muted-foreground">
-                (
-                {breakdownEntries
-                  .slice(0, 3)
-                  .map(
-                    ([type, count]) =>
-                      `${SOCIAL_REACTION_META[type]?.emoji || type} ${formatSocialCount(count)}`,
-                  )
-                  .join(' · ')}
-                )
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-3">
             {Number(post.commentCount) > 0 && (
-              <span>{formatSocialCount(post.commentCount)} bình luận</span>
+              <span className="tabular-nums">{formatSocialCount(post.commentCount)} bình luận</span>
             )}
             {Number(post.shareCount) > 0 && (
-              <span>{formatSocialCount(post.shareCount)} lượt chia sẻ</span>
+              <span className="tabular-nums">{formatSocialCount(post.shareCount)} lượt chia sẻ</span>
             )}
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-1 border-t border-border pt-2">
+      <div className="grid grid-cols-3 gap-1 border-t border-border/60 px-2 py-1.5 md:px-3">
+        {/* Cột 1: Thích / Cảm xúc (hover Desktop / nhấn giữ Mobile) */}
         <div
-          className="relative flex items-center"
+          ref={reactionContainerRef}
+          className="relative"
           onMouseEnter={handleOpenPicker}
           onMouseLeave={handleScheduleClosePicker}
         >
@@ -176,15 +199,16 @@ export function SocialReactionBar({
             disabled={isReacting}
             onSelect={handleTriggerReaction}
           />
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
             disabled={isReacting}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            onTouchCancel={handleTouchEnd}
             onClick={handlePrimaryReactionClick}
-            className={`h-10 flex-1 cursor-pointer gap-1.5 rounded-xl text-xs font-semibold sm:text-sm ${
+            className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium transition-colors sm:text-sm ${
               myReactionMeta
-                ? 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                ? 'bg-primary/10 text-primary'
                 : 'text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
@@ -193,75 +217,56 @@ export function SocialReactionBar({
                 {myReactionMeta.emoji}
               </span>
             ) : (
-              <ThumbsUp className="size-4" aria-hidden="true" />
+              <ThumbsUp className="h-4 w-4 shrink-0" aria-hidden="true" />
             )}
-            <span>{myReactionMeta ? myReactionMeta.label : 'Thích'}</span>
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Mở bảng chọn cảm xúc"
-            aria-expanded={pickerOpen}
-            onClick={() => setPickerOpen((prev) => !prev)}
-            className="size-8 shrink-0 cursor-pointer rounded-lg text-muted-foreground hover:bg-muted sm:hidden"
-          >
-            <SmilePlus className="size-4" aria-hidden="true" />
-          </Button>
+            <span className="truncate">{myReactionMeta ? myReactionMeta.label : 'Thích'}</span>
+          </button>
         </div>
 
+        {/* Cột 2: Bình luận */}
         {onCommentClick ? (
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="sm"
             onClick={onCommentClick}
-            className="h-10 w-full cursor-pointer gap-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground sm:text-sm"
+            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:text-sm"
           >
-            <MessageCircle className="size-4" aria-hidden="true" />
+            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Bình luận</span>
-          </Button>
+          </button>
         ) : (
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="h-10 w-full gap-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground sm:text-sm"
+          <Link
+            to={commentLinkTo || `/feed/posts/${post.id}`}
+            state={{ scrollToComments: true }}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:text-sm"
           >
-            <Link
-              to={commentLinkTo || `/feed/posts/${post.id}`}
-              state={{ scrollToComments: true }}
-            >
-              <MessageCircle className="size-4" aria-hidden="true" />
-              <span>Bình luận</span>
-            </Link>
-          </Button>
+            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Bình luận</span>
+          </Link>
         )}
 
-        <Button
+        {/* Cột 3: Chia sẻ */}
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
           disabled={isSharing}
           onClick={handleShareClick}
-          className="h-10 w-full cursor-pointer gap-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground sm:text-sm"
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:text-sm"
         >
           {shareFeedback ? (
             <>
-              <Check className="size-4 text-emerald-600" aria-hidden="true" />
+              <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
               <span className="truncate text-emerald-700">{shareFeedback}</span>
             </>
           ) : (
             <>
-              <Share2 className="size-4" aria-hidden="true" />
+              <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Chia sẻ</span>
             </>
           )}
-        </Button>
+        </button>
       </div>
 
       {actionError && (
-        <p role="alert" className="mt-2 text-xs font-medium text-destructive">
+        <p role="alert" className="px-3.5 pb-2 text-xs font-medium text-destructive md:px-4">
           {actionError}
         </p>
       )}

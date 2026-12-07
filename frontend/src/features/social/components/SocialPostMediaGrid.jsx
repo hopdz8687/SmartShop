@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 function SafePostImage({
   item,
   className = '',
-  imageClassName = 'size-full object-contain transition-transform duration-300 group-hover:scale-[1.02]',
+  imageClassName = 'h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]',
   onClick,
   overlayText,
 }) {
@@ -36,8 +36,8 @@ function SafePostImage({
         className={imageClassName}
       />
       {overlayText && (
-        <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55 text-xl font-bold text-white backdrop-blur-[1px]">
-          {overlayText}
+        <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+          <span className="text-2xl font-bold text-white">{overlayText}</span>
         </div>
       )}
     </button>
@@ -47,12 +47,11 @@ function SafePostImage({
 function ImageGroupBlock({ images, onImageClick }) {
   if (images.length === 1) {
     return (
-      <div className="overflow-hidden rounded-xl border border-border bg-muted/50">
+      <div className="mt-2.5 overflow-hidden bg-muted/40 md:mx-4 md:rounded-xl">
         <SafePostImage
           item={images[0]}
           onClick={onImageClick}
-          className="bg-muted/50"
-          imageClassName="mx-auto max-h-[520px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
+          imageClassName="max-h-[520px] w-full object-cover"
         />
       </div>
     )
@@ -60,7 +59,7 @@ function ImageGroupBlock({ images, onImageClick }) {
 
   if (images.length === 2) {
     return (
-      <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+      <div className="mt-2.5 grid grid-cols-2 gap-0.5 overflow-hidden bg-muted/40 md:mx-4 md:gap-1 md:rounded-xl">
         {images.map((img) => (
           <SafePostImage
             key={img.mediaId}
@@ -75,28 +74,28 @@ function ImageGroupBlock({ images, onImageClick }) {
 
   if (images.length === 3) {
     return (
-      <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+      <div className="mt-2.5 grid grid-cols-2 gap-0.5 overflow-hidden bg-muted/40 md:mx-4 md:gap-1 md:rounded-xl">
         <SafePostImage
           item={images[0]}
           onClick={onImageClick}
-          className="row-span-2 aspect-[3/4] h-full"
+          className="col-span-2 aspect-[16/10]"
+          imageClassName="h-full w-full object-cover"
         />
-        <SafePostImage
-          item={images[1]}
-          onClick={onImageClick}
-          className="aspect-square"
-        />
-        <SafePostImage
-          item={images[2]}
-          onClick={onImageClick}
-          className="aspect-square"
-        />
+        {images.slice(1, 3).map((img) => (
+          <SafePostImage
+            key={img.mediaId}
+            item={img}
+            onClick={onImageClick}
+            className="aspect-square"
+            imageClassName="h-full w-full object-cover"
+          />
+        ))}
       </div>
     )
   }
 
   return (
-    <div className="grid grid-cols-2 gap-1.5 overflow-hidden rounded-xl border border-border">
+    <div className="mt-2.5 grid grid-cols-2 gap-0.5 overflow-hidden bg-muted/40 md:mx-4 md:gap-1 md:rounded-xl">
       {images.slice(0, 4).map((img, idx) => (
         <SafePostImage
           key={img.mediaId}
@@ -126,7 +125,6 @@ export function SocialPostMediaGrid({ media = [] }) {
     [orderedMedia],
   )
 
-  // Group consecutive images while preserving exact displayOrder relative to videos.
   const blocks = useMemo(() => {
     const result = []
     let imageBuffer = []
@@ -209,12 +207,12 @@ export function SocialPostMediaGrid({ media = [] }) {
       : null
 
   return (
-    <div className="mt-3 space-y-2.5">
+    <div>
       {blocks.map((block) =>
         block.type === 'VIDEO' ? (
           <div
             key={block.key}
-            className="relative overflow-hidden rounded-xl border border-border bg-slate-950"
+            className="mt-2.5 overflow-hidden bg-slate-950 md:mx-4 md:rounded-xl"
           >
             {block.item.url ? (
               <video
@@ -245,7 +243,7 @@ export function SocialPostMediaGrid({ media = [] }) {
           role="dialog"
           aria-modal="true"
           aria-label="Xem ảnh bài viết"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
           onClick={handleCloseLightbox}
         >
           <div className="absolute top-4 right-4 flex items-center gap-2">
@@ -260,7 +258,7 @@ export function SocialPostMediaGrid({ media = [] }) {
               size="icon"
               aria-label="Đóng ảnh"
               onClick={handleCloseLightbox}
-              className="size-10 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              className="size-10 cursor-pointer rounded-full bg-white/15 text-white hover:bg-white/25 hover:text-white"
             >
               <X className="size-5" aria-hidden="true" />
             </Button>
@@ -276,7 +274,7 @@ export function SocialPostMediaGrid({ media = [] }) {
                 e.stopPropagation()
                 handlePrevImage()
               }}
-              className="absolute left-3 size-11 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/25 hover:text-white sm:left-5"
+              className="absolute left-3 size-11 cursor-pointer rounded-full bg-white/15 text-white hover:bg-white/25 hover:text-white sm:left-5"
             >
               <ChevronLeft className="size-6" aria-hidden="true" />
             </Button>
@@ -286,7 +284,7 @@ export function SocialPostMediaGrid({ media = [] }) {
             src={activeLightboxItem.url}
             alt={`Ảnh ${lightboxIndex + 1} của bài viết`}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[88dvh] max-w-full rounded-xl object-contain shadow-2xl"
+            className="max-h-[88dvh] max-w-[94vw] rounded-xl object-contain"
           />
 
           {orderedImages.length > 1 && (
@@ -299,7 +297,7 @@ export function SocialPostMediaGrid({ media = [] }) {
                 e.stopPropagation()
                 handleNextImage()
               }}
-              className="absolute right-3 size-11 cursor-pointer rounded-full bg-white/10 text-white hover:bg-white/25 hover:text-white sm:right-5"
+              className="absolute right-3 size-11 cursor-pointer rounded-full bg-white/15 text-white hover:bg-white/25 hover:text-white sm:right-5"
             >
               <ChevronRight className="size-6" aria-hidden="true" />
             </Button>

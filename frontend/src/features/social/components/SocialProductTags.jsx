@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink, ShoppingBag } from 'lucide-react'
+import { ChevronRight, ShoppingBag } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { formatSocialPrice } from '@/features/social/utils/socialFormatters'
 
@@ -9,7 +9,7 @@ function ProductThumb({ src, alt }) {
 
   if (!src || failed) {
     return (
-      <div className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-white text-muted-foreground">
         <ShoppingBag className="size-5" aria-hidden="true" />
       </div>
     )
@@ -21,7 +21,7 @@ function ProductThumb({ src, alt }) {
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className="size-12 shrink-0 rounded-lg border border-border object-cover"
+      className="h-12 w-12 shrink-0 rounded-lg border border-border/60 bg-white object-contain p-0.5"
     />
   )
 }
@@ -30,11 +30,13 @@ export function SocialProductTags({ products = [] }) {
   if (!products || products.length === 0) return null
 
   return (
-    <div className="mt-3.5">
-      <p className="mb-2 text-xs font-medium text-muted-foreground">
-        Sản phẩm được gắn thẻ ({products.length})
-      </p>
-      <div className="flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:overflow-visible sm:pb-0">
+    <div className="mt-3 px-3.5 md:px-4">
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <ShoppingBag className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+        <span>Sản phẩm được gắn thẻ ({products.length})</span>
+      </div>
+
+      <div className="flex flex-nowrap gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {products.map((product) => {
           const isAvailable = Boolean(product.available)
           const formattedPrice = isAvailable ? formatSocialPrice(product.minPrice) : null
@@ -43,7 +45,7 @@ export function SocialProductTags({ products = [] }) {
             return (
               <div
                 key={product.id}
-                className="flex min-w-[230px] shrink-0 items-center gap-3 rounded-xl border border-border bg-muted/40 p-2.5 opacity-80 sm:min-w-0"
+                className="flex w-[236px] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-muted/40 p-2 opacity-80 sm:w-[260px]"
               >
                 <ProductThumb src={null} alt={product.name || 'Sản phẩm'} />
                 <div className="min-w-0 flex-1">
@@ -62,26 +64,24 @@ export function SocialProductTags({ products = [] }) {
             <Link
               key={product.id}
               to={`/products/${product.id}`}
-              className="group flex min-w-[230px] shrink-0 items-center gap-3 rounded-xl border border-border bg-background/60 p-2.5 transition-colors hover:border-primary/40 hover:bg-secondary/40 sm:min-w-0"
+              className="group flex w-[236px] shrink-0 items-center gap-2.5 rounded-xl border border-border bg-muted/30 p-2 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 sm:w-[260px]"
             >
               <ProductThumb
                 src={product.primaryImageUrl}
                 alt={product.name || 'Sản phẩm'}
               />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-foreground group-hover:text-primary">
+                <p className="truncate text-xs font-medium text-foreground group-hover:text-primary">
                   {product.name}
                 </p>
-                <div className="mt-0.5 flex items-center justify-between gap-1.5">
-                  <span className="text-xs font-bold text-primary">
-                    {formattedPrice || 'Xem sản phẩm'}
-                  </span>
-                  <ExternalLink
-                    className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
-                    aria-hidden="true"
-                  />
-                </div>
+                <p className="mt-0.5 text-xs font-bold text-primary tabular-nums">
+                  {formattedPrice || 'Xem sản phẩm'}
+                </p>
               </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                aria-hidden="true"
+              />
             </Link>
           )
         })}

@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { EyeOff, Flag, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { formatRelativeTime } from '@/features/social/utils/socialFormatters'
 
 function getInitials(fullName) {
@@ -21,23 +26,12 @@ export function SocialPostHeader({
   onReportPost,
   onDeletePost,
 }) {
+  const navigate = useNavigate()
   const [avatarFailed, setAvatarFailed] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
 
   const canDelete = Boolean(isOwner && typeof onDeletePost === 'function')
   const canReport = Boolean(isAuthenticated && !isOwner && typeof onReportPost === 'function')
   const showOptionsMenu = isOwner || canReport
-
-  useEffect(() => {
-    if (!menuOpen) return undefined
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setMenuOpen(false)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [menuOpen])
 
   const author = post?.author
   const authorName = author?.fullName || 'Người dùng SmartShop'
@@ -48,18 +42,18 @@ export function SocialPostHeader({
 
   return (
     <div className="flex items-start justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
         {profileTo ? (
           <Link
             to={profileTo}
             aria-label={`Xem trang cá nhân của ${authorName}`}
-            className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-primary/10 text-sm font-semibold text-primary transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {showAvatarImage ? (
               <img
                 src={author.avatarUrl}
                 alt={authorName}
-                className="size-full object-cover"
+                className="h-full w-full object-cover"
                 onError={() => setAvatarFailed(true)}
               />
             ) : (
@@ -67,12 +61,12 @@ export function SocialPostHeader({
             )}
           </Link>
         ) : (
-          <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-semibold text-primary ring-1 ring-border">
+          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-border/60 bg-primary/10 text-sm font-semibold text-primary">
             {showAvatarImage ? (
               <img
                 src={author.avatarUrl}
                 alt={authorName}
-                className="size-full object-cover"
+                className="h-full w-full object-cover"
                 onError={() => setAvatarFailed(true)}
               />
             ) : (
@@ -82,18 +76,24 @@ export function SocialPostHeader({
         )}
 
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {profileTo ? (
               <Link
                 to={profileTo}
                 aria-label={`Xem trang cá nhân của ${authorName}`}
-                className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+                className="truncate rounded-sm text-sm font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {authorName}
               </Link>
             ) : (
               <span className="truncate text-sm font-semibold text-foreground">
                 {authorName}
+              </span>
+            )}
+
+            {isOwner && !showStatusBadge && (
+              <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-semibold text-primary">
+                Bạn
               </span>
             )}
 
@@ -110,7 +110,7 @@ export function SocialPostHeader({
             )}
           </div>
 
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
             <Link
               to={`/feed/posts/${post.id}`}
               className="hover:underline"
@@ -129,74 +129,43 @@ export function SocialPostHeader({
       </div>
 
       {showOptionsMenu && (
-        <div className="relative shrink-0">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Tùy chọn bài viết"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((prev) => !prev)}
-            className="size-8 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
-          >
-            <MoreHorizontal className="size-4" aria-hidden="true" />
-          </Button>
-
-          {menuOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-20"
-                aria-hidden="true"
-                onClick={() => setMenuOpen(false)}
-              />
-              <div
-                role="menu"
-                className="absolute right-0 z-30 mt-1 w-48 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Tùy chọn bài viết"
+              className="shrink-0 cursor-pointer rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {isOwner && (
+              <DropdownMenuItem onSelect={() => navigate(`/feed/posts/${post.id}/edit`)}>
+                <Pencil aria-hidden="true" />
+                <span>Chỉnh sửa bài viết</span>
+              </DropdownMenuItem>
+            )}
+            {canDelete && (
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => onDeletePost(post)}
               >
-                {isOwner && (
-                  <Link
-                    role="menuitem"
-                    to={`/feed/posts/${post.id}/edit`}
-                    onClick={() => setMenuOpen(false)}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                  >
-                    <Pencil className="size-4 text-muted-foreground" aria-hidden="true" />
-                    Chỉnh sửa bài viết
-                  </Link>
-                )}
-                {canDelete && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onDeletePost(post)
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                    Xóa bài viết
-                  </button>
-                )}
-                {canReport && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onReportPost(post)
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted hover:text-destructive focus-visible:bg-muted focus-visible:text-destructive focus-visible:outline-none"
-                  >
-                    <Flag className="size-4 text-muted-foreground" aria-hidden="true" />
-                    Báo cáo bài viết
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+                <Trash2 aria-hidden="true" />
+                <span>Xóa bài viết</span>
+              </DropdownMenuItem>
+            )}
+            {canReport && (
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => onReportPost(post)}
+              >
+                <Flag aria-hidden="true" />
+                <span>Báo cáo bài viết</span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   )

@@ -2,11 +2,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 export function SocialFeedSkeleton({ count = 3 }) {
   return (
-    <div className="space-y-4">
+    <div className="space-y-2 md:space-y-4">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}
-          className="rounded-2xl border border-border bg-card p-5 shadow-xs"
+          className="border-y border-border/80 bg-card p-3.5 md:rounded-2xl md:border md:p-5 md:shadow-xs"
         >
           <div className="flex items-center gap-3">
             <Skeleton className="size-10 shrink-0 rounded-full" />

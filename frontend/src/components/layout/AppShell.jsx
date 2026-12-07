@@ -29,7 +29,7 @@ function desktopNavLinkClass({ isActive }) {
     : 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
 }
 
-export function AppShell({ children, fullViewport = false, hideMobileHeader = false }) {
+export function AppShell({ children, fullViewport = false, hideMobileHeader = false, bleedMobile = false }) {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, isAuthenticated, logout } = useAuth()
@@ -372,7 +372,9 @@ export function AppShell({ children, fullViewport = false, hideMobileHeader = fa
         className={
           fullViewport
             ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
-            : 'mx-auto max-w-6xl px-4 py-6 sm:px-6'
+            : bleedMobile
+              ? 'w-full'
+              : 'mx-auto max-w-6xl px-4 py-6 sm:px-6'
         }
       >
         {children}

@@ -129,80 +129,86 @@ export function SocialPostDetailPage() {
     (detailQuery.error?.status === 404 || detailQuery.error?.errorCode === 'POST_NOT_FOUND')
 
   return (
-    <AppShell>
-      <div className="mx-auto max-w-2xl">
-        <div className="mb-4">
-          <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
-            <Link to="/feed">
-              <ArrowLeft className="size-4" aria-hidden="true" />
+    <AppShell bleedMobile>
+      <div className="min-h-[calc(100dvh-56px)] bg-slate-100 pb-20 md:bg-transparent md:pb-8">
+        <div className="mx-auto max-w-[680px] md:px-4 md:pt-4">
+          {/* Header quay lại */}
+          <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-border bg-card/95 px-3.5 py-2.5 backdrop-blur-xs md:static md:mb-3 md:border-0 md:bg-transparent md:px-0 md:py-0">
+            <Link
+              to="/feed"
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Quay lại bảng tin
             </Link>
-          </Button>
-        </div>
-
-        {detailQuery.isLoading ? (
-          <SocialFeedSkeleton count={1} />
-        ) : isNotFound ? (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-6 py-14 text-center shadow-xs">
-            <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-              <AlertCircle className="size-6" aria-hidden="true" />
-            </div>
-            <h1 className="text-lg font-bold text-foreground">
-              Không tìm thấy bài viết
-            </h1>
-            <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
-              Bài viết này không tồn tại, đã bị tác giả xóa hoặc đang tạm ẩn bởi quản trị viên.
-            </p>
-            <Button asChild className="mt-6">
-              <Link to="/feed">Quay lại bảng tin</Link>
-            </Button>
           </div>
-        ) : detailQuery.isError ? (
-          <Alert variant="destructive" className="rounded-2xl">
-            <AlertCircle className="size-4" aria-hidden="true" />
-            <AlertTitle>Không thể tải bài viết</AlertTitle>
-            <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <span>{mapSocialErrorMessage(detailQuery.error)}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => detailQuery.refetch()}
-                className="w-fit cursor-pointer bg-card"
-              >
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-                Thử lại
+
+          {detailQuery.isLoading ? (
+            <SocialFeedSkeleton count={1} />
+          ) : isNotFound ? (
+            <div className="mx-3.5 mt-3 flex flex-col items-center justify-center rounded-2xl border border-border bg-card px-6 py-14 text-center shadow-xs md:mx-0 md:mt-0">
+              <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                <AlertCircle className="size-6" aria-hidden="true" />
+              </div>
+              <h1 className="text-lg font-bold text-foreground">
+                Không tìm thấy bài viết
+              </h1>
+              <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+                Bài viết này không tồn tại, đã bị tác giả xóa hoặc đang tạm ẩn bởi quản trị viên.
+              </p>
+              <Button asChild className="mt-6">
+                <Link to="/feed">Quay lại bảng tin</Link>
               </Button>
-            </AlertDescription>
-          </Alert>
-        ) : detailQuery.data ? (
-          <div className="space-y-4">
-            <SocialPostCard
-              post={detailQuery.data}
-              currentUserId={user?.id ?? user?.userId ?? null}
-              isAuthenticated={isAuthenticated}
-              expandContentByDefault
-              isReacting={reactionMutation.isPending}
-              isSharing={shareMutation.isPending}
-              onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
-              onReact={(vars) => reactionMutation.mutateAsync(vars)}
-              onShare={(vars) => shareMutation.mutateAsync(vars)}
-              onCommentClick={scrollToCommentsSection}
-              onReportPost={handleReportPost}
-              onDeletePost={handleRequestDeletePost}
-            />
+            </div>
+          ) : detailQuery.isError ? (
+            <div className="px-3.5 pt-3 md:px-0 md:pt-0">
+              <Alert variant="destructive" className="rounded-2xl">
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertTitle>Không thể tải bài viết</AlertTitle>
+                <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <span>{mapSocialErrorMessage(detailQuery.error)}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => detailQuery.refetch()}
+                    className="w-fit cursor-pointer bg-card"
+                  >
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    Thử lại
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>
+          ) : detailQuery.data ? (
+            <>
+              <SocialPostCard
+                post={detailQuery.data}
+                currentUserId={user?.id ?? user?.userId ?? null}
+                isAuthenticated={isAuthenticated}
+                expandContentByDefault
+                isReacting={reactionMutation.isPending}
+                isSharing={shareMutation.isPending}
+                onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
+                onReact={(vars) => reactionMutation.mutateAsync(vars)}
+                onShare={(vars) => shareMutation.mutateAsync(vars)}
+                onCommentClick={scrollToCommentsSection}
+                onReportPost={handleReportPost}
+                onDeletePost={handleRequestDeletePost}
+              />
 
-            <SocialCommentsSection
-              postId={detailQuery.data.id}
-              commentCount={detailQuery.data.commentCount ?? 0}
-              isAuthenticated={isAuthenticated}
-              currentUserId={user?.id ?? user?.userId ?? null}
-              onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
-              onReportComment={handleReportComment}
-              composerInputRef={composerInputRef}
-            />
-          </div>
-        ) : null}
+              <SocialCommentsSection
+                postId={detailQuery.data.id}
+                commentCount={detailQuery.data.commentCount ?? 0}
+                isAuthenticated={isAuthenticated}
+                currentUserId={user?.id ?? user?.userId ?? null}
+                onRequireAuth={(actionLabel) => setGuestPromptAction(actionLabel)}
+                onReportComment={handleReportComment}
+                composerInputRef={composerInputRef}
+              />
+            </>
+          ) : null}
+        </div>
       </div>
 
       <GuestLoginPromptDialog
