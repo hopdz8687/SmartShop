@@ -583,4 +583,198 @@ class AdminSocialWriteIntegrationTest {
         assertThat(pf.get(2).path("id").asLong()).isEqualTo(expiredPin.getId());
         assertThat(pf.get(3).path("id").asLong()).isEqualTo(pinnedHigh.getId());
     }
+
+    @Test
+    void latestFeedPaginationWithPinPriorityHasNoDuplicatesOrMissingPosts() throws Exception {
+        long baselineTotal = objectMapper.readTree(
+            mockMvc.perform(get("/api/v1/social/feed")
+                    .param("sort", "LATEST")
+                    .param("page", "0")
+                    .param("size", "1"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()
+        ).path("data").path("totalElements").asLong();
+
+        User author = createUser("CUSTOMER", "Latest Paginator");
+        LocalDateTime now = LocalDateTime.now();
+
+        SocialPost pinnedHigh = createPost(author, "Latest pinned high", SocialPostStatus.PUBLISHED, now.minusDays(10));
+        pinnedHigh.setPinned(true);
+        pinnedHigh.setPriorityLevel(400);
+        socialPostRepository.saveAndFlush(pinnedHigh);
+
+        SocialPost pinnedLow = createPost(author, "Latest pinned low", SocialPostStatus.PUBLISHED, now.minusDays(2));
+        pinnedLow.setPinned(true);
+        pinnedLow.setPriorityLevel(100);
+        socialPostRepository.saveAndFlush(pinnedLow);
+
+        SocialPost newestNormal = createPost(author, "Latest newest normal", SocialPostStatus.PUBLISHED, now.minusMinutes(1));
+
+        SocialPost expiredPin = createPost(author, "Latest expired pin", SocialPostStatus.PUBLISHED, now.minusDays(5));
+        expiredPin.setPinned(true);
+        expiredPin.setPriorityLevel(999);
+        expiredPin.setPriorityUntil(now.minusMinutes(1));
+        socialPostRepository.saveAndFlush(expiredPin);
+
+        // Hidden and Deleted pinned posts must not be counted or returned
+        SocialPost hiddenPinned = createPost(author, "Latest hidden pinned", SocialPostStatus.HIDDEN, now);
+        hiddenPinned.setPinned(true);
+        hiddenPinned.setPriorityLevel(1000);
+        socialPostRepository.saveAndFlush(hiddenPinned);
+
+        SocialPost deletedPinned = createPost(author, "Latest deleted pinned", SocialPostStatus.DELETED, now);
+        deletedPinned.setPinned(true);
+        deletedPinned.setPriorityLevel(1000);
+        socialPostRepository.saveAndFlush(deletedPinned);
+
+        MvcResult page0Res = mockMvc.perform(get("/api/v1/social/feed")
+                .param("sort", "LATEST")
+                .param("page", "0")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+        MvcResult page1Res = mockMvc.perform(get("/api/v1/social/feed")
+                .param("sort", "LATEST")
+                .param("page", "1")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+
+        JsonNode data0 = objectMapper.readTree(page0Res.getResponse().getContentAsString()).path("data");
+        JsonNode data1 = objectMapper.readTree(page1Res.getResponse().getContentAsString()).path("data");
+
+        long expectedTotal = baselineTotal + 4;
+        int expectedTotalPages = (int) Math.ceil((double) expectedTotal / 2);
+        assertThat(data0.path("totalElements").asLong()).isEqualTo(expectedTotal);
+        assertThat(data0.path("totalPages").asInt()).isEqualTo(expectedTotalPages);
+        assertThat(data1.path("totalElements").asLong()).isEqualTo(expectedTotal);
+        assertThat(data1.path("totalPages").asInt()).isEqualTo(expectedTotalPages);
+
+        List<Long> page0Ids = new ArrayList<>();
+        data0.path("content").forEach(n -> page0Ids.add(n.path("id").asLong()));
+        List<Long> page1Ids = new ArrayList<>();
+        data1.path("content").forEach(n -> page1Ids.add(n.path("id").asLong()));
+
+        // Page 0: pinnedHigh, pinnedLow
+        assertThat(page0Ids).containsExactly(pinnedHigh.getId(), pinnedLow.getId());
+        // Page 1 must not duplicate any ID from Page 0 and must not contain expiredPin ahead of unpinned newer posts
+        assertThat(page1Ids).isNotEmpty();
+        assertThat(page1Ids).doesNotContainAnyElementsOf(page0Ids);
+
+        List<Long> allIds = new ArrayList<>(page0Ids);
+        allIds.addAll(page1Ids);
+        for (int p = 2; p < expectedTotalPages; p++) {
+            JsonNode dp = objectMapper.readTree(
+                mockMvc.perform(get("/api/v1/social/feed")
+                        .param("sort", "LATEST")
+                        .param("page", String.valueOf(p))
+                        .param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()
+            ).path("data").path("content");
+            dp.forEach(n -> allIds.add(n.path("id").asLong()));
+        }
+
+        assertThat(allIds).doesNotHaveDuplicates();
+        assertThat(allIds).contains(pinnedHigh.getId(), pinnedLow.getId(), newestNormal.getId(), expiredPin.getId());
+        assertThat(allIds).doesNotContain(hiddenPinned.getId(), deletedPinned.getId());
+        assertThat(allIds.indexOf(pinnedHigh.getId())).isLessThan(allIds.indexOf(pinnedLow.getId()));
+        assertThat(allIds.indexOf(pinnedLow.getId())).isLessThan(allIds.indexOf(newestNormal.getId()));
+        assertThat(allIds.indexOf(newestNormal.getId())).isLessThan(allIds.indexOf(expiredPin.getId()));
+    }
+
+    @Test
+    void rankedFeedPaginationWithPinPriorityRespectsRankingTieBreakerAndCutoff() throws Exception {
+        long baselineRankedTotal = objectMapper.readTree(
+            mockMvc.perform(get("/api/v1/social/feed")
+                    .param("sort", "RANKED")
+                    .param("page", "0")
+                    .param("size", "1"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()
+        ).path("data").path("totalElements").asLong();
+
+        User author = createUser("CUSTOMER", "Ranked Paginator");
+        LocalDateTime now = LocalDateTime.now();
+
+        // Group 1 (pinned, priorityLevel=300): tie-breaker by RANKED score (reactionCount=25 > reactionCount=0)
+        SocialPost pinnedSameHighScore = createPost(author, "Pinned 300 high score", SocialPostStatus.PUBLISHED, now.minusDays(5));
+        pinnedSameHighScore.setPinned(true);
+        pinnedSameHighScore.setPriorityLevel(300);
+        pinnedSameHighScore.setReactionCount(25);
+        socialPostRepository.saveAndFlush(pinnedSameHighScore);
+
+        SocialPost pinnedSameLowScore = createPost(author, "Pinned 300 low score", SocialPostStatus.PUBLISHED, now.minusDays(5));
+        pinnedSameLowScore.setPinned(true);
+        pinnedSameLowScore.setPriorityLevel(300);
+        pinnedSameLowScore.setReactionCount(0);
+        socialPostRepository.saveAndFlush(pinnedSameLowScore);
+
+        // Group 2 (pinned, priorityLevel=100, created outside 30d window -> still included because active pin!)
+        SocialPost pinnedOldLowerPriority = createPost(author, "Pinned 100 old", SocialPostStatus.PUBLISHED, now.minusDays(45));
+        pinnedOldLowerPriority.setPinned(true);
+        pinnedOldLowerPriority.setPriorityLevel(100);
+        pinnedOldLowerPriority.setPriorityUntil(now.plusDays(2));
+        socialPostRepository.saveAndFlush(pinnedOldLowerPriority);
+
+        // Group 3 (unpinned, within 30d window, high score)
+        SocialPost unpinnedWithinCutoff = createPost(author, "Unpinned within cutoff", SocialPostStatus.PUBLISHED, now.minusHours(1));
+        unpinnedWithinCutoff.setReactionCount(10);
+        socialPostRepository.saveAndFlush(unpinnedWithinCutoff);
+
+        // Outside 30d cutoff and NOT pinned (expired pin) -> MUST be excluded from RANKED
+        SocialPost expiredOutsideCutoff = createPost(author, "Expired outside cutoff", SocialPostStatus.PUBLISHED, now.minusDays(45));
+        expiredOutsideCutoff.setPinned(true);
+        expiredOutsideCutoff.setPriorityLevel(999);
+        expiredOutsideCutoff.setPriorityUntil(now.minusMinutes(10));
+        socialPostRepository.saveAndFlush(expiredOutsideCutoff);
+
+        // Hidden & Deleted pinned -> MUST be excluded
+        SocialPost hiddenPinned = createPost(author, "Ranked hidden pinned", SocialPostStatus.HIDDEN, now);
+        hiddenPinned.setPinned(true);
+        hiddenPinned.setPriorityLevel(1000);
+        socialPostRepository.saveAndFlush(hiddenPinned);
+
+        SocialPost deletedPinned = createPost(author, "Ranked deleted pinned", SocialPostStatus.DELETED, now);
+        deletedPinned.setPinned(true);
+        deletedPinned.setPriorityLevel(1000);
+        socialPostRepository.saveAndFlush(deletedPinned);
+
+        MvcResult page0Res = mockMvc.perform(get("/api/v1/social/feed")
+                .param("sort", "RANKED")
+                .param("page", "0")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+        MvcResult page1Res = mockMvc.perform(get("/api/v1/social/feed")
+                .param("sort", "RANKED")
+                .param("page", "1")
+                .param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+
+        JsonNode data0 = objectMapper.readTree(page0Res.getResponse().getContentAsString()).path("data");
+        JsonNode data1 = objectMapper.readTree(page1Res.getResponse().getContentAsString()).path("data");
+
+        long expectedTotal = baselineRankedTotal + 4;
+        int expectedTotalPages = (int) Math.ceil((double) expectedTotal / 2);
+        assertThat(data0.path("totalElements").asLong()).isEqualTo(expectedTotal);
+        assertThat(data0.path("totalPages").asInt()).isEqualTo(expectedTotalPages);
+        assertThat(data1.path("totalElements").asLong()).isEqualTo(expectedTotal);
+        assertThat(data1.path("totalPages").asInt()).isEqualTo(expectedTotalPages);
+
+        List<Long> page0Ids = new ArrayList<>();
+        data0.path("content").forEach(n -> page0Ids.add(n.path("id").asLong()));
+        List<Long> page1Ids = new ArrayList<>();
+        data1.path("content").forEach(n -> page1Ids.add(n.path("id").asLong()));
+
+        // Page 0: pinnedSameHighScore (#1 by RANKED tie-breaker), pinnedSameLowScore (#2)
+        assertThat(page0Ids).containsExactly(pinnedSameHighScore.getId(), pinnedSameLowScore.getId());
+        // Page 1: starts with pinnedOldLowerPriority (#3), then unpinnedWithinCutoff (#4)
+        assertThat(page1Ids).doesNotContainAnyElementsOf(page0Ids);
+        assertThat(page1Ids.get(0)).isEqualTo(pinnedOldLowerPriority.getId());
+        assertThat(page1Ids.get(1)).isEqualTo(unpinnedWithinCutoff.getId());
+        assertThat(page0Ids).doesNotContain(expiredOutsideCutoff.getId(), hiddenPinned.getId(), deletedPinned.getId());
+        assertThat(page1Ids).doesNotContain(expiredOutsideCutoff.getId(), hiddenPinned.getId(), deletedPinned.getId());
+    }
 }

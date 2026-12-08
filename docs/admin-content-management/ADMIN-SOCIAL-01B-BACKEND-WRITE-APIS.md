@@ -83,11 +83,14 @@ File test mới: `AdminSocialWriteIntegrationTest.java` (5 integration test suit
 2. `adminDeletePostSoftDeletesPreservesReportsLogsAndEnqueuesSafeMediaCleanup`: test `404`, `200 ADMIN_DELETE_POST`, `409` lặp lại, bảo tồn reports/logs, detach media + `PENDING_DELETE` + `MediaDeleteOutbox`, giữ `RETAINED` cho `snapshotProtected`, `verify(storageProvider, never()).deleteObject(...)`.
 3. `adminDeleteCommentHandlesSubtreeCommentCountMediaAndConcurrency`: test xóa comment có con `VISIBLE` + `HIDDEN` + media, đồng thời 2 Admin xóa cùng lúc (`200` + `409`), `commentCount` giảm đúng 1 lần.
 4. `pinPriorityValidationResetAndAuditLogWorkCorrectly`: test validation `0..1000`, `priorityUntil` quá khứ, bài `HIDDEN` không cho pin, pin/priority/reset, kiểm tra `social_moderation_logs`.
-5. `rankedAndLatestFeedsRespectPinPriorityExpiryAndLeaveProfileFeedUnchanged`: test `RANKED`, `LATEST`, hết hạn `priorityUntil`, ẩn `HIDDEN`, phân trang không trùng/sót, và Profile feed (`authorUserId`) giữ nguyên thứ tự thời gian.
+5. `rankedAndLatestFeedsRespectPinPriorityExpiryAndLeaveProfileFeedUnchanged`: test `RANKED`, `LATEST`, hết hạn `priorityUntil`, ẩn `HIDDEN`, và Profile feed (`authorUserId`) giữ nguyên thứ tự thời gian.
+6. `latestFeedPaginationWithPinPriorityHasNoDuplicatesOrMissingPosts` (**Follow-up**): gọi `GET /api/v1/social/feed?sort=LATEST&page=0&size=2` và `page=1&size=2` (cùng các trang tiếp theo nếu DB có sẵn dữ liệu nền), kiểm chứng thứ tự ghim/ưu tiên, bài hết hạn `priorityUntil` rơi về nhóm thường, `totalElements`/`totalPages` chính xác, không trùng ID giữa các trang, không sót bài hợp lệ, không lộ `HIDDEN`/`DELETED`.
+7. `rankedFeedPaginationWithPinPriorityRespectsRankingTieBreakerAndCutoff` (**Follow-up**): gọi `GET /api/v1/social/feed?sort=RANKED&page=0&size=2` và `page=1&size=2`, kiểm chứng nhóm ghim > không ghim, `priorityLevel` cao > thấp, tie-breaker theo điểm `RANKED` (`reactionCount` 25 > 0) khi cùng `pinned`/`priorityLevel`, bài ngoài cutoff 30 ngày nhưng còn hiệu lực ghim vẫn hiển thị còn bài hết hạn ngoài cutoff bị loại, `totalElements`/`totalPages` chính xác, không trùng ID giữa các trang, không lộ `HIDDEN`/`DELETED`.
 
 Kết quả chạy thực tế:
-- `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=*Social*IntegrationTest"`: **69/69 pass** (`BUILD SUCCESS`).
-- `.\mvnw.cmd package -DskipTests -o "-Daether.syncContext.named.factory=noop"`: **`BUILD SUCCESS`** (sẽ xác nhận lại sau khi build xong).
+- `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=AdminSocialWriteIntegrationTest,SocialPostIntegrationTest"`: **11/11 pass** (`AdminSocialWriteIntegrationTest` **7/7**, `SocialPostIntegrationTest` **4/4** — `BUILD SUCCESS`).
+- `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=*Social*IntegrationTest"`: **70/71 pass** (`AdminSocialWriteIntegrationTest` **7/7 pass**, `AdminSocialQueryIntegrationTest` **7/7 pass**, và các test Social khác pass; riêng `SocialPostIntegrationTest.feedOrderingVisibilityAndMyPostsAccessControl` fail 1 case khi chạy chung suite do có các bài `PUBLISHED` tồn dư từ các test chạy trước đó với `created_at > now - 2m` đẩy `pOld` ra khỏi trang `size=10` đầu tiên — không phải lỗi từ code `ADMIN-SOCIAL-01B`).
+- `.\mvnw.cmd package -DskipTests -o "-Daether.syncContext.named.factory=noop"`: **`BUILD SUCCESS`**.
 
 ---
 

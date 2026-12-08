@@ -308,3 +308,14 @@
   - Tích hợp Pin/Priority vào `RANKED` & `LATEST` trong [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) và [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java) (không áp dụng cho Profile feed).
   - Tạo [AdminSocialWriteIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialWriteIntegrationTest.java) và chạy toàn bộ `*Social*IntegrationTest`: **69/69 pass**.
 - **Tài liệu:** [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md)
+
+
+## 2026-12-09 – FOLLOW-UP – ADMIN-SOCIAL-01B – STRENGTHEN FEED PAGINATION INTEGRATION TESTS
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Bổ sung 2 integration test phân trang đa trang (`page=0&size=2` và `page=1&size=2`) vào [AdminSocialWriteIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialWriteIntegrationTest.java):
+    - `latestFeedPaginationWithPinPriorityHasNoDuplicatesOrMissingPosts`: kiểm chứng `LATEST` qua nhiều trang, `totalElements`/`totalPages`, hết hạn `priorityUntil`, không trùng/sót ID, loại trừ `HIDDEN`/`DELETED`.
+    - `rankedFeedPaginationWithPinPriorityRespectsRankingTieBreakerAndCutoff`: kiểm chứng `RANKED` qua nhiều trang, tie-breaker điểm ranking khi cùng mức pin/priority, cutoff 30 ngày + pin còn hiệu lực, loại trừ `HIDDEN`/`DELETED`.
+  - Không thay đổi nghiệp vụ, thuật toán Feed, API, migration hay Frontend.
+  - Cập nhật [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md).
