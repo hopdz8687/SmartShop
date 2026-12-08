@@ -10,7 +10,7 @@
 
 `[VERIFIED FROM SOURCE]` Nền tảng Media Lifecycle (`media_files`, `media_links`, `media_delete_outbox`, `MediaCleanupService`, `MediaDeleteOutboxService`, `MediaReferenceSafetyService`, `MediaBucketReconciliationService`) và chuẩn bảo mật Admin (`/api/v1/admin/**` + `@PreAuthorize("hasRole('ADMIN')")` + `ApiResponse<T>`) đã sẵn sàng để xây dựng lớp API quản trị `MEDIA-CLEANUP-03`.
 
-`[PROPOSED DESIGN]` Phiên bản v1 của `AdminMediaController` (`/api/v1/admin/media`) chốt **đúng 5 endpoints** (4 endpoint đọc/quan sát + 1 endpoint retry outbox `FAILED`). Các chức năng `cleanup/run` và `reconcile/dry-run` **không triển khai** trong `MEDIA-CLEANUP-03` (để lại cho giai đoạn sau). Mọi thao tác retry đều khóa nhất quán `media_delete_outbox` → `media_files`, chạy `Pre-Delete Verification Gate`, không can thiệp `PROCESSING`, và ghi structured SLF4J audit log.
+`[PROPOSED DESIGN]` Phiên bản v1 của `AdminMediaController` (`/api/v1/admin/media`) chốt **đúng 5 endpoints** (4 endpoint đọc/quan sát + 1 endpoint retry outbox `FAILED`). Các chức năng `cleanup/run` và `reconcile/dry-run` **không triển khai** trong `MEDIA-CLEANUP-03` (để lại cho giai đoạn sau). Mọi thao tác retry đều đọc non-locking để lấy `mediaId`, khóa `MediaFile` trước rồi mới khóa `Outbox` (`media_files → media_delete_outbox`) và kiểm tra lại trạng thái `FAILED`, chạy `Pre-Delete Verification Gate`, không can thiệp `PROCESSING`, và ghi structured SLF4J audit log (log thành công chỉ phát sau khi commit).
 
 ---
 
