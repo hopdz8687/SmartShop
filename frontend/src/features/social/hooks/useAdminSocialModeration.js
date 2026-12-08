@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -31,6 +32,9 @@ function shouldRetryAdminSocialQuery(failureCount, error) {
 function invalidateModerationCaches(queryClient, { targetType, targetId, postId } = {}) {
   queryClient.invalidateQueries({ queryKey: adminSocialKeys.reportsGroup() })
   queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+  queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+  queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetailGroup() })
+  queryClient.invalidateQueries({ queryKey: adminSocialKeys.postCommentsGroup() })
   queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
 
   const normalizedType = normalizeStringFilter(targetType)
@@ -75,6 +79,135 @@ export const adminSocialKeys = {
     Math.max(0, Number(page) || 0),
     Math.max(1, Number(size) || 20),
   ],
+  postsGroup: () => ['admin', 'social', 'posts'],
+  posts: ({
+    keyword = '',
+    status = '',
+    authorUserId = '',
+    hasMedia = '',
+    page = 0,
+    size = 20,
+    sort = 'newest',
+  } = {}) => [
+    'admin',
+    'social',
+    'posts',
+    typeof keyword === 'string' ? keyword.trim() : '',
+    normalizeStringFilter(status) || 'ALL',
+    normalizePositiveId(authorUserId) || '',
+    hasMedia === '' || hasMedia === null || hasMedia === undefined ? 'ALL' : String(hasMedia),
+    Math.max(0, Number(page) || 0),
+    Math.min(50, Math.max(1, Number(size) || 20)),
+    typeof sort === 'string' && sort.trim() ? sort.trim().toLowerCase() : 'newest',
+  ],
+  postDetailGroup: () => ['admin', 'social', 'post-detail'],
+  postDetail: (postId) => [
+    'admin',
+    'social',
+    'post-detail',
+    normalizePositiveId(postId) || '',
+  ],
+  postCommentsGroup: () => ['admin', 'social', 'post-comments'],
+  postComments: (postId, { page = 0, size = 20 } = {}) => [
+    'admin',
+    'social',
+    'post-comments',
+    normalizePositiveId(postId) || '',
+    Math.max(0, Number(page) || 0),
+    Math.min(50, Math.max(1, Number(size) || 20)),
+  ],
+}
+
+export function useAdminSocialPostsQuery({
+  keyword = '',
+  status = '',
+  authorUserId = '',
+  hasMedia = '',
+  page = 0,
+  size = 20,
+  sort = 'newest',
+  enabled = true,
+} = {}) {
+  const trimmedKeyword = typeof keyword === 'string' ? keyword.trim() : ''
+  const normalizedStatus = normalizeStringFilter(status)
+  const normalizedAuthorId = normalizePositiveId(authorUserId)
+  const normalizedHasMedia =
+    hasMedia === true || hasMedia === 'true'
+      ? 'true'
+      : hasMedia === false || hasMedia === 'false'
+        ? 'false'
+        : ''
+  const effectivePage = Math.max(0, Number(page) || 0)
+  const effectiveSize = Math.min(50, Math.max(1, Number(size) || 20))
+  const effectiveSort =
+    typeof sort === 'string' && sort.trim() ? sort.trim().toLowerCase() : 'newest'
+
+  return useQuery({
+    queryKey: adminSocialKeys.posts({
+      keyword: trimmedKeyword,
+      status: normalizedStatus,
+      authorUserId: normalizedAuthorId || '',
+      hasMedia: normalizedHasMedia,
+      page: effectivePage,
+      size: effectiveSize,
+      sort: effectiveSort,
+    }),
+    queryFn: async () => {
+      const res = await adminSocialApi.getPosts({
+        keyword: trimmedKeyword || undefined,
+        status: normalizedStatus || undefined,
+        authorUserId: normalizedAuthorId || undefined,
+        hasMedia: normalizedHasMedia || undefined,
+        page: effectivePage,
+        size: effectiveSize,
+        sort: effectiveSort,
+      })
+      return res.data
+    },
+    enabled: Boolean(enabled),
+    placeholderData: keepPreviousData,
+    retry: shouldRetryAdminSocialQuery,
+  })
+}
+
+export function useAdminSocialPostDetailQuery(postId, { enabled = true } = {}) {
+  const normalizedPostId = normalizePositiveId(postId)
+
+  return useQuery({
+    queryKey: adminSocialKeys.postDetail(normalizedPostId),
+    queryFn: async () => {
+      const res = await adminSocialApi.getPostDetail(normalizedPostId)
+      return res.data
+    },
+    enabled: Boolean(normalizedPostId) && Boolean(enabled),
+    retry: shouldRetryAdminSocialQuery,
+  })
+}
+
+export function useAdminSocialPostCommentsQuery(
+  postId,
+  { page = 0, size = 20, enabled = true } = {},
+) {
+  const normalizedPostId = normalizePositiveId(postId)
+  const effectivePage = Math.max(0, Number(page) || 0)
+  const effectiveSize = Math.min(50, Math.max(1, Number(size) || 20))
+
+  return useQuery({
+    queryKey: adminSocialKeys.postComments(normalizedPostId, {
+      page: effectivePage,
+      size: effectiveSize,
+    }),
+    queryFn: async () => {
+      const res = await adminSocialApi.getPostComments(normalizedPostId, {
+        page: effectivePage,
+        size: effectiveSize,
+      })
+      return res.data
+    },
+    enabled: Boolean(normalizedPostId) && Boolean(enabled),
+    placeholderData: keepPreviousData,
+    retry: shouldRetryAdminSocialQuery,
+  })
 }
 
 export function useAdminSocialReportsQuery({ status = '', page = 0, size = 20 } = {}) {

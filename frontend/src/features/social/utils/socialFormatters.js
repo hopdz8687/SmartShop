@@ -60,6 +60,7 @@ const SOCIAL_ERROR_MESSAGES = {
   POST_EMPTY_CONTENT: 'Bài viết phải có nội dung hoặc ít nhất một tệp đính kèm.',
   POST_CONTENT_TOO_LONG: 'Nội dung bài viết không được vượt quá 5.000 ký tự.',
   INVALID_FEED_SORT: 'Chế độ sắp xếp bảng tin không hợp lệ.',
+  INVALID_SORT: 'Kiểu sắp xếp danh sách không hợp lệ.',
   INVALID_PAGE: 'Số trang không hợp lệ.',
   INVALID_PAGE_SIZE: 'Kích thước trang không hợp lệ.',
   INVALID_REPLY_LIMIT: 'Số lượng phản hồi xem trước không hợp lệ.',

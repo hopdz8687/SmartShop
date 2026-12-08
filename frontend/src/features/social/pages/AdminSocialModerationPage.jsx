@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
+  FileText,
   Inbox,
   RefreshCw,
   ShieldAlert,
@@ -17,6 +18,7 @@ import { AdminSocialDirectModerationDialog } from '@/features/social/components/
 import { AdminSocialHandleReportDialog } from '@/features/social/components/AdminSocialHandleReportDialog'
 import { AdminSocialModerationLogsSection } from '@/features/social/components/AdminSocialModerationLogsSection'
 import { AdminSocialPagination } from '@/features/social/components/AdminSocialPagination'
+import { AdminSocialPostsSection } from '@/features/social/components/AdminSocialPostsSection'
 import { AdminSocialReportCard } from '@/features/social/components/AdminSocialReportCard'
 import {
   useAdminSocialReportsQuery,
@@ -59,7 +61,7 @@ const EMPTY_STATE_BY_STATUS = {
 }
 
 export function AdminSocialModerationPage() {
-  const [activeTab, setActiveTab] = useState('reports')
+  const [activeTab, setActiveTab] = useState('posts')
   const [statusFilter, setStatusFilter] = useState('PENDING')
   const [page, setPage] = useState(0)
   const [handleTarget, setHandleTarget] = useState(null)
@@ -217,8 +219,23 @@ export function AdminSocialModerationPage() {
         <div
           role="tablist"
           aria-label="Phân mục kiểm duyệt Social"
-          className="inline-flex rounded-xl border border-border bg-muted/40 p-1"
+          className="inline-flex flex-wrap rounded-xl border border-border bg-muted/40 p-1"
         >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'posts'}
+            onClick={() => setActiveTab('posts')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',
+              activeTab === 'posts'
+                ? 'bg-card text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <FileText className="size-4" aria-hidden="true" />
+            Bài viết
+          </button>
           <button
             type="button"
             role="tab"
@@ -251,7 +268,9 @@ export function AdminSocialModerationPage() {
           </button>
         </div>
 
-        {activeTab === 'logs' ? (
+        {activeTab === 'posts' ? (
+          <AdminSocialPostsSection />
+        ) : activeTab === 'logs' ? (
           <AdminSocialModerationLogsSection />
         ) : (
           <div className="space-y-4">

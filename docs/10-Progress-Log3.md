@@ -268,3 +268,14 @@
   - Đồng bộ subquery `hasMedia` trong [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) khớp với `mediaCount` và danh sách Media chi tiết.
   - Bổ sung test `hasMediaFilterIsConsistentWithMediaCountAndDetailWhenMediaIsNotValid` trong [AdminSocialQueryIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialQueryIntegrationTest.java) cho 3 trường hợp không hợp lệ (`PENDING_DELETE`, `PRIVATE`, `PRODUCT_IMAGE`).
   - Cập nhật [ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md).
+
+
+## 2026-12-08 – TASK ADMIN-SOCIAL-02 – ADMIN SOCIAL FRONTEND (READ-ONLY POSTS MANAGEMENT)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Mở rộng [adminSocialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/adminSocialApi.js) và [useAdminSocialModeration.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useAdminSocialModeration.js) với `getPosts`, `getPostDetail`, `getPostComments` và query keys tách biệt (`adminSocialKeys.posts`, `postDetail`, `postComments`).
+  - Tạo 5 component mới: `AdminSocialPostsSection.jsx`, `AdminSocialPostFilters.jsx`, `AdminSocialPostCard.jsx`, `AdminSocialPostDetailDialog.jsx`, `AdminSocialCommentsTree.jsx`.
+  - Mở rộng [AdminSocialModerationPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/pages/AdminSocialModerationPage.jsx) thành 3 tab (`Bài viết` mặc định, `Báo cáo`, `Nhật ký kiểm duyệt`), giữ nguyên toàn bộ chức năng Reports và Logs.
+- **Tài liệu:** [ADMIN-SOCIAL-02-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02-FRONTEND.md)
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.59s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
