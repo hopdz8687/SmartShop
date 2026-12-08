@@ -175,3 +175,13 @@
   - Tạo [adminMediaFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/utils/adminMediaFormatters.js) gồm `formatMediaBytes`, `formatMediaDateTime`, `TRACKED_BYTES_DISCLAIMER`, và metadata/badge class tĩnh Tailwind v4 cho toàn bộ enum (`MediaStatus`, `MediaType`, `MediaVisibility`, `MediaPurpose`, `MediaDeleteOutboxStatus`).
 - **Tài liệu:** [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md)
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 0 warnings trên các file mới; 5 warnings pre-existing) & `npm.cmd run build` (`vite build`: `✓ built in 3.09s`, exit 0).
+
+## 2026-12-08 – FOLLOW-UP – MEDIA-CLEANUP-04.1 – QUERY GUARD & MUTATION RETRY OPTIONS
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Sửa [useAdminMedia.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/hooks/useAdminMedia.js):
+    - `useAdminMediaDetailQuery`: đặt `...options` trước `queryKey`, `queryFn`, `enabled` và tính `enabled: isValidPositiveId(mediaId) && Boolean(enabled) && options?.enabled !== false` (kèm chặn `boolean` trong `isValidPositiveId`), bảo đảm ID guard không bị `options.enabled = true` ghi đè.
+    - `useRetryAdminMediaOutboxMutation`: đặt `...restOptions` trước `mutationFn`, `retry: false`, `onSuccess` để `retry` luôn là `false`, không cho ghi đè `mutationFn`, vẫn invalidate `adminMediaKeys.all` trước `onSuccess` của caller và không nuốt lỗi.
+  - Cập nhật [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md).
+- **Kiểm thử:** Dự án frontend chưa có hook test runner/convention (không thêm dependency). Đã chạy `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.29s`, exit 0), và `git diff --check` (exit 0).

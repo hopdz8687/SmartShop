@@ -2,6 +2,9 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { adminMediaApi } from '@/features/admin/api/adminMediaApi';
 
 export function isValidPositiveId(value) {
+  if (typeof value === 'boolean') {
+    return false;
+  }
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0;
 }
@@ -42,13 +45,13 @@ export function useAdminMediaListQuery(params = {}, options = {}) {
 
 export function useAdminMediaDetailQuery(mediaId, enabled = true, options = {}) {
   return useQuery({
+    ...options,
     queryKey: adminMediaKeys.detail(mediaId),
     queryFn: async () => {
       const res = await adminMediaApi.getMediaDetail(mediaId);
       return res.data;
     },
-    enabled: isValidPositiveId(mediaId) && enabled,
-    ...options,
+    enabled: isValidPositiveId(mediaId) && Boolean(enabled) && options?.enabled !== false,
   });
 }
 
@@ -69,6 +72,7 @@ export function useRetryAdminMediaOutboxMutation(options = {}) {
   const { onSuccess, ...restOptions } = options;
 
   return useMutation({
+    ...restOptions,
     mutationFn: async (outboxId) => {
       const res = await adminMediaApi.retryOutbox(outboxId);
       return res.data;
@@ -80,6 +84,5 @@ export function useRetryAdminMediaOutboxMutation(options = {}) {
         await onSuccess(data, variables, context);
       }
     },
-    ...restOptions,
   });
 }
