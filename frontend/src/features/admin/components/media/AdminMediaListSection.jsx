@@ -90,14 +90,24 @@ export function AdminMediaListSection({ onSelectMedia }) {
   }, [keywordInput]);
 
   useEffect(() => {
+    const trimmed = ownerUserIdInput.trim();
     const timer = setTimeout(() => {
-      setDebouncedOwnerIdInput(ownerUserIdInput.trim());
-      setPage(0);
+      setDebouncedOwnerIdInput((prev) => {
+        if (prev !== trimmed) {
+          setPage(0);
+        }
+        return trimmed;
+      });
     }, 300);
     return () => clearTimeout(timer);
   }, [ownerUserIdInput]);
 
-  const ownerIdCheck = parsePositiveOwnerId(debouncedOwnerIdInput);
+  const liveOwnerIdCheck = parsePositiveOwnerId(ownerUserIdInput);
+  const debouncedOwnerIdCheck = parsePositiveOwnerId(debouncedOwnerIdInput);
+  const isOwnerIdValid = liveOwnerIdCheck.valid && debouncedOwnerIdCheck.valid;
+  const isOwnerIdPendingDebounce =
+    liveOwnerIdCheck.valid && ownerUserIdInput.trim() !== debouncedOwnerIdInput;
+
   const snapshotProtectedValue =
     snapshotProtectedFilter === 'true'
       ? true
@@ -105,17 +115,22 @@ export function AdminMediaListSection({ onSelectMedia }) {
         ? false
         : undefined;
 
-  const listQuery = useAdminMediaListQuery({
-    page,
-    size: PAGE_SIZE,
-    keyword: debouncedKeyword || undefined,
-    status: statusFilter || undefined,
-    purpose: purposeFilter || undefined,
-    mediaType: mediaTypeFilter || undefined,
-    visibility: visibilityFilter || undefined,
-    snapshotProtected: snapshotProtectedValue,
-    ownerUserId: ownerIdCheck.value,
-  });
+  const listQuery = useAdminMediaListQuery(
+    {
+      page,
+      size: PAGE_SIZE,
+      keyword: debouncedKeyword || undefined,
+      status: statusFilter || undefined,
+      purpose: purposeFilter || undefined,
+      mediaType: mediaTypeFilter || undefined,
+      visibility: visibilityFilter || undefined,
+      snapshotProtected: snapshotProtectedValue,
+      ownerUserId: debouncedOwnerIdCheck.value,
+    },
+    {
+      enabled: isOwnerIdValid,
+    },
+  );
 
   const pageData = listQuery.data;
   const items = pageData?.content || [];
@@ -173,7 +188,7 @@ export function AdminMediaListSection({ onSelectMedia }) {
             variant="outline"
             size="sm"
             className="gap-1.5"
-            disabled={listQuery.isFetching}
+            disabled={listQuery.isFetching || !isOwnerIdValid}
             onClick={() => listQuery.refetch()}
           >
             <RefreshCw
@@ -300,8 +315,10 @@ export function AdminMediaListSection({ onSelectMedia }) {
               inputMode="numeric"
               placeholder="Owner User ID (vd: 12)"
               aria-label="Lọc theo Owner User ID"
+              aria-invalid={!liveOwnerIdCheck.valid}
+              className={!liveOwnerIdCheck.valid ? 'border-destructive focus-visible:ring-destructive/30' : ''}
             />
-            {!ownerIdCheck.valid && (
+            {!liveOwnerIdCheck.valid && (
               <p className="mt-1 text-xs text-destructive">
                 Owner User ID phải là số nguyên dương.
               </p>
@@ -309,8 +326,35 @@ export function AdminMediaListSection({ onSelectMedia }) {
           </div>
         </div>
 
-        {listQuery.isLoading ? (
+        {!liveOwnerIdCheck.valid ? (
+          <Alert variant="destructive">
+            <AlertCircle className="size-4" aria-hidden="true" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Bộ lọc Owner User ID không hợp lệ. Vui lòng nhập số nguyên dương (ví dụ: 12) hoặc
+                xóa trống để tiếp tục tra cứu danh sách Media.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setOwnerUserIdInput('');
+                  setDebouncedOwnerIdInput('');
+                  setPage(0);
+                }}
+              >
+                Xóa Owner ID
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : isOwnerIdPendingDebounce || listQuery.isLoading ? (
           <div className="rounded-xl border border-border/70">
+            {isOwnerIdPendingDebounce && (
+              <p className="border-b border-border/60 bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
+                Đang áp dụng bộ lọc Owner User ID...
+              </p>
+            )}
             <TableSkeletonRows />
           </div>
         ) : listQuery.isError ? (

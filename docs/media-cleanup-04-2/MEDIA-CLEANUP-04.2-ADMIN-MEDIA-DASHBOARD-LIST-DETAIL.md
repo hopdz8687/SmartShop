@@ -126,4 +126,23 @@ Chạy trong thư mục `frontend/` (và root repo cho `git diff --check`):
 - `AdminMediaStoragePage` chưa có route truy cập trên trình duyệt cho tới khi hoàn thành `MEDIA-CLEANUP-04.3`.
 - Tab Delete Outbox và thao tác Retry `FAILED` chưa được triển khai trong task này (thuộc phạm vi `MEDIA-CLEANUP-04.3`).
 
-**Status: `AWAITING PO REVIEW`**
+---
+
+## 11. Follow-up – Owner User ID Filter Validation
+
+**Nguyên nhân (commit `52344a21`):**
+- Trước đây `parsePositiveOwnerId(debouncedOwnerIdInput)` trả `{ valid: false, value: undefined }` khi Owner ID không hợp lệ, nhưng `useAdminMediaListQuery()` vẫn được gọi với `ownerUserId: undefined`, dẫn đến việc backend bỏ qua bộ lọc và trả về toàn bộ danh sách Media dù người dùng đang nhập một Owner ID sai.
+
+**Cách khắc phục trong [AdminMediaListSection.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaListSection.jsx):**
+1. Tách kiểm tra `liveOwnerIdCheck = parsePositiveOwnerId(ownerUserIdInput)` và `debouncedOwnerIdCheck = parsePositiveOwnerId(debouncedOwnerIdInput)`, tính `isOwnerIdValid = liveOwnerIdCheck.valid && debouncedOwnerIdCheck.valid`.
+2. Truyền `{ enabled: isOwnerIdValid }` vào `useAdminMediaListQuery(params, { enabled: isOwnerIdValid })` để **không gửi request** khi Owner ID có nội dung nhưng không phải số nguyên dương (cả trước và sau 300ms debounce).
+3. Khi `!liveOwnerIdCheck.valid`, hiển thị lỗi inline trên input (`aria-invalid`), vô hiệu hóa nút *Làm mới*, và thay thế phần danh sách bằng `Alert variant="destructive"` kèm nút *Xóa Owner ID* để không trình bày dữ liệu cũ/chưa lọc như kết quả lọc thành công.
+4. Khi `liveOwnerIdCheck.valid && ownerUserIdInput.trim() !== debouncedOwnerIdInput` (đang trong cửa sổ debounce 300ms cho giá trị hợp lệ mới), hiển thị `TableSkeletonRows` cùng thông báo *"Đang áp dụng bộ lọc Owner User ID..."* thay vì giữ hiển thị kết quả của Owner ID cũ, tránh gây hiểu nhầm.
+5. Khi Owner ID hợp lệ hết debounce 300ms và thay đổi so với giá trị trước đó, tự động reset `page` về `0` và gửi `ownerUserId` dạng số nguyên dương; khi xóa trống thì bỏ `ownerUserId` và hoạt động bình thường với các bộ lọc còn lại.
+
+**Kết quả kiểm tra sau follow-up:**
+- `npm.cmd run lint` (`oxlint`): **Exit code `0`** (0 errors, 5 pre-existing warnings ở các file cũ ngoài phạm vi).
+- `npm.cmd run build` (`vite build`): **Exit code `0`** (`✓ 3403 modules transformed.`, `✓ built in 2.02s`).
+- `git diff --check`: **Exit code `0`**.
+
+**Status: `AWAITING PO RE-REVIEW`**

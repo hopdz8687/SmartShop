@@ -205,3 +205,14 @@
   - Tạo [AdminMediaStoragePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/pages/AdminMediaStoragePage.jsx) compose Dashboard + List + Detail Dialog (chưa gắn route/navigation/Outbox tab theo đúng phạm vi `04.2`).
 - **Tài liệu:** [MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-2/MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md)
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.03s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa được đăng ký trong `04.2`.
+
+## 2026-12-08 – FOLLOW-UP – MEDIA-CLEANUP-04.2 – OWNER USER ID FILTER VALIDATION
+
+- **Trạng thái:** `AWAITING PO RE-REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Sửa [AdminMediaListSection.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaListSection.jsx):
+    - Kiểm tra `liveOwnerIdCheck` + `debouncedOwnerIdCheck`, truyền `{ enabled: isOwnerIdValid }` vào `useAdminMediaListQuery` để không gửi request bỏ qua `ownerUserId` khi người dùng nhập giá trị không phải số nguyên dương.
+    - Hiển thị validation state (`Alert variant="destructive"` + nút *Xóa Owner ID* + `aria-invalid` trên input) thay cho danh sách khi Owner ID không hợp lệ.
+    - Trong thời gian debounce 300ms khi nhập giá trị hợp lệ mới (`isOwnerIdPendingDebounce`), hiển thị skeleton kèm thông báo *"Đang áp dụng bộ lọc Owner User ID..."* để tránh hiển thị nhầm kết quả của Owner ID cũ; khi áp dụng giá trị mới sẽ reset `page = 0`.
+  - Cập nhật mục 11 trong [MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-2/MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md).
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.02s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa được đăng ký trong `04.2`.
