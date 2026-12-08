@@ -99,24 +99,36 @@ Package `com.smartshop.modules.media.dto`:
 
 - `SecurityConfig` đã bảo vệ `/api/v1/admin/**` với `hasRole("ADMIN")`; đặt `@PreAuthorize("hasRole('ADMIN')")` trên `AdminMediaController`.
 - Tách biệt quyền xem metadata Admin (`AdminMediaController`) với quyền truy cập nội dung file `PRIVATE` (`MediaAccessService`).
-- **Admin Audit Log (Structured SLF4J Log):**
+- **Admin Audit Log (Structured SLF4J Log & After-Commit Semantics):**
   - Chưa tạo bảng audit log DB trong `MEDIA-CLEANUP-03` (phân biệt rõ với hệ thống audit log DB có thể mở rộng ở giai đoạn sau).
-  - Mọi thao tác `retryOutbox` (thành công, hủy do `REATTACHED_ACTIVE`/`RETAIN_SNAPSHOT`, hoặc bị từ chối `404`/`409`/lỗi) phải ghi structured SLF4J log gồm tối thiểu: `adminUserId`, `outboxId`, `mediaId`, `previousStatus`, `newStatus`, `timestamp`, `outcome`, và `reason` nếu bị từ chối. Tuyệt đối không log `claimToken`, `uploadToken`, credentials, hoặc signed URL.
+  - Phân tách rõ 3 loại log:
+    1. **Thao tác bị từ chối (`404`/`409`):** Ghi log `outcome=REJECTED` ngay tại nhánh từ chối kèm `reason` (`OUTBOX_NOT_FOUND`, `OUTBOX_INVALID_STATUS`, `MEDIA_STILL_REFERENCED`).
+    2. **Lỗi DB / Rollback:** Ghi log `outcome=ERROR_ROLLED_BACK` ở tầng xử lý ngoại lệ hoặc `TransactionSynchronization.afterCompletion(STATUS_ROLLED_BACK)` — tuyệt đối không ghi nhận thành công.
+    3. **Retry thành công (`outcome=REQUEUED` → `PENDING`, hoặc `outcome=CANCELLED_REATTACHED` / `CANCELLED_RETAINED` → `DONE`):** Chỉ ghi nhận **sau khi transaction commit thành công** thông qua `TransactionSynchronizationManager.registerSynchronization(... afterCommit())` (hoặc `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)`), tránh ghi log thành công giả nếu quá trình commit thất bại.
+  - Nội dung log tối thiểu: `adminUserId`, `outboxId`, `mediaId`, `previousStatus`, `newStatus`, `timestamp`, `outcome`, và `reason` nếu bị từ chối. Tuyệt đối không log `claimToken`, `uploadToken`, credentials, hoặc signed URL.
 
 ---
 
 ## 9. Transaction, Locking và Concurrency (`PROPOSED DESIGN`)
 
-### 9.1. Thứ tự khóa & Đồng bộ với Worker / Attach / Detach
-1. Trong `AdminMediaService.retryOutbox(Long adminUserId, Long outboxId)` (`@Transactional`):
-   - **Bước 1:** Khóa dòng outbox trong transaction bằng `outboxRepository.lockByIdForUpdate(outboxId)` (`SELECT * FROM media_delete_outbox WHERE id = :id FOR UPDATE`). Nếu không tồn tại → ném `ResourceNotFoundException("OUTBOX_NOT_FOUND", ...)` (`404`).
-   - **Bước 2:** Kiểm tra lại `outbox.getStatus()` bên trong transaction (không tin dữ liệu đọc trước transaction). Nếu `status != MediaDeleteOutboxStatus.FAILED` (bao gồm `PENDING`, `PROCESSING`, `DONE`) → giữ nguyên DB, ghi structured SLF4J audit log (`outcome=REJECTED`), ném `BusinessException(HttpStatus.CONFLICT, "OUTBOX_INVALID_STATUS", ...)` (`409`). Điều này đảm bảo hai Admin retry đồng thời sẽ tuần tự hóa tại khóa `FOR UPDATE` (Admin thứ 2 thấy `PENDING` hoặc `DONE` → `409`), và tuyệt đối không ghi đè `claim_token`/`locked_until` của worker đang giữ `PROCESSING`.
-   - **Bước 3:** Khóa `MediaFile` bằng `mediaFileRepository.findAllByIdInForUpdateOrderByIdAsc(List.of(mediaId))`. Nếu không tìm thấy → fail-closed.
-   - **Bước 4:** Chạy `MediaReferenceSafetyService.verifyBeforePhysicalDelete(media)` **trước** khi cho phép requeue.
+### 9.1. Thứ tự khóa thực tế & Phân tích MySQL/InnoDB
+**Đã xác minh từ source:**
+- `MediaLinkService.attachMedia(...)`: khóa `targetEntity` → khóa `media_files` (`findAllByIdInForUpdateOrderByIdAsc`) → kiểm tra `PENDING_DELETE` & `outboxRepository.findByMediaId` → gọi `outboxRepository.deletePendingByMediaId(mediaId)` (`DELETE FROM media_delete_outbox WHERE media_id = :mediaId AND status = 'PENDING'`).
+- `MediaLinkService.detachMedia(...)` / `detachAllMediaForCascadeCleanup(...)`: khóa `targetEntity` → khóa `media_files` (`findAllByIdInForUpdateOrderByIdAsc`) → `existsByMediaId` → `INSERT` vào `media_delete_outbox`.
+- `MediaDeleteOutboxService.claimTaskFailClosed(...)`: `claimForProcessing` (`UPDATE media_delete_outbox ... WHERE id = :id AND (...)`) → khóa `media_files` (`findAllByIdInForUpdateOrderByIdAsc`).
 
-**Đánh giá Deadlock:**
-- Thứ tự khóa của `retryOutbox` (`media_delete_outbox` → `media_files`) khớp hoàn toàn với `MediaDeleteOutboxService.claimTaskFailClosed` (`media_delete_outbox` → `media_files`).
-- `MediaLinkService.attachMedia` / `detachMedia` khóa `media_files` rồi tác động `media_delete_outbox` (`PENDING` hoặc insert mới), nhưng `attachMedia` chỉ xóa `status = 'PENDING'` (`deletePendingByMediaId`) và `detachMedia` chỉ chạy khi chưa có outbox (`!existsByMediaId`); cả hai đều **không bao giờ** khóa hay sửa dòng `FAILED` đang được `retryOutbox` giữ, và `claimTaskFailClosed` chỉ claim `PENDING` hoặc `PROCESSING` quá hạn lease (không claim `FAILED`). Do đó không tạo chu trình deadlock mới.
+**Phân tích hành vi MySQL/InnoDB & Rủi ro Deadlock:**
+- Bảng `media_delete_outbox` có `UNIQUE KEY uk_media_outbox_media (media_id)` (`V6__add_media_management.sql`).
+- Dưới isolation level mặc định `REPEATABLE READ` của InnoDB, câu `DELETE FROM media_delete_outbox WHERE media_id = :mediaId AND status = 'PENDING'` truy cập qua unique index `uk_media_outbox_media` và **vẫn đặt X-lock lên bản ghi khớp `media_id`** trong quá trình quét trước khi loại bỏ nếu `status != 'PENDING'` (ví dụ `FAILED`).
+- Do đó, nếu `AdminMediaService.retryOutbox` khóa `media_delete_outbox` trước rồi mới khóa `media_files`, sẽ **ngược thứ tự khóa** với `MediaLinkService.attachMedia` / `detachMedia` (`media_files -> media_delete_outbox`), tạo rủi ro deadlock lý thuyết (chưa chứng minh xảy ra thực tế nếu không có concurrent test, nhưng không nên giữ thứ tự ngược nhau).
+
+**Phương án đồng bộ được đề xuất (Chuẩn hóa thứ tự khóa `media_files -> media_delete_outbox`):**
+Trong `AdminMediaService.retryOutbox(Long adminUserId, Long outboxId)` (`@Transactional`):
+1. **Đọc non-locking ban đầu:** `outboxRepository.findById(outboxId)` để lấy `mediaId` (fast-fail `404` nếu không tồn tại, hoặc fast-fail `409` nếu `status != FAILED` trước khi lấy lock).
+2. **Khóa `media_files` TRƯỚC:** `mediaFileRepository.findAllByIdInForUpdateOrderByIdAsc(List.of(mediaId))` — đồng nhất thứ tự `media_files -> media_delete_outbox` với `attachMedia` và `detachMedia`.
+3. **Khóa `media_delete_outbox` SAU:** `outboxRepository.lockByIdForUpdate(outboxId)` (`SELECT * FROM media_delete_outbox WHERE id = :id FOR UPDATE`) và **kiểm tra lại `outbox.getStatus() == FAILED`** bên trong transaction (chống hai Admin retry đồng thời, và tuyệt đối không chạm `PROCESSING`).
+4. **Chạy `MediaReferenceSafetyService.verifyBeforePhysicalDelete(media)`** và thực hiện chuyển trạng thái tương ứng (`requeueFailedIfFailed` với `WHERE id = :id AND status = 'FAILED'` khi `SAFE_TO_DELETE`).
+- *Trade-off:* Giữ nguyên hoàn toàn `MediaLinkService` và `MediaDeleteOutboxService` (không đụng worker); loại bỏ AB-BA với `attachMedia`/`detachMedia` và giữa hai Admin retry đồng thời. Tuy nhiên, vì `claimTaskFailClosed` vẫn dùng thứ tự `media_delete_outbox -> media_files` cho `PENDING`, cần bổ sung integration concurrency test (`retryOutbox` vs `attachMedia` và `retryOutbox` vs `claimTaskFailClosed`) ở `MEDIA-CLEANUP-03.4` để kiểm chứng thực tế.
 
 ### 9.2. Phân biệt rõ kết quả Transaction & HTTP `409`
 | Tình huống | Xử lý DB & Transaction | Kết quả trả về & Audit Log |
@@ -156,6 +168,8 @@ Package `com.smartshop.modules.media.dto`:
 
 ### Bổ sung
 13. Kiểm tra N+1 query / `404 OUTBOX_NOT_FOUND` / `404 MEDIA_NOT_FOUND`.
+14. Concurrency test: `retryOutbox` đồng thời với `attachMedia` (cùng `mediaId`) và `retryOutbox` đồng thời với `claimTaskFailClosed`.
+15. Audit log after-commit: xác minh `outcome=REQUEUED` không được ghi nếu transaction rollback.
 
 ---
 
@@ -177,3 +191,10 @@ Package `com.smartshop.modules.media.dto`:
 2. **`MEDIA-CLEANUP-03.2`:** Triển khai `AdminMediaService` (`getStats`, `listMedia`, `getMediaDetail`, `listOutbox`, `retryOutbox`) tái sử dụng `MediaReferenceSafetyService` và ghi structured SLF4J audit log.
 3. **`MEDIA-CLEANUP-03.3`:** Triển khai `AdminMediaController` (`/api/v1/admin/media` – đúng 5 endpoints) với `@PreAuthorize("hasRole('ADMIN')")` và validation pagination/sort.
 4. **`MEDIA-CLEANUP-03.4`:** Viết `AdminMediaControllerIntegrationTest` bao phủ toàn bộ Test Matrix (kể cả concurrent retry, `PROCESSING` lease, rollback, Safety Gate) và chạy kiểm thử.
+
+---
+
+## FOLLOW-UP 2 – LOCK ORDER & AUDIT COMMIT REVIEW
+
+- **Phát hiện lock order:** `MediaLinkService.attachMedia` (`media_files -> deletePendingByMediaId`) và `detachMedia` khóa `media_files` trước `media_delete_outbox` (`uk_media_outbox_media`). Do đó `AdminMediaService.retryOutbox` được chuẩn hóa sang thứ tự `media_files -> media_delete_outbox` (đọc non-locking lấy `mediaId` → khóa `media_files` `FOR UPDATE` → khóa `media_delete_outbox` `FOR UPDATE` và re-check `status == FAILED`), giữ nguyên worker và `MediaLinkService`.
+- **Audit log after-commit:** Phân tách rõ log từ chối (`REJECTED`), log rollback (`ERROR_ROLLED_BACK`), và log thành công (`REQUEUED`/`CANCELLED_*` chỉ phát qua `TransactionSynchronization.afterCommit()`).

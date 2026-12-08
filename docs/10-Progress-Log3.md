@@ -102,3 +102,13 @@
   - Cập nhật toàn bộ PO decisions đã chốt (reset `retryCount = 0` khi thành công, structured SLF4J audit log, chưa tạo bảng audit log DB) và bổ sung Test Matrix cho concurrent retry và rollback.
 - **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
 - **Phạm vi:** Documentation-only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
+
+## 2026-12-08 – FOLLOW-UP 2 – MEDIA-CLEANUP-03A – LOCK ORDER & AUDIT COMMIT REVIEW
+
+- **Trạng thái:** `READY FOR IMPLEMENTATION` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Đối chiếu lock order thực tế giữa `MediaLinkService.attachMedia`/`detachMedia` (`media_files -> media_delete_outbox` qua `uk_media_outbox_media`) và `MediaDeleteOutboxService.claimTaskFailClosed` (`media_delete_outbox -> media_files`).
+  - Chuẩn hóa thiết kế `AdminMediaService.retryOutbox` sang thứ tự khóa `media_files -> media_delete_outbox` (non-locking read `mediaId` → `findAllByIdInForUpdateOrderByIdAsc` → `lockByIdForUpdate` + re-check `status == FAILED`), và bổ sung concurrency test vào Test Matrix.
+  - Cập nhật thiết kế Audit Log: chỉ phát `outcome=REQUEUED`/`CANCELLED_*` qua `TransactionSynchronization.afterCommit()`, tách biệt với log `REJECTED` và `ERROR_ROLLED_BACK`.
+- **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
+- **Phạm vi:** Documentation-only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
