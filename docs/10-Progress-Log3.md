@@ -141,3 +141,12 @@
   - Tạo `AdminMediaControllerIntegrationTest` kiểm chứng 401/403/200, filter/pagination/sort/enum validation, ẩn `uploadToken`/`claimToken`/`signedUrl`, `404`/`409`, bảo toàn lease `PROCESSING`, và lấy `adminUserId` từ JWT principal.
 - **Tài liệu:** [MEDIA-CLEANUP-03.3-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-3/MEDIA-CLEANUP-03.3-IMPLEMENTATION.md)
 - **Kiểm thử:** `AdminMediaControllerIntegrationTest, AdminMediaServiceIntegrationTest` — **7/7 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-03.4 – ADMIN MEDIA INTEGRATION & CONCURRENCY VERIFICATION
+
+- **Trạng thái:** `READY FOR REVIEW` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Bổ sung `AdminMediaConcurrencyAndPerformanceIntegrationTest` chạy trên `10.4.32-MariaDB` (`InnoDB`, `REPEATABLE-READ`): xác minh concurrent Admin retry (1 thành công / 1 `409`), `retryOutbox` vs `attachMedia` (zero deadlock), `retryOutbox` vs worker `processOutboxBatch`, và Hibernate Statistics N+1 (`listMedia=2`, `listOutbox=2`, `detail=3`, `stats=5`).
+  - Chạy hồi quy toàn bộ nhóm Admin Media (`15/15` pass) và Media Lifecycle (`23/23` pass).
+- **Tài liệu:** [MEDIA-CLEANUP-03.4-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-4/MEDIA-CLEANUP-03.4-VERIFICATION.md)
+- **Kiểm thử:** `15/15` (Admin Media) + `23/23` (Media Lifecycle) — **`BUILD SUCCESS`**.
