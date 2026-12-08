@@ -351,7 +351,8 @@ class AdminMediaConcurrencyAndPerformanceIntegrationTest {
 
     @Test
     void concurrentRetryOutboxAndWorkerProcessOutboxBatchNeverDeadlocksOrDeletesProtectedMedia() throws Exception {
-        Clock fixedClock = Clock.fixed(Instant.now().plusSeconds(60), APP_ZONE);
+        // Worker runs at T - 10s: duePending (T - 5m) is due, while failedOutbox requeued at T has nextRetryAt = T > (T - 10s)
+        Clock workerClock = Clock.fixed(Instant.now().minusSeconds(10), APP_ZONE);
         MediaFile failedMedia = saveMedia(MediaStatus.PENDING_DELETE, 1024L, "conc-worker-failed.jpg");
         MediaDeleteOutbox failedOutbox = saveOutbox(failedMedia, MediaDeleteOutboxStatus.FAILED, 10, LocalDateTime.now(APP_ZONE).minusMinutes(5), "Err");
 
@@ -370,7 +371,7 @@ class AdminMediaConcurrencyAndPerformanceIntegrationTest {
             Future<Integer> workerFuture = pool.submit(() -> {
                 ready.countDown();
                 start.await(5, TimeUnit.SECONDS);
-                return outboxService.processOutboxBatch(fixedClock, "worker-conc");
+                return outboxService.processOutboxBatch(workerClock, "worker-conc");
             });
 
             assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
@@ -380,15 +381,32 @@ class AdminMediaConcurrencyAndPerformanceIntegrationTest {
             Integer workerProcessed = workerFuture.get(15, TimeUnit.SECONDS);
 
             assertThat(adminResult).isInstanceOf(AdminMediaOutboxRetryResponse.class);
-            assertThat(workerProcessed).isGreaterThanOrEqualTo(1);
+            assertThat(workerProcessed).isEqualTo(1);
         } finally {
             pool.shutdownNow();
         }
 
-        // duePendingMedia was deleted; failedOutbox is either PENDING (ready for next worker tick) or DONE/DELETED if worker saw it after commit
-        assertThat(outboxRepository.findById(duePendingOutbox.getId()).orElseThrow().getStatus())
-            .isEqualTo(MediaDeleteOutboxStatus.DONE);
+        // Verify both records in a fresh transaction
+        transactionTemplate.executeWithoutResult(status -> {
+            MediaDeleteOutbox reloadedDueOutbox = outboxRepository.findById(duePendingOutbox.getId()).orElseThrow();
+            assertThat(reloadedDueOutbox.getStatus()).isEqualTo(MediaDeleteOutboxStatus.DONE);
+            MediaFile reloadedDueMedia = mediaFileRepository.findById(duePendingMedia.getId()).orElseThrow();
+            assertThat(reloadedDueMedia.getStatus()).isEqualTo(MediaStatus.DELETED);
+
+            MediaDeleteOutbox reloadedFailedOutbox = outboxRepository.findById(failedOutbox.getId()).orElseThrow();
+            assertThat(reloadedFailedOutbox.getStatus()).isEqualTo(MediaDeleteOutboxStatus.PENDING);
+            assertThat(reloadedFailedOutbox.getRetryCount()).isZero();
+            assertThat(reloadedFailedOutbox.getClaimToken()).isNull();
+            assertThat(reloadedFailedOutbox.getLockedUntil()).isNull();
+            assertThat(reloadedFailedOutbox.getLockedBy()).isNull();
+            assertThat(reloadedFailedOutbox.getLastError()).isNull();
+
+            MediaFile reloadedFailedMedia = mediaFileRepository.findById(failedMedia.getId()).orElseThrow();
+            assertThat(reloadedFailedMedia.getStatus()).isEqualTo(MediaStatus.PENDING_DELETE);
+        });
+
         verify(storageProvider, times(1)).deleteObject(MediaVisibility.PUBLIC, duePendingMedia.getStorageKey());
+        verify(storageProvider, never()).deleteObject(MediaVisibility.PUBLIC, failedMedia.getStorageKey());
     }
 
     @Test

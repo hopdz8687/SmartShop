@@ -150,3 +150,9 @@
   - Chạy hồi quy toàn bộ nhóm Admin Media (`15/15` pass) và Media Lifecycle (`23/23` pass).
 - **Tài liệu:** [MEDIA-CLEANUP-03.4-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-4/MEDIA-CLEANUP-03.4-VERIFICATION.md)
 - **Kiểm thử:** `15/15` (Admin Media) + `23/23` (Media Lifecycle) — **`BUILD SUCCESS`**.
+
+## 2026-12-08 – FOLLOW-UP – MEDIA-CLEANUP-03.4 – WORKER CONCURRENCY ASSERTIONS
+
+- **Trạng thái:** `READY FOR REVIEW` – `AWAITING PO REVIEW`
+- **Tóm tắt:** Bổ sung assertion chi tiết trong `AdminMediaConcurrencyAndPerformanceIntegrationTest` kiểm tra cả `duePending` (`DONE` + `DELETED` + 1 lần `deleteObject`) và `failedOutbox`/`failedMedia` (`PENDING`, `retryCount=0`, `claimToken/lockedUntil/lockedBy/lastError = null`, `PENDING_DELETE`, `never().deleteObject`), đồng thời làm rõ giới hạn concurrency theo state machine của `claimForProcessing` trong [MEDIA-CLEANUP-03.4-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-4/MEDIA-CLEANUP-03.4-VERIFICATION.md). Không sửa production code.
+- **Kiểm thử:** `AdminMediaConcurrencyAndPerformanceIntegrationTest, AdminMediaControllerIntegrationTest, AdminMediaServiceIntegrationTest, AdminMediaRepositoryIntegrationTest` — **15/15 pass (`BUILD SUCCESS`)**.

@@ -49,8 +49,17 @@ Xác minh trực tiếp qua SQL trong `AdminMediaConcurrencyAndPerformanceIntegr
 
 ## 6. `retryOutbox` vs Worker Claim (`processOutboxBatch`)
 
-- **Phân tích state machine SQL:** `MediaDeleteOutboxRepository.claimForProcessing` chỉ claim `(status = 'PENDING' AND next_retry_at <= :now)` hoặc `(status = 'PROCESSING' AND locked_until < :now)`, **không bao giờ** claim `FAILED`. `AdminMediaService.retryOutbox` chỉ retry `FAILED`, **không bao giờ** chạm `PENDING` hay `PROCESSING`. Do đó hai luồng không tranh chấp trực tiếp trên cùng dòng `FAILED` trước khi `retryOutbox` commit.
-- **Kiểm thử thực tế (`concurrentRetryOutboxAndWorkerProcessOutboxBatchNeverDeadlocksOrDeletesProtectedMedia`):** 2 thread chạy đồng thời `retryOutbox` (trên `FAILED`) và `outboxService.processOutboxBatch` (có 1 bản ghi `PENDING` đến hạn khác trong batch). Kết quả: không deadlock, `duePending` được xóa đúng 1 lần, `failedOutbox` được requeue an toàn.
+- **Phân tích state machine SQL (`MediaDeleteOutboxRepository.claimForProcessing` & `MediaDeleteOutboxService.processOutboxBatch`):**
+  - Worker **chỉ** claim `(status = 'PENDING' AND next_retry_at <= :now)` hoặc `(status = 'PROCESSING' AND locked_until < :now)`.
+  - Admin retry **chỉ** chấp nhận `status = 'FAILED'`.
+  - Vì điều kiện trạng thái loại trừ nhau, worker không claim trực tiếp cùng một dòng `FAILED` trước khi Admin requeue.
+- **Giới hạn kiểm thử:** Test chạy song song `AdminMediaService.retryOutbox` (trên `FAILED`) với `processOutboxBatch` (có một outbox `PENDING` đến hạn khác trong batch) là kiểm tra tương tác thực tế giữa hai luồng, **không phải** bằng chứng hai luồng cùng tranh chấp khóa trên cùng một outbox `FAILED` (tình huống đó không thể xảy ra trước khi Admin requeue theo state machine hiện tại).
+- **Follow-up assertions (`concurrentRetryOutboxAndWorkerProcessOutboxBatchNeverDeadlocksOrDeletesProtectedMedia`):**
+  - Worker chạy tại `T - 10s` (`duePending` đến hạn tại `T - 5m`, trong khi `failedOutbox` được requeue tại `T` có `nextRetryAt = T > T - 10s`).
+  - Xác minh trong transaction mới:
+    - `duePendingOutbox.status == DONE`, `duePendingMedia.status == DELETED`, và `StorageProvider.deleteObject(..., duePendingMedia.getStorageKey())` được gọi đúng **1 lần**.
+    - `failedOutbox.status == PENDING`, `retryCount == 0`, `claimToken == null`, `lockedUntil == null`, `lockedBy == null`, `lastError == null`.
+    - `failedMedia.status == PENDING_DELETE` (không bị chuyển `DELETED`), và `StorageProvider.deleteObject(..., failedMedia.getStorageKey())` **không được gọi** (`never()`).
 
 ---
 
@@ -87,9 +96,9 @@ Kiểm chứng bằng Logback `ListAppender<ILoggingEvent>` trên `AdminMediaSer
 
 ## 10. Test Commands và Kết Quả Thực Tế
 
-1. `.\mvnw.cmd test "-Dtest=AdminMediaConcurrencyAndPerformanceIntegrationTest,AdminMediaControllerIntegrationTest,AdminMediaServiceIntegrationTest,AdminMediaRepositoryIntegrationTest"`
+1. `.\mvnw.cmd test "-Dtest=AdminMediaConcurrencyAndPerformanceIntegrationTest,AdminMediaControllerIntegrationTest,AdminMediaServiceIntegrationTest,AdminMediaRepositoryIntegrationTest"` *(đã chạy lại sau follow-up)*
    - Kết quả: **15 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)** (`AdminMediaConcurrencyAndPerformanceIntegrationTest`: 5/5, `AdminMediaControllerIntegrationTest`: 3/3, `AdminMediaServiceIntegrationTest`: 4/4, `AdminMediaRepositoryIntegrationTest`: 3/3).
-2. `.\mvnw.cmd test "-Dtest=MediaCleanupSafetyGateIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationIntegrationTest"`
+2. `.\mvnw.cmd test "-Dtest=MediaCleanupSafetyGateIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupAndOutboxIntegrationTest,MediaBucketReconciliationIntegrationTest"` *(từ lượt chạy trước follow-up; không sửa helper dùng chung)*
    - Kết quả: **23 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)**.
 3. Chưa chạy toàn bộ `./mvnw.cmd test` của toàn repo (chỉ chạy nhóm Admin Media + Media Lifecycle liên quan trực tiếp).
 4. `git diff --check`: xác nhận sau khi hoàn tất tài liệu.
