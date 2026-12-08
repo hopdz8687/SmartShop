@@ -156,3 +156,12 @@
 - **Trạng thái:** `READY FOR REVIEW` – `AWAITING PO REVIEW`
 - **Tóm tắt:** Bổ sung assertion chi tiết trong `AdminMediaConcurrencyAndPerformanceIntegrationTest` kiểm tra cả `duePending` (`DONE` + `DELETED` + 1 lần `deleteObject`) và `failedOutbox`/`failedMedia` (`PENDING`, `retryCount=0`, `claimToken/lockedUntil/lockedBy/lastError = null`, `PENDING_DELETE`, `never().deleteObject`), đồng thời làm rõ giới hạn concurrency theo state machine của `claimForProcessing` trong [MEDIA-CLEANUP-03.4-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-4/MEDIA-CLEANUP-03.4-VERIFICATION.md). Không sửa production code.
 - **Kiểm thử:** `AdminMediaConcurrencyAndPerformanceIntegrationTest, AdminMediaControllerIntegrationTest, AdminMediaServiceIntegrationTest, AdminMediaRepositoryIntegrationTest` — **15/15 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-04A – ADMIN MEDIA STORAGE FRONTEND AUDIT & UI DESIGN
+
+- **Trạng thái:** `READY FOR IMPLEMENTATION` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Kiểm toán stack frontend (`React 19`, `Vite 8`, `Tailwind 4`, `TanStack Query v5`, `React Router v7`, `Axios apiClient`, `Lucide React`), routing (`AppRouter.jsx`, `ProtectedRoute.jsx`), navigation (`navigationConfig.js`), và các component Admin hiện có (`AdminUsersPage.jsx`, `AdminUserModalFrame.jsx`, `components/ui/*`).
+  - Đối chiếu chi tiết 5 endpoints của `AdminMediaController` và 5 DTOs để thiết kế giao diện `/admin/media-storage` (Overview stats, Media list + detail dialog, Delete Outbox + Retry `FAILED` có confirm & xử lý `409`), cấu trúc source files dưới `features/admin/`, và kế hoạch triển khai `04.1`–`04.4`.
+- **Tài liệu:** [MEDIA-CLEANUP-04A-FRONTEND-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04a/MEDIA-CLEANUP-04A-FRONTEND-AUDIT.md)
+- **Phạm vi:** Audit & Design only; không sửa source frontend/backend, không thêm dependency, không commit/push.
