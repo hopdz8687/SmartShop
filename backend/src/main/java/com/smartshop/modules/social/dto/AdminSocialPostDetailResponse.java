@@ -29,6 +29,10 @@ public class AdminSocialPostDetailResponse {
     private final Map<SocialReactionType, Long> reactionBreakdown = Map.of();
     private final int commentCount;
     private final int shareCount;
+    private final boolean pinned;
+    private final int priorityLevel;
+    private final LocalDateTime priorityUntil;
+    private final boolean priorityActive;
     private final long pendingReportCount;
     private final long totalReportCount;
     private final LocalDateTime editedAt;
@@ -44,6 +48,12 @@ public class AdminSocialPostDetailResponse {
         long pendingReportCount,
         long totalReportCount
     ) {
+        LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        boolean isActive = post.getStatus() == SocialPostStatus.PUBLISHED
+            && post.getDeletedAt() == null
+            && (post.isPinned() || post.getPriorityLevel() > 0)
+            && (post.getPriorityUntil() == null || post.getPriorityUntil().isAfter(now));
+
         return AdminSocialPostDetailResponse.builder()
             .id(post.getId())
             .content(post.getContent())
@@ -55,6 +65,10 @@ public class AdminSocialPostDetailResponse {
             .reactionBreakdown(reactionBreakdown != null ? reactionBreakdown : Map.of())
             .commentCount(post.getCommentCount())
             .shareCount(post.getShareCount())
+            .pinned(post.isPinned())
+            .priorityLevel(post.getPriorityLevel())
+            .priorityUntil(post.getPriorityUntil())
+            .priorityActive(isActive)
             .pendingReportCount(Math.max(0L, pendingReportCount))
             .totalReportCount(Math.max(0L, totalReportCount))
             .editedAt(post.getEditedAt())

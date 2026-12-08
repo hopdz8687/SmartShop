@@ -295,25 +295,30 @@ public class SocialPostService {
         int effectivePage = resolvePage(page);
         int effectiveSize = resolveBoundedSize(size);
         PageRequest pageable = PageRequest.of(effectivePage, effectiveSize);
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        boolean applyPriority = authorUserId == null;
 
         if ("LATEST".equals(effectiveSort)) {
             Page<SocialPost> postPage = socialPostRepository.findLatestFeed(
                 SocialPostStatus.PUBLISHED,
                 authorUserId,
+                applyPriority,
+                now,
                 pageable
             );
             List<SocialPostResponse> hydrated = hydratePosts(postPage.getContent(), viewerUserId);
             return new PageImpl<>(hydrated, postPage.getPageable(), postPage.getTotalElements());
         }
 
-        LocalDateTime now = LocalDateTime.now(APP_ZONE);
         LocalDateTime cutoff = now.minusDays(socialFeedProperties.getRankedWindowDays());
         long offset = (long) effectivePage * effectiveSize;
+        int applyPriorityFlag = applyPriority ? 1 : 0;
 
         List<Long> rankedIds = socialPostRepository.findRankedPostIds(
             cutoff,
             now,
             authorUserId,
+            applyPriorityFlag,
             socialFeedProperties.getWeightReaction(),
             socialFeedProperties.getWeightComment(),
             socialFeedProperties.getWeightShare(),
@@ -321,7 +326,7 @@ public class SocialPostService {
             effectiveSize,
             offset
         );
-        long total = socialPostRepository.countRankedPosts(cutoff, authorUserId);
+        long total = socialPostRepository.countRankedPosts(cutoff, now, authorUserId, applyPriorityFlag);
         if (rankedIds.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, total);
         }

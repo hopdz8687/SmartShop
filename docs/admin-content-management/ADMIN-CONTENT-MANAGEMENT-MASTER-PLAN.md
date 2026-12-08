@@ -486,6 +486,7 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - [ ] PO phê duyệt các quyết định còn mở tại Mục 16 (mô hình Pin + Priority cho Admin Social đã được chốt; phạm vi Feed và các quyết định khác vẫn còn mở)
 - [x] `ADMIN-SOCIAL-01A` – Admin Social Backend Read APIs (`AWAITING PO REVIEW`)
 - [ ] `ADMIN-SOCIAL-01B` – Admin Social Backend Write APIs (delete, priority - chờ PO duyệt)
+  - [x] Đã triển khai Backend `ADMIN-SOCIAL-01B` (`AWAITING PO REVIEW`)
 - [x] `ADMIN-SOCIAL-02` – Admin Social Frontend (Read-only Posts Management – `AWAITING PO REVIEW`)
 - [ ] `ADMIN-SOCIAL-03` – Admin Social Integration & Verification
 - [ ] `ADMIN-PRODUCT-01` – Admin Product & Review Backend

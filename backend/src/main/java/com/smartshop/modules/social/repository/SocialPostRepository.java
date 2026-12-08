@@ -82,11 +82,17 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
         WHERE sp.status = :status
           AND sp.deletedAt IS NULL
           AND (:authorUserId IS NULL OR sp.authorUser.id = :authorUserId)
-        ORDER BY sp.createdAt DESC, sp.id DESC
+        ORDER BY
+          CASE WHEN :applyPriority = true AND sp.pinned = true AND (sp.priorityUntil IS NULL OR sp.priorityUntil > :now) THEN 1 ELSE 0 END DESC,
+          CASE WHEN :applyPriority = true AND sp.priorityLevel > 0 AND (sp.priorityUntil IS NULL OR sp.priorityUntil > :now) THEN sp.priorityLevel ELSE 0 END DESC,
+          sp.createdAt DESC,
+          sp.id DESC
         """)
     Page<SocialPost> findLatestFeed(
         @Param("status") SocialPostStatus status,
         @Param("authorUserId") Long authorUserId,
+        @Param("applyPriority") boolean applyPriority,
+        @Param("now") LocalDateTime now,
         Pageable pageable
     );
 
@@ -96,9 +102,18 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
             FROM social_posts sp
             WHERE sp.status = 'PUBLISHED'
               AND sp.deleted_at IS NULL
-              AND sp.created_at >= :cutoff
+              AND (
+                  sp.created_at >= :cutoff
+                  OR (
+                      :applyPriority = 1
+                      AND (sp.is_pinned = 1 OR sp.priority_level > 0)
+                      AND (sp.priority_until IS NULL OR sp.priority_until > :now)
+                  )
+              )
               AND (:authorUserId IS NULL OR sp.author_user_id = :authorUserId)
             ORDER BY
+              CASE WHEN :applyPriority = 1 AND sp.is_pinned = 1 AND (sp.priority_until IS NULL OR sp.priority_until > :now) THEN 1 ELSE 0 END DESC,
+              CASE WHEN :applyPriority = 1 AND sp.priority_level > 0 AND (sp.priority_until IS NULL OR sp.priority_until > :now) THEN sp.priority_level ELSE 0 END DESC,
               (1.0 + (:wReaction * COALESCE(sp.reaction_count, 0))
                    + (:wComment * COALESCE(sp.comment_count, 0))
                    + (:wShare * COALESCE(sp.share_count, 0)))
@@ -113,6 +128,7 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
         @Param("cutoff") LocalDateTime cutoff,
         @Param("now") LocalDateTime now,
         @Param("authorUserId") Long authorUserId,
+        @Param("applyPriority") int applyPriority,
         @Param("wReaction") double wReaction,
         @Param("wComment") double wComment,
         @Param("wShare") double wShare,
@@ -127,14 +143,23 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
             FROM social_posts sp
             WHERE sp.status = 'PUBLISHED'
               AND sp.deleted_at IS NULL
-              AND sp.created_at >= :cutoff
+              AND (
+                  sp.created_at >= :cutoff
+                  OR (
+                      :applyPriority = 1
+                      AND (sp.is_pinned = 1 OR sp.priority_level > 0)
+                      AND (sp.priority_until IS NULL OR sp.priority_until > :now)
+                  )
+              )
               AND (:authorUserId IS NULL OR sp.author_user_id = :authorUserId)
             """,
         nativeQuery = true
     )
     long countRankedPosts(
         @Param("cutoff") LocalDateTime cutoff,
-        @Param("authorUserId") Long authorUserId
+        @Param("now") LocalDateTime now,
+        @Param("authorUserId") Long authorUserId,
+        @Param("applyPriority") int applyPriority
     );
 
     @EntityGraph(attributePaths = {"authorUser"})

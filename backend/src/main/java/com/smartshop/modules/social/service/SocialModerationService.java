@@ -2,6 +2,9 @@ package com.smartshop.modules.social.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.social.dto.AdminSocialPostPriorityResponse;
 import com.smartshop.modules.social.dto.AdminSocialReportResponse;
 import com.smartshop.modules.social.dto.CreateSocialReportRequest;
 import com.smartshop.modules.social.dto.HandleSocialReportRequest;
@@ -11,6 +14,8 @@ import com.smartshop.modules.social.dto.SocialModerationLogResponse;
 import com.smartshop.modules.social.dto.SocialReportHandleAction;
 import com.smartshop.modules.social.dto.SocialReportResponse;
 import com.smartshop.modules.social.dto.SocialReportTargetPreview;
+import com.smartshop.modules.social.dto.UpdateSocialPostPinRequest;
+import com.smartshop.modules.social.dto.UpdateSocialPostPriorityRequest;
 import com.smartshop.modules.social.entity.SocialComment;
 import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialModerationAction;
@@ -58,19 +63,22 @@ public class SocialModerationService {
     private final SocialPostRepository socialPostRepository;
     private final SocialCommentRepository socialCommentRepository;
     private final UserRepository userRepository;
+    private final MediaLinkService mediaLinkService;
 
     public SocialModerationService(
         SocialReportRepository socialReportRepository,
         SocialModerationLogRepository socialModerationLogRepository,
         SocialPostRepository socialPostRepository,
         SocialCommentRepository socialCommentRepository,
-        UserRepository userRepository
+        UserRepository userRepository,
+        MediaLinkService mediaLinkService
     ) {
         this.socialReportRepository = socialReportRepository;
         this.socialModerationLogRepository = socialModerationLogRepository;
         this.socialPostRepository = socialPostRepository;
         this.socialCommentRepository = socialCommentRepository;
         this.userRepository = userRepository;
+        this.mediaLinkService = mediaLinkService;
     }
 
     @Transactional
@@ -820,6 +828,363 @@ public class SocialModerationService {
             }
         }
         return restorable;
+    }
+
+    @Transactional
+    public SocialModerationLogResponse adminDeletePost(Long adminUserId, Long postId, String reason) {
+        User admin = requireActiveUser(adminUserId);
+        if (postId == null || postId <= 0) {
+            throw new ResourceNotFoundException("POST_NOT_FOUND", "Post not found");
+        }
+        String normalizedReason = normalizeOptionalText(
+            reason,
+            "MODERATION_NOTE_TOO_LONG",
+            "Moderation reason must not exceed " + MAX_NOTE_LENGTH + " characters"
+        );
+
+        SocialPost post = socialPostRepository.lockByIdForUpdate(postId)
+            .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
+
+        if (post.getStatus() == SocialPostStatus.DELETED || post.getDeletedAt() != null) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "POST_ALREADY_DELETED",
+                "Post has already been deleted"
+            );
+        }
+
+        // Standard lock order: social_posts -> social_comments (id ASC) -> media_files (id ASC).
+        List<Long> commentIds = socialCommentRepository.lockIdsByPostIdOrderByIdAsc(postId);
+
+        // Detach post and comment media via MediaLinkService BEFORE transitioning status to DELETED.
+        mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_POST, List.of(postId));
+        if (!commentIds.isEmpty()) {
+            mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_COMMENT, commentIds);
+        }
+
+        String statusBefore = post.getStatus().name();
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        post.setStatus(SocialPostStatus.DELETED);
+        post.setDeletedAt(now);
+        post.setPinned(false);
+        post.setPriorityLevel(0);
+        post.setPriorityUntil(null);
+        socialPostRepository.saveAndFlush(post);
+
+        SocialModerationLog log = socialModerationLogRepository.saveAndFlush(SocialModerationLog.builder()
+            .targetType(SocialTargetType.POST)
+            .targetId(post.getId())
+            .targetAuthorUser(post.getAuthorUser())
+            .report(null)
+            .actorUser(admin)
+            .action(SocialModerationAction.ADMIN_DELETE_POST)
+            .statusBefore(statusBefore)
+            .statusAfter(SocialPostStatus.DELETED.name())
+            .reason(normalizedReason)
+            .build());
+
+        return SocialModerationLogResponse.from(log, admin.getFullName(), post.getAuthorUser().getFullName());
+    }
+
+    @Transactional
+    public SocialModerationLogResponse adminDeleteComment(Long adminUserId, Long commentId, String reason) {
+        User admin = requireActiveUser(adminUserId);
+        if (commentId == null || commentId <= 0) {
+            throw new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found");
+        }
+        String normalizedReason = normalizeOptionalText(
+            reason,
+            "MODERATION_NOTE_TOO_LONG",
+            "Moderation reason must not exceed " + MAX_NOTE_LENGTH + " characters"
+        );
+
+        SocialCommentTargetProjection commentInfo = socialCommentRepository.findTargetInfoById(commentId)
+            .orElseThrow(() -> new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found"));
+
+        SocialPost post = socialPostRepository.lockByIdForUpdate(commentInfo.getPostId())
+            .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
+
+        Long effectiveRootId = commentInfo.getRootCommentId() != null
+            ? commentInfo.getRootCommentId()
+            : commentInfo.getId();
+        List<SocialComment> lockedTree = socialCommentRepository.lockRootTreeByIdAsc(effectiveRootId);
+
+        SocialComment target = findInTree(lockedTree, commentId);
+        if (target == null) {
+            throw new ResourceNotFoundException("COMMENT_NOT_FOUND", "Comment not found");
+        }
+
+        if (post.getStatus() == SocialPostStatus.DELETED || post.getDeletedAt() != null) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "POST_ALREADY_DELETED",
+                "Cannot delete comments on a deleted post"
+            );
+        }
+        if (target.getStatus() == SocialCommentStatus.DELETED) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "COMMENT_ALREADY_DELETED",
+                "Comment has already been deleted"
+            );
+        }
+
+        List<SocialComment> toDelete = collectSubtreeNotDeleted(lockedTree, target);
+        List<Long> deletedCommentIds = toDelete.stream().map(SocialComment::getId).toList();
+
+        int visibleDeletedCount = 0;
+        for (SocialComment node : toDelete) {
+            if (node.getStatus() == SocialCommentStatus.VISIBLE) {
+                visibleDeletedCount++;
+            }
+        }
+
+        mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_COMMENT, deletedCommentIds);
+
+        String statusBefore = target.getStatus().name();
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        for (SocialComment node : toDelete) {
+            node.setStatus(SocialCommentStatus.DELETED);
+            node.setHiddenByLogId(null);
+            node.setDeletedAt(now);
+        }
+        socialCommentRepository.saveAllAndFlush(toDelete);
+
+        if (visibleDeletedCount > 0) {
+            post.setCommentCount(Math.max(0, post.getCommentCount() - visibleDeletedCount));
+            socialPostRepository.saveAndFlush(post);
+        }
+
+        SocialModerationLog log = socialModerationLogRepository.saveAndFlush(SocialModerationLog.builder()
+            .targetType(SocialTargetType.COMMENT)
+            .targetId(target.getId())
+            .targetAuthorUser(target.getAuthorUser())
+            .report(null)
+            .actorUser(admin)
+            .action(SocialModerationAction.ADMIN_DELETE_COMMENT)
+            .statusBefore(statusBefore)
+            .statusAfter(SocialCommentStatus.DELETED.name())
+            .reason(normalizedReason)
+            .build());
+
+        return SocialModerationLogResponse.from(log, admin.getFullName(), target.getAuthorUser().getFullName());
+    }
+
+    @Transactional
+    public AdminSocialPostPriorityResponse updatePostPin(
+        Long adminUserId,
+        Long postId,
+        UpdateSocialPostPinRequest request
+    ) {
+        User admin = requireActiveUser(adminUserId);
+        if (request == null || request.getPinned() == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "pinned is required");
+        }
+        SocialPost post = lockModifiablePostForPriority(postId, request.getPinned());
+        boolean nextPinned = Boolean.TRUE.equals(request.getPinned());
+        LocalDateTime nextUntil = Boolean.TRUE.equals(request.getClearPriorityUntil())
+            ? null
+            : (request.getPriorityUntil() != null ? request.getPriorityUntil() : post.getPriorityUntil());
+
+        SocialModerationAction action = nextPinned
+            ? SocialModerationAction.PIN_POST
+            : SocialModerationAction.UNPIN_POST;
+
+        return applyPriorityUpdate(
+            admin,
+            post,
+            nextPinned,
+            post.getPriorityLevel(),
+            nextUntil,
+            action,
+            request.getReason()
+        );
+    }
+
+    @Transactional
+    public AdminSocialPostPriorityResponse updatePostPriority(
+        Long adminUserId,
+        Long postId,
+        UpdateSocialPostPriorityRequest request
+    ) {
+        User admin = requireActiveUser(adminUserId);
+        if (request == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Priority update request is required");
+        }
+        if (request.getPriorityLevel() != null
+            && (request.getPriorityLevel() < 0 || request.getPriorityLevel() > 1000)) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_PRIORITY_LEVEL",
+                "priorityLevel must be between 0 and 1000"
+            );
+        }
+
+        boolean enablingPriority = Boolean.TRUE.equals(request.getPinned())
+            || (request.getPriorityLevel() != null && request.getPriorityLevel() > 0);
+        SocialPost post = lockModifiablePostForPriority(postId, enablingPriority);
+
+        boolean nextPinned = request.getPinned() != null ? request.getPinned() : post.isPinned();
+        int nextLevel = request.getPriorityLevel() != null ? request.getPriorityLevel() : post.getPriorityLevel();
+        LocalDateTime nextUntil = Boolean.TRUE.equals(request.getClearPriorityUntil())
+            ? null
+            : (request.getPriorityUntil() != null ? request.getPriorityUntil() : post.getPriorityUntil());
+
+        return applyPriorityUpdate(
+            admin,
+            post,
+            nextPinned,
+            nextLevel,
+            nextUntil,
+            SocialModerationAction.UPDATE_PRIORITY,
+            request.getReason()
+        );
+    }
+
+    @Transactional
+    public AdminSocialPostPriorityResponse resetPostPriority(Long adminUserId, Long postId, String reason) {
+        User admin = requireActiveUser(adminUserId);
+        SocialPost post = lockModifiablePostForPriority(postId, false);
+        return applyPriorityUpdate(
+            admin,
+            post,
+            false,
+            0,
+            null,
+            SocialModerationAction.RESET_PRIORITY,
+            reason
+        );
+    }
+
+    private SocialPost lockModifiablePostForPriority(Long postId, boolean enablingPriority) {
+        if (postId == null || postId <= 0) {
+            throw new ResourceNotFoundException("POST_NOT_FOUND", "Post not found");
+        }
+        SocialPost post = socialPostRepository.lockByIdForUpdate(postId)
+            .orElseThrow(() -> new ResourceNotFoundException("POST_NOT_FOUND", "Post not found"));
+
+        if (post.getStatus() == SocialPostStatus.DELETED || post.getDeletedAt() != null) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "POST_ALREADY_DELETED",
+                "Cannot modify pin or priority on a deleted post"
+            );
+        }
+        if (enablingPriority && post.getStatus() == SocialPostStatus.HIDDEN) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "POST_HIDDEN_CANNOT_PRIORITIZE",
+                "Cannot pin or prioritize a hidden post"
+            );
+        }
+        return post;
+    }
+
+    private AdminSocialPostPriorityResponse applyPriorityUpdate(
+        User admin,
+        SocialPost post,
+        boolean nextPinned,
+        int nextLevel,
+        LocalDateTime nextUntil,
+        SocialModerationAction action,
+        String rawReason
+    ) {
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        if (nextUntil != null && !nextUntil.isAfter(now)) {
+            throw new BusinessException(
+                HttpStatus.BAD_REQUEST,
+                "INVALID_PRIORITY_UNTIL",
+                "priorityUntil must be in the future"
+            );
+        }
+        String normalizedReason = normalizeOptionalText(
+            rawReason,
+            "MODERATION_NOTE_TOO_LONG",
+            "Moderation reason must not exceed " + MAX_NOTE_LENGTH + " characters"
+        );
+
+        boolean oldPinned = post.isPinned();
+        int oldLevel = post.getPriorityLevel();
+        LocalDateTime oldUntil = post.getPriorityUntil();
+
+        post.setPinned(nextPinned);
+        post.setPriorityLevel(nextLevel);
+        post.setPriorityUntil(nextUntil);
+        post.setPriorityUpdatedAt(now);
+        post.setPriorityUpdatedBy(admin);
+        SocialPost saved = socialPostRepository.saveAndFlush(post);
+
+        String auditReason = buildPriorityAuditReason(
+            oldPinned, oldLevel, oldUntil,
+            nextPinned, nextLevel, nextUntil,
+            normalizedReason
+        );
+
+        socialModerationLogRepository.saveAndFlush(SocialModerationLog.builder()
+            .targetType(SocialTargetType.POST)
+            .targetId(saved.getId())
+            .targetAuthorUser(saved.getAuthorUser())
+            .report(null)
+            .actorUser(admin)
+            .action(action)
+            .statusBefore(saved.getStatus().name())
+            .statusAfter(saved.getStatus().name())
+            .reason(auditReason)
+            .build());
+
+        return AdminSocialPostPriorityResponse.from(saved);
+    }
+
+    private String buildPriorityAuditReason(
+        boolean oldPinned,
+        int oldLevel,
+        LocalDateTime oldUntil,
+        boolean newPinned,
+        int newLevel,
+        LocalDateTime newUntil,
+        String userReason
+    ) {
+        String stateChange = String.format(
+            "before[pinned=%s,level=%d,until=%s] -> after[pinned=%s,level=%d,until=%s]",
+            oldPinned,
+            oldLevel,
+            oldUntil != null ? oldUntil.toString() : "NULL",
+            newPinned,
+            newLevel,
+            newUntil != null ? newUntil.toString() : "NULL"
+        );
+        String combined = userReason != null ? stateChange + " | " + userReason : stateChange;
+        return combined.length() <= MAX_NOTE_LENGTH ? combined : combined.substring(0, MAX_NOTE_LENGTH);
+    }
+
+    private List<SocialComment> collectSubtreeNotDeleted(List<SocialComment> tree, SocialComment target) {
+        Map<Long, List<SocialComment>> childrenByParent = new HashMap<>();
+        for (SocialComment node : tree) {
+            if (node.getParentCommentId() != null) {
+                childrenByParent
+                    .computeIfAbsent(node.getParentCommentId(), ignored -> new ArrayList<>())
+                    .add(node);
+            }
+        }
+        List<SocialComment> collected = new ArrayList<>();
+        if (target.getStatus() != SocialCommentStatus.DELETED) {
+            collected.add(target);
+        }
+        Deque<Long> queue = new ArrayDeque<>();
+        queue.add(target.getId());
+        while (!queue.isEmpty()) {
+            Long parentId = queue.poll();
+            List<SocialComment> children = childrenByParent.get(parentId);
+            if (children != null) {
+                for (SocialComment child : children) {
+                    if (!child.getId().equals(target.getId()) && child.getStatus() != SocialCommentStatus.DELETED) {
+                        collected.add(child);
+                        queue.add(child.getId());
+                    }
+                }
+            }
+        }
+        return collected;
     }
 
     private User requireActiveUser(Long userId) {

@@ -296,3 +296,15 @@
 - **Tóm tắt công việc đã làm:**
   - Đồng bộ Mục 17 (Roadmap & sơ đồ dependency) và Mục 18 (Tiêu chí nghiệm thu) trong [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md) theo 4 task thực tế: `ADMIN-SOCIAL-01A` (Read APIs - đã hoàn thành), `ADMIN-SOCIAL-01B` (Write APIs Delete & Pin/Priority - chưa triển khai), `ADMIN-SOCIAL-02` (Frontend Read-only Posts Management - đã triển khai, chờ PO review), `ADMIN-SOCIAL-03` (Integration & Browser/E2E Verification - chưa triển khai).
   - Giữ nguyên các quyết định PO đã chốt và các quyết định còn mở tại Mục 16; không sửa source code, API, DB hoặc migration.
+
+
+## 2026-12-08 – TASK ADMIN-SOCIAL-01B – BACKEND WRITE APIs (ADMIN DELETE + PIN/PRIORITY)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo Flyway migration [V24__add_social_post_pin_priority.sql](file:///c:/Projects/SmartShop/backend/src/main/resources/db/migration/V24__add_social_post_pin_priority.sql) bổ sung `is_pinned`, `priority_level`, `priority_until`, `priority_updated_at`, `priority_updated_by` và index `idx_social_posts_feed_priority`.
+  - Mở rộng `SocialModerationAction` (`ADMIN_DELETE_POST`, `ADMIN_DELETE_COMMENT`, `PIN_POST`, `UNPIN_POST`, `UPDATE_PRIORITY`, `RESET_PRIORITY`), `SocialPost`, `AdminSocialPostSummaryResponse`, `AdminSocialPostDetailResponse`, cùng các DTO mới (`AdminDeleteSocialRequest`, `UpdateSocialPostPinRequest`, `UpdateSocialPostPriorityRequest`, `AdminSocialPostPriorityResponse`).
+  - Triển khai 5 endpoint write mới trong [AdminSocialModerationController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/AdminSocialModerationController.java) và [SocialModerationService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialModerationService.java) (tích hợp `MediaLinkService.detachAllMediaForCascadeCleanup`, bảo tồn reports/logs, khóa đồng thời).
+  - Tích hợp Pin/Priority vào `RANKED` & `LATEST` trong [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) và [SocialPostService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/SocialPostService.java) (không áp dụng cho Profile feed).
+  - Tạo [AdminSocialWriteIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialWriteIntegrationTest.java) và chạy toàn bộ `*Social*IntegrationTest`: **69/69 pass**.
+- **Tài liệu:** [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md)
