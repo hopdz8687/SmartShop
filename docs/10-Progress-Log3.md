@@ -132,3 +132,12 @@
   - Bổ sung `AdminMediaServiceIntegrationTest` bao phủ các kịch bản đọc, retry, bảo toàn lease `PROCESSING`, rollback và audit log after-commit.
 - **Tài liệu:** [MEDIA-CLEANUP-03.2-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-2/MEDIA-CLEANUP-03.2-IMPLEMENTATION.md)
 - **Kiểm thử:** `AdminMediaServiceIntegrationTest, AdminMediaRepositoryIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **13/13 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-03.3 – ADMIN MEDIA CONTROLLER
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo `AdminMediaController` (`/api/v1/admin/media`, `@PreAuthorize("hasRole('ADMIN')")`) với đúng 5 endpoints (`stats`, `media`, `media/{mediaId}`, `outbox`, `outbox/{outboxId}/retry`), validation `page >= 0`, `1 <= size <= 100`, positive ID, keyword length, và sort whitelist (`INVALID_SORT_FIELD`).
+  - Tạo `AdminMediaControllerIntegrationTest` kiểm chứng 401/403/200, filter/pagination/sort/enum validation, ẩn `uploadToken`/`claimToken`/`signedUrl`, `404`/`409`, bảo toàn lease `PROCESSING`, và lấy `adminUserId` từ JWT principal.
+- **Tài liệu:** [MEDIA-CLEANUP-03.3-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-3/MEDIA-CLEANUP-03.3-IMPLEMENTATION.md)
+- **Kiểm thử:** `AdminMediaControllerIntegrationTest, AdminMediaServiceIntegrationTest` — **7/7 pass (`BUILD SUCCESS`)**.
