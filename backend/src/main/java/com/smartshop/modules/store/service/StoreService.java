@@ -156,6 +156,13 @@ public class StoreService {
             boolean alreadyLinked = existingLogoLinks.stream()
                 .anyMatch(link -> link.getMedia().getId().equals(targetMedia.getId()));
             if (alreadyLinked) {
+                List<Long> staleLogoMediaIds = existingLogoLinks.stream()
+                    .map(link -> link.getMedia().getId())
+                    .filter(id -> !id.equals(targetMedia.getId()))
+                    .toList();
+                if (!staleLogoMediaIds.isEmpty()) {
+                    mediaLinkService.detachMedia(sellerUserId, MediaEntityType.STORE, store.getId(), staleLogoMediaIds);
+                }
                 return;
             }
 

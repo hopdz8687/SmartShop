@@ -353,6 +353,84 @@ class SellerStoreLogoIntegrationTest {
         verify(storageProvider, never()).deleteObject(any(), anyString());
     }
 
+    @Test
+    void legacyUpdateMyStoreDetachesStaleStoreLogoLinksWhenTargetMediaAlreadyLinked() throws Exception {
+        MediaFile logoA = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.ATTACHED);
+        MediaFile logoB = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.ATTACHED);
+        MediaFile storeCover = createImageMedia(seller, MediaPurpose.STORE_COVER, MediaStatus.ATTACHED);
+
+        String urlA = "https://cdn.smartshop.test/" + logoA.getStorageKey();
+        String urlB = "https://cdn.smartshop.test/" + logoB.getStorageKey();
+        store.setLogoUrl(urlA);
+        storeRepository.saveAndFlush(store);
+
+        mediaLinkRepository.saveAllAndFlush(List.of(
+            MediaLink.builder().media(logoA).entityType(MediaEntityType.STORE).entityId(store.getId()).displayOrder(0).build(),
+            MediaLink.builder().media(logoB).entityType(MediaEntityType.STORE).entityId(store.getId()).displayOrder(1).build(),
+            MediaLink.builder().media(storeCover).entityType(MediaEntityType.STORE).entityId(store.getId()).displayOrder(0).build()
+        ));
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Store With Stale Logo",
+                    "logoUrl", urlB
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").value(urlB));
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isEqualTo(urlB);
+        assertThat(mediaLinkRepository.existsByMediaId(logoB.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(logoB.getId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(logoB.getId())).isFalse();
+
+        assertThat(mediaLinkRepository.existsByMediaId(logoA.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(logoA.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(logoA.getId())).isTrue();
+
+        List<MediaLink> remainingLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.STORE,
+            store.getId()
+        );
+        assertThat(remainingLinks).extracting(link -> link.getMedia().getId())
+            .containsExactlyInAnyOrder(logoB.getId(), storeCover.getId());
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
+    @Test
+    void legacyUpdateMyStoreRejectsInvalidMediaStatusAndRollsBackWithoutDetachingOldLogo() throws Exception {
+        MediaFile oldLogo = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.PENDING_ATTACH);
+        String oldUrl = "https://cdn.smartshop.test/" + oldLogo.getStorageKey();
+
+        mockMvc.perform(put("/api/v1/seller/stores/me/logo")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", oldLogo.getId()))))
+            .andExpect(status().isOk());
+
+        MediaFile uploadingLogo = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.UPLOADING);
+        String uploadingUrl = "https://cdn.smartshop.test/" + uploadingLogo.getStorageKey();
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Rollback Store",
+                    "logoUrl", uploadingUrl
+                ))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_INVALID_STATUS"));
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isEqualTo(oldUrl);
+        assertThat(mediaLinkRepository.existsByMediaId(oldLogo.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(oldLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(oldLogo.getId())).isFalse();
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
     private User createUserWithRole(String roleName, String fullName) {
         Role role = roleRepository.findByName(roleName).orElseThrow();
         User user = User.builder()

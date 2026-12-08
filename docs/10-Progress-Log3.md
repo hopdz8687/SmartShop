@@ -44,3 +44,12 @@
   - Bổ sung integration tests trong `SellerStoreLogoIntegrationTest`.
 - **Tài liệu:** [MEDIA-CLEANUP-02B-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02B-IMPLEMENTATION.md)
 - **Kiểm thử:** `SellerStoreLogoIntegrationTest, StoreAndSellerIntegrationTest, PublicStorefrontIntegrationTest, MediaLinkServiceIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **49/49 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – FOLLOW-UP REVIEW – MEDIA-CLEANUP-02B
+
+- **Trạng thái:** `AWAITING REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật `StoreService.synchronizeLegacyStoreLogo` tại nhánh `alreadyLinked`: không attach trùng `targetMedia`, nhưng vẫn tìm và detach các `STORE_LOGO` links dư thừa khác (`id != targetMedia.getId()`) qua `MediaLinkService.detachMedia(...)`, bảo toàn `STORE_COVER`.
+  - Bổ sung 2 integration tests trong `SellerStoreLogoIntegrationTest`: tái hiện 2 `STORE_LOGO` links và detach link cũ dư thừa; kiểm tra từ chối trạng thái `UPLOADING` không hợp lệ và rollback giữ nguyên logo cũ.
+  - Cập nhật mục Locking & Transaction trong [MEDIA-CLEANUP-02B-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02B-IMPLEMENTATION.md) phản ánh đúng 2 bước khóa tách biệt (`detachMedia` rồi `attachMedia`) và đánh giá an toàn deadlock qua khóa `stores` đầu tiên.
+- **Kiểm thử:** `SellerStoreLogoIntegrationTest, StoreAndSellerIntegrationTest, PublicStorefrontIntegrationTest, MediaLinkServiceIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **51/51 pass (`BUILD SUCCESS`)**.

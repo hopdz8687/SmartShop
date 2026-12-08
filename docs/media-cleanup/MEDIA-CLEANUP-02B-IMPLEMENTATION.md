@@ -48,8 +48,8 @@ Khi seller cập nhật hoặc xóa logo cửa hàng qua endpoint legacy `PUT /a
 - **Trường hợp A – Logo không thay đổi (`Objects.equals(oldLogoUrl, newLogoUrl)`):** Không truy vấn hay mutate `media_links`, `media_files`, hoặc `media_delete_outbox`.
 - **Trường hợp B – Thay logo R2 bằng logo R2 khác (`extractStorageKeyIfManagedPublicUrl(newLogoUrl) != null`):**
   - Tìm `MediaFile` theo `storageKey`; kiểm tra tồn tại (`404 MEDIA_NOT_FOUND`), quyền sở hữu (`403 ACCESS_DENIED`), `purpose == STORE_LOGO` (`400 MEDIA_PURPOSE_ENTITY_MISMATCH`), và chưa attach cho entity khác (`409 MEDIA_ALREADY_ATTACHED`) **trước** khi detach logo cũ.
-  - Detach các `MediaLink` cũ có `purpose == STORE_LOGO` qua `mediaLinkService.detachMedia(...)` (không chạm `STORE_COVER`).
-  - Attach `targetMedia` qua `mediaLinkService.attachMedia(...)`.
+  - Kiểm tra nếu `targetMedia` đã liên kết (`alreadyLinked`): không attach trùng, nhưng vẫn lọc và gọi `mediaLinkService.detachMedia(...)` để gỡ các `STORE_LOGO` links dư thừa khác (`id != targetMedia.getId()`), tuyệt đối không chạm `STORE_COVER`.
+  - Nếu chưa liên kết với Store hiện tại: detach các `MediaLink` cũ có `purpose == STORE_LOGO` qua `mediaLinkService.detachMedia(...)` (không chạm `STORE_COVER`), sau đó attach `targetMedia` qua `mediaLinkService.attachMedia(...)`.
 - **Trường hợp C – Xóa logo (`newLogoUrl == null`):** Detach `MediaLink (STORE, STORE_LOGO)` cũ qua `mediaLinkService.detachMedia(...)` và đặt `store.setLogoUrl(null)`.
 - **Trường hợp D – Logo là external URL (`extractStorageKeyIfManagedPublicUrl(newLogoUrl) == null`):** Detach `MediaLink (STORE, STORE_LOGO)` cũ (nếu có), lưu external URL vào `stores.logo_url`, tuyệt đối không tạo `media_links` giả hay đưa external URL vào `media_delete_outbox`.
 - **Trường hợp E – Logo mới không hợp lệ:** Từ chối trước khi detach logo cũ; toàn bộ `@Transactional` rollback giữ nguyên `stores.logo_url` và `media_links` cũ.
@@ -58,11 +58,17 @@ Khi seller cập nhật hoặc xóa logo cửa hàng qua endpoint legacy `PUT /a
 
 ## 5. Locking và Transaction
 
-Thứ tự khóa trong cả `StoreService.updateMyStore` và `StoreService.updateMyStoreMedia`:
-1. `stores`: `storeRepository.lockByIdForUpdate(storeId)` (`SELECT * FROM stores WHERE id = :id FOR UPDATE`).
-2. `media_files`: khóa theo `id ASC FOR UPDATE` bên trong `MediaLinkService.detachMedia` / `attachMedia`.
+Thứ tự khóa thực tế trong `StoreService.updateMyStore` (`@Transactional`) → `synchronizeLegacyStoreLogo`:
+1. Khóa bản ghi `Store`: `storeRepository.lockByIdForUpdate(storeId)` (`SELECT * FROM stores WHERE id = :id FOR UPDATE`).
+2. Kiểm tra `targetMedia` (nếu là managed R2 URL): đọc `MediaFile`, xác thực quyền sở hữu, `purpose == STORE_LOGO`, và `existsByMediaId`.
+3. Gọi `mediaLinkService.detachMedia(...)` (bên trong khóa lại `stores` cùng transaction, sau đó khóa các `media_files` **cũ** theo `id ASC FOR UPDATE`).
+4. Gọi `mediaLinkService.attachMedia(...)` (bên trong khóa lại `stores` cùng transaction, sau đó khóa `media_files` **mới** theo `id ASC FOR UPDATE`).
 
-Hai endpoint dùng chung hoàn toàn một thứ tự khóa (`stores` → `media_files`), ngăn chặn deadlock và race condition cập nhật chéo giữa `PUT /api/v1/seller/stores/me` và `PUT /api/v1/seller/stores/me/logo`.
+**Đánh giá khả năng deadlock:**
+- Bước 3 (`detachMedia`) và Bước 4 (`attachMedia`) khóa `media_files` cũ và `media_files` mới thành **hai bước tách biệt** (không gộp chung một lần `ORDER BY id ASC` cho cả cũ và mới).
+- Tuy nhiên, **không xảy ra deadlock** giữa `updateMyStore`, `updateMyStoreMedia`, và các thao tác `MediaLinkService` trên `STORE` vì:
+  1. Mọi luồng cập nhật media của Store đều phải lấy khóa bi quan `stores` (`lockByIdForUpdate(storeId)`) **đầu tiên** trước khi khóa bất kỳ `media_files` nào, nên các request đồng thời trên cùng một Store được tuần tự hóa hoàn toàn tại `stores`.
+  2. Các Store khác nhau sở hữu các `MediaFile` tách biệt (ràng buộc `owner` + `MEDIA_ALREADY_ATTACHED`), nên không có hai Store cùng khóa chéo cặp `media_files`.
 
 ---
 
@@ -71,7 +77,7 @@ Hai endpoint dùng chung hoàn toàn một thứ tự khóa (`stores` → `media
 Lệnh đã chạy:
 `.\mvnw.cmd test "-Dtest=SellerStoreLogoIntegrationTest,StoreAndSellerIntegrationTest,PublicStorefrontIntegrationTest,MediaLinkServiceIntegrationTest,MediaCleanupSafetyGateIntegrationTest"`
 
-- Kết quả: **49 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)**.
+- Kết quả: **51 tests run, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`)**.
 - `git diff --check`: xác nhận sau khi hoàn tất tài liệu.
 
 ---
