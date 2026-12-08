@@ -228,3 +228,13 @@
   - Cập nhật [AdminMediaStoragePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/pages/AdminMediaStoragePage.jsx) bổ sung Tabs chuyển đổi giữa `Tổng quan & Danh sách Media` và `Hàng đợi xóa (Delete Outbox)`, giữ nguyên Dashboard/List/Detail của `04.2`.
 - **Tài liệu:** [MEDIA-CLEANUP-04.3-ADMIN-MEDIA-OUTBOX-RETRY.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-3/MEDIA-CLEANUP-04.3-ADMIN-MEDIA-OUTBOX-RETRY.md)
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.02s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa đăng ký trong `04.3`.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-04.4 – ADMIN MEDIA ROUTE & NAVIGATION INTEGRATION
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx): import `AdminMediaStoragePage` và đăng ký route `/admin/media-storage` trong nhóm `<ProtectedRoute allowedRoles={['ADMIN']} />` (không tạo alias `/admin/media`).
+  - Cập nhật [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js): thêm mục `Quản lý Media` (`/admin/media-storage`, icon `HardDrive`) vào nhóm `admin` trong `if (isAdmin)` của `buildNavigationGroups()`.
+  - Kiểm tra `AdminMediaStoragePage.jsx` đã có sẵn `AppShell`, giữ nguyên 2 tabs Media/Outbox và `AdminMediaDetailDialog`.
+- **Tài liệu:** [MEDIA-CLEANUP-04.4-ROUTE-NAVIGATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-4/MEDIA-CLEANUP-04.4-ROUTE-NAVIGATION.md)
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ 3412 modules transformed.`, `✓ built in 2.12s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.

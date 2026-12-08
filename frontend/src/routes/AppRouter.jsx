@@ -50,6 +50,7 @@ import { AdminReturnDetailPage } from '@/features/returns/pages/AdminReturnDetai
 import { AdminReconciliationPage } from '@/features/payment/pages/AdminReconciliationPage'
 import { AdminReconciliationDetailPage } from '@/features/payment/pages/AdminReconciliationDetailPage'
 import { AdminUsersPage } from '@/features/admin/pages/AdminUsersPage'
+import { AdminMediaStoragePage } from '@/features/admin/pages/AdminMediaStoragePage'
 import { VnPayReturnPage } from '@/features/payment/pages/VnPayReturnPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
 import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
@@ -131,6 +132,7 @@ export function AppRouter() {
           <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />
           <Route path="/admin/reviews" element={<AdminReviewModerationPage />} />
           <Route path="/admin/social" element={<AdminSocialModerationPage />} />
+          <Route path="/admin/media-storage" element={<AdminMediaStoragePage />} />
           <Route
             path="/admin/seller-applications"
             element={<AdminSellerApplicationsPage />}

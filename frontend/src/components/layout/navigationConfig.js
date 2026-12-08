@@ -5,6 +5,7 @@ import {
   FileText,
   Film,
   FolderTree,
+  HardDrive,
   MapPin,
   MessageSquare,
   Newspaper,
@@ -107,6 +108,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
         { to: '/admin/returns', label: 'Đổi trả', icon: RotateCcw },
         { to: '/admin/reviews', label: 'Kiểm duyệt đánh giá', icon: ShieldAlert },
         { to: '/admin/social', label: 'Kiểm duyệt Social', icon: ShieldAlert },
+        { to: '/admin/media-storage', label: 'Quản lý Media', icon: HardDrive },
       ],
     })
   }
