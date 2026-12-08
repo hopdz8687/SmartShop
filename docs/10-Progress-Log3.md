@@ -92,3 +92,13 @@
   - Liệt kê 3 quyết định cần PO phê duyệt (`cleanup/run` ở v1, SLF4J audit vs DB table, và `reconcile/dry-run`).
 - **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
 - **Phạm vi:** Audit & Design only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
+
+## 2026-12-08 – FOLLOW-UP REVIEW – MEDIA-CLEANUP-03A
+
+- **Trạng thái:** `READY FOR IMPLEMENTATION` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Chốt phạm vi `MEDIA-CLEANUP-03` v1 còn đúng **5 endpoints** (`stats`, `media`, `media/{mediaId}`, `outbox`, `outbox/{outboxId}/retry`); loại `cleanup/run` và `reconcile/dry-run` sang giai đoạn sau.
+  - Thiết kế lại luồng `retryOutbox` an toàn: khóa `media_delete_outbox` (`FOR UPDATE`) → kiểm tra `status == FAILED` trong transaction → khóa `media_files` (`ORDER BY id ASC FOR UPDATE`) → chạy `MediaReferenceSafetyService.verifyBeforePhysicalDelete`, xử lý rõ `409 OUTBOX_INVALID_STATUS`, `409 MEDIA_STILL_REFERENCED` (không mutate `lastError` trước khi rollback), `DONE` cho `REATTACHED_ACTIVE`/`RETAIN_SNAPSHOT`, và fail-closed khi DB lỗi.
+  - Cập nhật toàn bộ PO decisions đã chốt (reset `retryCount = 0` khi thành công, structured SLF4J audit log, chưa tạo bảng audit log DB) và bổ sung Test Matrix cho concurrent retry và rollback.
+- **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
+- **Phạm vi:** Documentation-only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
