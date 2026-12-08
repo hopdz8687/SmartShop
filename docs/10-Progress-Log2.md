@@ -2111,3 +2111,21 @@
 - **Phần chưa kiểm thử:** Kiểm thử E2E live trên trình duyệt với Google Cloud Console thật.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-AUTH-GOOGLE-02 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-AUTH-GOOGLE-03 – SYNC GOOGLE LOGIN DOCUMENTATION
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Đồng bộ tài liệu `docs/logingoogle/GOOGLE-LOGIN.md` với implementation bảo mật mới nhất của `SHOP-AUTH-GOOGLE-02`.
+- **Files thay đổi:**
+  - `docs/logingoogle/GOOGLE-LOGIN.md`
+  - `docs/10-Progress-Log2.md`
+- **Nội dung đồng bộ:**
+  - Thống nhất Sections 3 và 4 trong `GOOGLE-LOGIN.md`: chỉ tự động liên kết Google khi tài khoản SmartShop trùng email có `emailVerified == true` (từ chối `409 ACCOUNT_EMAIL_NOT_VERIFIED` nếu `emailVerified != true`, từ chối `409 GOOGLE_ACCOUNT_MISMATCH` nếu khác `sub`, không ghi đè dữ liệu tài khoản cũ).
+  - Đồng bộ đầy đủ các kiểm tra OIDC (`RS256`, JWKS, `iss`, `aud`, `azp`, `exp`, `nonce`, `sub`, `email`, `email_verified == true`) và bổ sung `DefaultGoogleOAuthClientTest.java` vào danh sách file.
+  - Giữ nguyên toàn bộ lịch sử triển khai trước đó, hướng dẫn Google Cloud Console / biến môi trường / Redirect URI, và không chứa thông tin nhạy cảm.
+- **Kết quả kiểm tra:** `git diff --check` exit code `0`; không sửa code Backend/Frontend/Database.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-03 – Completed – Awaiting Review`.

@@ -15,10 +15,14 @@
 ## 3. Yêu cầu nghiệp vụ và bảo mật
 - Client Secret chỉ lưu ở Backend qua biến môi trường (`GOOGLE_CLIENT_SECRET`), tuyệt đối không đưa xuống Frontend hay log/response.
 - Không hardcode Client ID/Secret trong source code.
-- Không tin `email`, `userId`, `role` do Frontend tự truyền; Backend tự trao đổi `code` với Google và tự xác minh `id_token` (`iss`, `aud`, `exp`, `nonce`, `sub`, `email`, `email_verified == true`) bằng khóa công khai JWKS của Google.
+- Không tin `email`, `userId`, `role` do Frontend tự truyền; Backend tự trao đổi `code` với Google và tự xác minh `id_token` (bắt buộc thuật toán `RS256` qua Google JWKS, kiểm tra đầy đủ `iss`, `aud`, `azp` khi có nhiều audience hoặc khi `azp` hiện diện, `exp`, `nonce`, `sub`, `email`, `email_verified == true`).
 - Chống CSRF/Replay OAuth bằng `state` được ký HMAC-SHA256 có thời hạn ngắn (5 phút) kèm `nonce` ngẫu nhiên, đồng thời đối chiếu `state` ở `sessionStorage` phía Frontend.
-- Tài khoản mới tạo từ Google chỉ được gán duy nhất role `CUSTOMER`.
-- Nếu email đã tồn tại từ đăng ký truyền thống: chỉ liên kết `google_sub` (khi `google_sub` hiện tại đang rỗng) và đánh dấu `email_verified = true`, **không** ghi đè `passwordHash`, `fullName`, `username`, `phone`, `avatarUrl` hay `roles`. Nếu `google_sub` đã gắn với một Google `sub` khác → từ chối (`409 GOOGLE_ACCOUNT_MISMATCH`).
+- **Quy tắc liên kết tài khoản thống nhất:**
+  - **Email chưa tồn tại:** tạo tài khoản `CUSTOMER` mới (`roles = ["CUSTOMER"]`), `emailVerified = true` sau khi xác minh Google ID Token hợp lệ.
+  - **Email đã tồn tại và `emailVerified == true`:** cho phép tự động liên kết `google_sub` nếu `google_sub` hiện tại đang rỗng.
+  - **Email đã tồn tại nhưng `emailVerified != true`:** từ chối tự động liên kết, trả về `409 ACCOUNT_EMAIL_NOT_VERIFIED`; yêu cầu người dùng đăng nhập bằng mật khẩu và xác minh email trước khi liên kết Google.
+  - **Xung đột `google_sub`:** nếu tài khoản đã gắn với một Google `sub` khác → từ chối (`409 GOOGLE_ACCOUNT_MISMATCH`).
+  - **Bảo toàn thông tin:** không ghi đè `passwordHash`, `fullName`, `username`, `phone`, `avatarUrl` hoặc `roles` của tài khoản cũ; đăng nhập email/mật khẩu truyền thống vẫn hoạt động bình thường.
 - Kiểm tra `deletedAt == null` và `status == UserStatus.ACTIVE` trước khi cấp JWT (`403 ACCOUNT_NOT_ACTIVE` nếu bị khóa/ngừng hoạt động).
 
 ## 4. Thiết kế kiến trúc và luồng Google OAuth
@@ -28,8 +32,8 @@
 4. Frontend lưu `state` vào `sessionStorage` và chuyển hướng trình duyệt tới `authorizationUrl` của Google (`prompt=select_account`, `scope=openid email profile`).
 5. Sau khi xác thực trên Google, Google chuyển hướng về `{APP_FRONTEND_BASE_URL}/auth/google/callback?code=...&state=...` (hoặc `?error=access_denied` nếu người dùng hủy).
 6. `GoogleCallbackPage` kiểm tra `error` và đối chiếu `state` với `sessionStorage`, sau đó gọi `POST /api/v1/auth/google/callback` với `{ code, state }`.
-7. Backend xác thực `state`, đổi `code` tại `https://oauth2.googleapis.com/token` (bằng `client_id`, `client_secret`, `redirect_uri`), xác minh chữ ký RS256 của `id_token` qua Google JWKS (`https://www.googleapis.com/oauth2/v3/certs`), kiểm tra `iss`, `aud`, `exp`, `nonce`, `email_verified == true`.
-8. Backend tìm user theo `google_sub` → fallback `email`, liên kết hoặc tạo mới user `CUSTOMER`, kiểm tra trạng thái `ACTIVE`, cấp SmartShop JWT qua `AuthResponse`.
+7. Backend xác thực `state`, đổi `code` tại `https://oauth2.googleapis.com/token` (bằng `client_id`, `client_secret`, `redirect_uri`), xác minh chữ ký `RS256` của `id_token` qua Google JWKS (`https://www.googleapis.com/oauth2/v3/certs`), kiểm tra `iss`, `aud`, `azp`, `exp`, `nonce`, `sub`, `email`, `email_verified == true`.
+8. Backend tìm user theo `google_sub` → fallback `email`: tạo mới `CUSTOMER` (`emailVerified = true`) nếu chưa có, hoặc liên kết `google_sub` nếu email đã tồn tại và `emailVerified == true` (từ chối `409 ACCOUNT_EMAIL_NOT_VERIFIED` nếu `emailVerified != true`, từ chối `409 GOOGLE_ACCOUNT_MISMATCH` nếu khác `sub`), kiểm tra `ACTIVE`, cấp SmartShop JWT qua `AuthResponse`.
 9. Frontend gọi `setSession(accessToken, user)` và điều hướng về `redirectTarget` (mặc định `/account`).
 
 ## 5. API, database và các thay đổi liên quan
@@ -58,6 +62,7 @@
   - `backend/src/main/java/com/smartshop/modules/auth/service/DefaultGoogleOAuthClient.java`
   - `backend/src/main/java/com/smartshop/modules/auth/service/GoogleAuthService.java`
   - `backend/src/test/java/com/smartshop/modules/auth/GoogleAuthIntegrationTest.java`
+  - `backend/src/test/java/com/smartshop/modules/auth/DefaultGoogleOAuthClientTest.java`
 - **Backend chỉnh sửa:**
   - `backend/src/main/java/com/smartshop/modules/user/entity/User.java`
   - `backend/src/main/java/com/smartshop/modules/user/repository/UserRepository.java`
