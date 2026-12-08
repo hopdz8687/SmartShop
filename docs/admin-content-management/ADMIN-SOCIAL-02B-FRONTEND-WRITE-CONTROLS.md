@@ -19,7 +19,7 @@
 ## 2. UI Components thay đổi / tạo mới
 
 - **Tạo mới:**
-  - `frontend/src/features/social/components/AdminSocialPinPriorityDialog.jsx`: Form chỉnh tổng hợp `pinned`, `priorityLevel` (`0..1000`), `priorityUntil` (`datetime-local` theo `Asia/Ho_Chi_Minh`, chuyển sang `LocalDateTime` `YYYY-MM-DDTHH:mm:ss` không thêm `Z`/offset), checkbox xóa thời hạn (`clearPriorityUntil`), ô lý do (max 1000 ký tự), kiểm tra no-op, và khu vực xác nhận `Reset Priority` riêng (`pinned=false, priorityLevel=0, priorityUntil=null`).
+  - `frontend/src/features/social/components/AdminSocialPinPriorityDialog.jsx`: Form chỉnh tổng hợp `pinned`, `priorityLevel` (`0..1000`), `priorityUntil` (`datetime-local` theo `Asia/Ho_Chi_Minh`, chuyển sang `LocalDateTime` `YYYY-MM-DDTHH:mm:ss` không thêm `Z`/offset), checkbox xóa thời hạn (`clearPriorityUntil`), ô lý do (max 1000 ký tự), kiểm tra no-op, và khu vực xác nhận `Reset Priority` riêng (`pinned=false, priorityLevel=0, priorityUntil=null`). Đối với bài `HIDDEN`: hiển thị cảnh báo yêu cầu khôi phục (`RESTORE`) tại tab Báo cáo trước khi ghim/ưu tiên lại, vô hiệu hóa các trường chỉnh sửa và ẩn nút `Lưu thay đổi`; chỉ cho phép `Reset Priority` khi bài viết đang có cấu hình ưu tiên cũ.
   - `frontend/src/features/social/components/AdminSocialDeleteDialog.jsx`: Modal xác nhận xóa cho cả `POST` và `COMMENT` (cảnh báo soft delete `DELETED`, Media Cleanup/Delete Outbox ở backend, và cảnh báo xóa subtree các replies chưa `DELETED` đối với comment).
 - **Cập nhật:**
   - `frontend/src/features/social/components/AdminSocialPostCard.jsx`: Hiển thị badge `Đang ghim`/`Ghim (Hết hạn)`, `Ưu tiên: {level}`, thời hạn & trạng thái hiệu lực; bổ sung nút `Pin / Ưu tiên` và `Xóa` (ẩn hoàn toàn khi bài viết đã `DELETED`).

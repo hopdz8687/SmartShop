@@ -73,7 +73,7 @@ function PinPriorityFormContent({
 
   const handleSubmit = (event) => {
     event.preventDefault()
-    if (isSubmitting) return
+    if (isSubmitting || isHiddenPost) return
     setLocalError(null)
 
     const trimmedLevel = priorityLevelInput.trim()
@@ -158,9 +158,16 @@ function PinPriorityFormContent({
       {isHiddenPost && (
         <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
           <AlertTriangle className="size-4" aria-hidden="true" />
-          <AlertDescription className="text-xs">
-            Bài viết đang ở trạng thái <strong>Đã ẩn (HIDDEN)</strong>. Hệ thống không cho phép ghim
-            hoặc nâng ưu tiên bài viết đang bị ẩn; bạn chỉ có thể bỏ ghim hoặc đặt lại mặc định.
+          <AlertDescription className="space-y-1 text-xs">
+            <p>
+              Bài viết đang ở trạng thái <strong>Đã ẩn (HIDDEN)</strong>. Hệ thống không cho phép
+              bật ghim hoặc chỉnh mức ưu tiên khi bài viết đang bị ẩn.
+            </p>
+            <p>
+              {hasExistingPriority
+                ? 'Bạn chỉ có thể dùng nút Reset Priority bên dưới để xóa cấu hình ưu tiên cũ. Nếu muốn ghim hoặc nâng ưu tiên lại, vui lòng khôi phục bài viết trước bằng chức năng RESTORE hiện có (tại tab Báo cáo).'
+                : 'Bài viết này hiện không có cấu hình Pin/Priority nào. Nếu muốn ghim hoặc nâng ưu tiên, vui lòng khôi phục bài viết trước bằng chức năng RESTORE hiện có (tại tab Báo cáo).'}
+            </p>
           </AlertDescription>
         </Alert>
       )}
@@ -178,9 +185,9 @@ function PinPriorityFormContent({
           id={pinnedId}
           type="checkbox"
           checked={pinned}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isHiddenPost}
           onChange={(event) => setPinned(event.target.checked)}
-          className="size-4 cursor-pointer accent-primary"
+          className="size-4 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50"
         />
       </div>
 
@@ -194,7 +201,7 @@ function PinPriorityFormContent({
           min={0}
           max={1000}
           step={1}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isHiddenPost}
           value={priorityLevelInput}
           onChange={(event) => setPriorityLevelInput(event.target.value)}
         />
@@ -211,7 +218,7 @@ function PinPriorityFormContent({
           <Input
             id={untilId}
             type="datetime-local"
-            disabled={isSubmitting || clearPriorityUntil}
+            disabled={isSubmitting || isHiddenPost || clearPriorityUntil}
             value={clearPriorityUntil ? '' : priorityUntilInput}
             onChange={(event) => setPriorityUntilInput(event.target.value)}
           />
@@ -230,33 +237,35 @@ function PinPriorityFormContent({
               id={clearUntilId}
               type="checkbox"
               checked={clearPriorityUntil}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isHiddenPost}
               onChange={(event) => setClearPriorityUntil(event.target.checked)}
-              className="size-3.5 accent-primary"
+              className="size-3.5 accent-primary disabled:cursor-not-allowed disabled:opacity-50"
             />
             <span>Xóa thời hạn hiện tại (chuyển về hiệu lực vô thời hạn)</span>
           </label>
         )}
       </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={reasonId} className="text-xs font-medium text-muted-foreground">
-          Lý do / Ghi chú kiểm duyệt (tùy chọn)
-        </Label>
-        <textarea
-          id={reasonId}
-          rows={3}
-          maxLength={MAX_REASON_LENGTH}
-          disabled={isSubmitting}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="Nhập lý do ghim, thay đổi ưu tiên hoặc đặt lại..."
-          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-        />
-        <div className="text-right text-[11px] text-muted-foreground">
-          {reason.length}/{MAX_REASON_LENGTH}
+      {(!isHiddenPost || hasExistingPriority) && (
+        <div className="space-y-1.5">
+          <Label htmlFor={reasonId} className="text-xs font-medium text-muted-foreground">
+            Lý do / Ghi chú kiểm duyệt (tùy chọn)
+          </Label>
+          <textarea
+            id={reasonId}
+            rows={3}
+            maxLength={MAX_REASON_LENGTH}
+            disabled={isSubmitting}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Nhập lý do ghim, thay đổi ưu tiên hoặc đặt lại..."
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+          />
+          <div className="text-right text-[11px] text-muted-foreground">
+            {reason.length}/{MAX_REASON_LENGTH}
+          </div>
         </div>
-      </div>
+      )}
 
       {displayedError && (
         <Alert variant="destructive">
@@ -329,19 +338,21 @@ function PinPriorityFormContent({
           >
             Đóng
           </Button>
-          <Button
-            type="submit"
-            size="sm"
-            disabled={isSubmitting}
-            className="cursor-pointer gap-1.5"
-          >
-            {isSubmitting ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Pin className="size-3.5" aria-hidden="true" />
-            )}
-            Lưu thay đổi
-          </Button>
+          {!isHiddenPost && (
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isSubmitting}
+              className="cursor-pointer gap-1.5"
+            >
+              {isSubmitting ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Pin className="size-3.5" aria-hidden="true" />
+              )}
+              Lưu thay đổi
+            </Button>
+          )}
         </div>
       </div>
     </form>

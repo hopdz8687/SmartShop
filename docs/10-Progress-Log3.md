@@ -339,3 +339,14 @@
   - Tích hợp hiển thị Pin/Priority và nút thao tác vào `AdminSocialPostCard.jsx`, `AdminSocialPostDetailDialog.jsx`, `AdminSocialCommentsTree.jsx`, `AdminSocialPostsSection.jsx`, `AdminSocialModerationLogsSection.jsx` và `socialFormatters.js`.
 - **Tài liệu:** [ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md)
 - **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.05s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
+
+
+## 2026-12-09 – FOLLOW-UP – ADMIN-SOCIAL-02B – ALIGN HIDDEN POST PIN/PRIORITY UI WITH BACKEND RULES
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật [AdminSocialPinPriorityDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPinPriorityDialog.jsx) cho trạng thái `post.status === 'HIDDEN'`:
+    - Hiển thị cảnh báo rõ ràng giải thích phải khôi phục bài viết (`RESTORE` ở tab Báo cáo) trước khi có thể ghim hoặc nâng ưu tiên lại.
+    - Disable toàn bộ input chỉnh Pin/Priority/Thời hạn và ẩn nút `Lưu thay đổi` (kèm guard trong `handleSubmit`).
+    - Chỉ hiển thị nút `Reset Priority` khi bài viết `HIDDEN` có cấu hình Pin/Priority cũ (`hasExistingPriority`).
+  - Cập nhật [ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md).
