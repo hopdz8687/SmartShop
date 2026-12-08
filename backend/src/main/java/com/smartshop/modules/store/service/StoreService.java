@@ -11,6 +11,7 @@ import com.smartshop.modules.media.entity.MediaPurpose;
 import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
 import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.service.MediaReferenceSafetyService;
 import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.store.dto.PublicStoreResponse;
 import com.smartshop.modules.store.dto.StoreResponse;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -40,6 +42,7 @@ public class StoreService {
     private final MediaLinkService mediaLinkService;
     private final MediaLinkRepository mediaLinkRepository;
     private final MediaFileRepository mediaFileRepository;
+    private final MediaReferenceSafetyService mediaReferenceSafetyService;
     private final StorageProvider storageProvider;
 
     public StoreService(
@@ -47,12 +50,14 @@ public class StoreService {
         MediaLinkService mediaLinkService,
         MediaLinkRepository mediaLinkRepository,
         MediaFileRepository mediaFileRepository,
+        MediaReferenceSafetyService mediaReferenceSafetyService,
         StorageProvider storageProvider
     ) {
         this.storeRepository = storeRepository;
         this.mediaLinkService = mediaLinkService;
         this.mediaLinkRepository = mediaLinkRepository;
         this.mediaFileRepository = mediaFileRepository;
+        this.mediaReferenceSafetyService = mediaReferenceSafetyService;
         this.storageProvider = storageProvider;
     }
 
@@ -101,18 +106,89 @@ public class StoreService {
 
     @Transactional
     public StoreResponse updateMyStore(Long sellerUserId, UpdateStoreRequest request) {
-        Store store = storeRepository.findByUserId(sellerUserId)
+        Store existingStore = storeRepository.findByUserId(sellerUserId)
             .filter(s -> s.getDeletedAt() == null)
             .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
 
+        Store store = storeRepository.lockByIdForUpdate(existingStore.getId())
+            .filter(s -> s.getDeletedAt() == null)
+            .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "Store not found for current seller"));
+
+        String oldLogoUrl = trimToNull(store.getLogoUrl());
+        String newLogoUrl = trimToNull(request.getLogoUrl());
+
+        if (!Objects.equals(oldLogoUrl, newLogoUrl)) {
+            synchronizeLegacyStoreLogo(sellerUserId, store, newLogoUrl);
+        }
+
         store.setStoreName(request.getStoreName().trim());
         store.setDescription(trimToNull(request.getDescription()));
-        store.setLogoUrl(trimToNull(request.getLogoUrl()));
+        store.setLogoUrl(newLogoUrl);
         store.setContactEmail(trimToNull(request.getContactEmail()));
         store.setContactPhone(trimToNull(request.getContactPhone()));
 
         Store saved = storeRepository.saveAndFlush(store);
         return StoreResponse.from(saved);
+    }
+
+    private void synchronizeLegacyStoreLogo(Long sellerUserId, Store store, String newLogoUrl) {
+        List<MediaLink> existingLogoLinks = mediaLinkRepository
+            .findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(MediaEntityType.STORE, store.getId())
+            .stream()
+            .filter(link -> link.getMedia() != null && link.getMedia().getPurpose() == MediaPurpose.STORE_LOGO)
+            .toList();
+
+        String managedStorageKey = mediaReferenceSafetyService.extractStorageKeyIfManagedPublicUrl(newLogoUrl);
+        if (managedStorageKey != null) {
+            MediaFile targetMedia = mediaFileRepository.findByStorageKey(managedStorageKey)
+                .orElseThrow(() -> new ResourceNotFoundException("MEDIA_NOT_FOUND", "Media not found"));
+            if (!targetMedia.getOwner().getId().equals(sellerUserId)) {
+                throw new BusinessException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "You do not own this media file");
+            }
+            if (targetMedia.getPurpose() != MediaPurpose.STORE_LOGO) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "MEDIA_PURPOSE_ENTITY_MISMATCH",
+                    "Media purpose must be " + MediaPurpose.STORE_LOGO
+                );
+            }
+
+            boolean alreadyLinked = existingLogoLinks.stream()
+                .anyMatch(link -> link.getMedia().getId().equals(targetMedia.getId()));
+            if (alreadyLinked) {
+                return;
+            }
+
+            if (mediaLinkRepository.existsByMediaId(targetMedia.getId())) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "MEDIA_ALREADY_ATTACHED",
+                    "Media is already attached to another entity: " + targetMedia.getId()
+                );
+            }
+
+            if (!existingLogoLinks.isEmpty()) {
+                List<Long> oldMediaIds = existingLogoLinks.stream()
+                    .map(link -> link.getMedia().getId())
+                    .toList();
+                mediaLinkService.detachMedia(sellerUserId, MediaEntityType.STORE, store.getId(), oldMediaIds);
+            }
+
+            mediaLinkService.attachMedia(
+                sellerUserId,
+                MediaEntityType.STORE,
+                store.getId(),
+                List.of(new MediaAttachItem(targetMedia.getId(), 0))
+            );
+            return;
+        }
+
+        if (!existingLogoLinks.isEmpty()) {
+            List<Long> oldMediaIds = existingLogoLinks.stream()
+                .map(link -> link.getMedia().getId())
+                .toList();
+            mediaLinkService.detachMedia(sellerUserId, MediaEntityType.STORE, store.getId(), oldMediaIds);
+        }
     }
 
     @Transactional

@@ -34,3 +34,13 @@
   - Bổ sung integration tests trong `SocialUpgradeFoundationIntegrationTest` (đa tác giả, nested reply, comment không media, `snapshot_protected`, shared media, rollback).
 - **Tài liệu:** [MEDIA-CLEANUP-02A-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02A-IMPLEMENTATION.md)
 - **Kiểm thử:** `SocialUpgradeFoundationIntegrationTest, SocialPostIntegrationTest, SocialPostMediaIntegrationTest, SocialCommentIntegrationTest, SocialModerationIntegrationTest` — **36/36 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-02B – STORE LOGO MEDIA SYNCHRONIZATION
+
+- **Trạng thái:** `AWAITING REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật `StoreService.updateMyStore` để khóa `Store` bằng `StoreRepository.lockByIdForUpdate(...)` và đồng bộ `stores.logo_url` với `media_links (STORE, STORE_LOGO)` qua `MediaLinkService` + `MediaReferenceSafetyService`.
+  - Hỗ trợ đầy đủ các trường hợp: giữ nguyên logo, thay logo R2 mới, xóa logo, chuyển sang external URL (không tạo link giả / không đưa vào outbox), từ chối & rollback khi media mới không hợp lệ, và bảo toàn `STORE_COVER`.
+  - Bổ sung integration tests trong `SellerStoreLogoIntegrationTest`.
+- **Tài liệu:** [MEDIA-CLEANUP-02B-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02B-IMPLEMENTATION.md)
+- **Kiểm thử:** `SellerStoreLogoIntegrationTest, StoreAndSellerIntegrationTest, PublicStorefrontIntegrationTest, MediaLinkServiceIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **49/49 pass (`BUILD SUCCESS`)**.

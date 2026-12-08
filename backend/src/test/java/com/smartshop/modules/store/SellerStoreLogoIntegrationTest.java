@@ -41,13 +41,16 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.media.r2.public-base-url=https://cdn.smartshop.test")
 class SellerStoreLogoIntegrationTest {
 
     @Autowired
@@ -199,6 +202,155 @@ class SellerStoreLogoIntegrationTest {
         );
         assertThat(remainingLinks).extracting(link -> link.getMedia().getId())
             .containsExactlyInAnyOrder(secondLogo.getId(), storeCover.getId());
+    }
+
+    @Test
+    void legacyUpdateMyStoreSynchronizesStoreLogoAcrossUnchangedReplaceClearExternalInvalidAndProtectedCases() throws Exception {
+        MediaFile firstLogo = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.PENDING_ATTACH);
+        String firstUrl = "https://cdn.smartshop.test/" + firstLogo.getStorageKey();
+
+        mockMvc.perform(put("/api/v1/seller/stores/me/logo")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("mediaId", firstLogo.getId()))))
+            .andExpect(status().isOk());
+
+        MediaFile storeCover = createImageMedia(seller, MediaPurpose.STORE_COVER, MediaStatus.ATTACHED);
+        mediaLinkRepository.saveAndFlush(MediaLink.builder()
+            .media(storeCover)
+            .entityType(MediaEntityType.STORE)
+            .entityId(store.getId())
+            .displayOrder(0)
+            .build());
+
+        // 1. Unchanged logoUrl -> no detach, no outbox
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", firstUrl
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").value(firstUrl));
+
+        assertThat(mediaFileRepository.findById(firstLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(firstLogo.getId())).isFalse();
+
+        // 2. Invalid new R2 logo (owned by otherSeller, wrong purpose, missing key) -> rejected & rolls back keeping firstLogo intact
+        MediaFile otherOwnerLogo = createImageMedia(otherSeller, MediaPurpose.STORE_LOGO, MediaStatus.PENDING_ATTACH);
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", "https://cdn.smartshop.test/" + otherOwnerLogo.getStorageKey()
+                ))))
+            .andExpect(status().isForbidden());
+
+        MediaFile wrongPurposeLogo = createImageMedia(seller, MediaPurpose.USER_AVATAR, MediaStatus.PENDING_ATTACH);
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", "https://cdn.smartshop.test/" + wrongPurposeLogo.getStorageKey()
+                ))))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("MEDIA_PURPOSE_ENTITY_MISMATCH"));
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", "https://cdn.smartshop.test/public/store_logo/missing-key.webp"
+                ))))
+            .andExpect(status().isNotFound());
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isEqualTo(firstUrl);
+        assertThat(mediaFileRepository.findById(firstLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(firstLogo.getId())).isFalse();
+
+        // 3. Replace R2 logo with another R2 logo via legacy endpoint
+        MediaFile secondLogo = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.PENDING_ATTACH);
+        String secondUrl = "https://cdn.smartshop.test/" + secondLogo.getStorageKey();
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", secondUrl
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").value(secondUrl));
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isEqualTo(secondUrl);
+        assertThat(mediaFileRepository.findById(firstLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(firstLogo.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(secondLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+
+        // 4. Replace R2 logo with external URL -> detaches secondLogo, does NOT create fake link/outbox for external URL
+        String externalUrl = "https://external.cdn.example.com/store-logo.png";
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", externalUrl
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").value(externalUrl));
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isEqualTo(externalUrl);
+        assertThat(mediaFileRepository.findById(secondLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+        assertThat(outboxRepository.existsByMediaId(secondLogo.getId())).isTrue();
+        assertThat(mediaFileRepository.findByStorageKey(externalUrl)).isEmpty();
+
+        // 5. Attach a snapshot-protected third logo and clear logoUrl via legacy endpoint -> RETAINED without outbox, STORE_COVER untouched
+        MediaFile protectedLogo = createImageMedia(seller, MediaPurpose.STORE_LOGO, MediaStatus.PENDING_ATTACH);
+        protectedLogo.setSnapshotProtected(true);
+        mediaFileRepository.saveAndFlush(protectedLogo);
+        String protectedUrl = "https://cdn.smartshop.test/" + protectedLogo.getStorageKey();
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", protectedUrl
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").value(protectedUrl));
+
+        mockMvc.perform(put("/api/v1/seller/stores/me")
+                .header("Authorization", "Bearer " + sellerToken)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "storeName", "Updated Store Name",
+                    "logoUrl", ""
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.logoUrl").isEmpty());
+
+        assertThat(storeRepository.findById(store.getId()).orElseThrow().getLogoUrl()).isNull();
+        assertThat(mediaFileRepository.findById(protectedLogo.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.RETAINED);
+        assertThat(outboxRepository.existsByMediaId(protectedLogo.getId())).isFalse();
+
+        List<MediaLink> finalLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
+            MediaEntityType.STORE,
+            store.getId()
+        );
+        assertThat(finalLinks).extracting(link -> link.getMedia().getId())
+            .containsExactly(storeCover.getId());
+        verify(storageProvider, never()).deleteObject(any(), anyString());
     }
 
     private User createUserWithRole(String roleName, String fullName) {
