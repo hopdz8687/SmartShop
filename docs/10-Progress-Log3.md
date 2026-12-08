@@ -13,3 +13,13 @@
 - **Kiểm thử:**
   - Nhóm test media + checkout chính: `35/35` pass (`BUILD SUCCESS`).
   - Nhóm test media bổ sung + seller product media: `45/45` pass (`BUILD SUCCESS`).
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-02 – AUDIT ORPHAN MEDIA GAPS
+
+- **Trạng thái:** `Audit Completed – Awaiting Review`
+- **Tóm tắt công việc đã làm:**
+  - Kiểm toán `SocialPostService.deletePost`, `SocialCommentRepository`, `SocialCommentService.deleteComment`, `SocialModerationService`: xác nhận `deletePost` đang bỏ sót `SOCIAL_COMMENT`, đề xuất khóa `social_comments` theo `post_id` (`ORDER BY id ASC FOR UPDATE`) và gọi `mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_COMMENT, commentIds)` trước khi đánh dấu `DELETED`.
+  - Kiểm toán `StoreService.updateMyStore` và `updateMyStoreMedia`: xác nhận `updateMyStore` thiếu `lockByIdForUpdate` và không detach `media_links (STORE_LOGO)` khi sửa/xóa `logoUrl`, đề xuất đồng bộ an toàn giữ nguyên API contract.
+  - Kiểm toán `AdminUserService.softDeleteUser` và `UserService.updateAvatar`: xác nhận chưa có API khôi phục hay retention/hard-delete job cho User; đề xuất 3 phương án cho `USER_AVATAR` để PO phê duyệt.
+- **Tài liệu:** [MEDIA-CLEANUP-02-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02-AUDIT.md)
+- **Phạm vi:** Audit-only, không sửa source code, migration, dependency và không commit/push.
