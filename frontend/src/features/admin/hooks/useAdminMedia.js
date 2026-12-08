@@ -78,10 +78,10 @@ export function useRetryAdminMediaOutboxMutation(options = {}) {
       return res.data;
     },
     retry: false,
-    onSuccess: async (data, variables, context) => {
+    onSuccess: async (data, variables, onMutateResult, context) => {
       await queryClient.invalidateQueries({ queryKey: adminMediaKeys.all });
       if (onSuccess) {
-        await onSuccess(data, variables, context);
+        await onSuccess(data, variables, onMutateResult, context);
       }
     },
   });

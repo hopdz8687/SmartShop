@@ -137,8 +137,9 @@ Sau review trên GitHub `main`, đã cập nhật [useAdminMedia.js](file:///c:/
    - Tính `enabled` cuối cùng bằng `isValidPositiveId(mediaId) && Boolean(enabled) && options?.enabled !== false` (và bổ sung guard `typeof value === 'boolean'` trong `isValidPositiveId`).
 2. **`useRetryAdminMediaOutboxMutation(options = {})`:**
    - Đặt `...restOptions` trước `mutationFn`, `retry: false` và `onSuccess` để `retry` luôn giữ `false` (kể cả khi caller truyền `retry: true`), `mutationFn` không bị ghi đè, và `queryClient.invalidateQueries({ queryKey: adminMediaKeys.all })` luôn chạy trước `onSuccess` của caller mà không nuốt lỗi.
+   - Wrapper `onSuccess` nhận và chuyển tiếp đủ 4 tham số TanStack Query v5: `(data, variables, onMutateResult, context)`.
 3. **Kiểm tra:**
    - Frontend chưa có test runner/hook test convention (`vitest`/`jest` không có trong `package.json`, không thêm dependency mới).
-   - Đã chạy lại `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.29s`, exit 0) và `git diff --check` (exit 0).
+   - Đã chạy lại `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.00s`, exit 0) và `git diff --check` (exit 0).
 
 **Status: `AWAITING PO REVIEW`**

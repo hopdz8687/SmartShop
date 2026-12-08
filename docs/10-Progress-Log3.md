@@ -185,3 +185,11 @@
     - `useRetryAdminMediaOutboxMutation`: đặt `...restOptions` trước `mutationFn`, `retry: false`, `onSuccess` để `retry` luôn là `false`, không cho ghi đè `mutationFn`, vẫn invalidate `adminMediaKeys.all` trước `onSuccess` của caller và không nuốt lỗi.
   - Cập nhật [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md).
 - **Kiểm thử:** Dự án frontend chưa có hook test runner/convention (không thêm dependency). Đã chạy `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.29s`, exit 0), và `git diff --check` (exit 0).
+
+## 2026-12-08 – FOLLOW-UP 2 – MEDIA-CLEANUP-04.1 – TANSTACK QUERY V5 CALLBACK SIGNATURE
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật wrapper `onSuccess` trong `useRetryAdminMediaOutboxMutation` ([useAdminMedia.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/hooks/useAdminMedia.js)) nhận và chuyển tiếp đủ 4 tham số TanStack Query v5 `(data, variables, onMutateResult, context)` sau khi `await queryClient.invalidateQueries({ queryKey: adminMediaKeys.all })`, giữ nguyên `retry: false` và không cho ghi đè `mutationFn`/`onSuccess`.
+  - Cập nhật mục 10 trong [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md).
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.00s`, exit 0), `git diff --check` (exit 0).
