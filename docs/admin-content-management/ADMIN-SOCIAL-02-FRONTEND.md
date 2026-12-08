@@ -57,6 +57,7 @@ Quy tắc:
 - `useAdminSocialPostDetailQuery` và `useAdminSocialPostCommentsQuery` chỉ bật (`enabled`) khi có `postId` nguyên dương hợp lệ.
 - `retry: shouldRetryAdminSocialQuery` (không retry lỗi `4xx`).
 - Các mutation ở tab Báo cáo cũng invalidate `postsGroup()`, `postDetailGroup()`, `postCommentsGroup()` để đồng bộ dữ liệu khi chuyển tab.
+- **Xác minh convention unwrap `ApiResponse`:** `apiClient` trả về `AxiosResponse`; `adminSocialApi.*` trả `res.data` (tức `ApiResponse { success, message, data }`); các hook trong `useAdminSocialModeration.js` trả `res.data` (tức `Page` hoặc `DTO` bên trong `ApiResponse.data`) — thống nhất 100% với `useAdminSocialReportsQuery`, `useAdminSocialModerationLogsQuery` và `useSocialFeedInfiniteQuery`, không bị unwrap 2 lần.
 
 ---
 

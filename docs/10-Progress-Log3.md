@@ -279,3 +279,12 @@
   - Mở rộng [AdminSocialModerationPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/pages/AdminSocialModerationPage.jsx) thành 3 tab (`Bài viết` mặc định, `Báo cáo`, `Nhật ký kiểm duyệt`), giữ nguyên toàn bộ chức năng Reports và Logs.
 - **Tài liệu:** [ADMIN-SOCIAL-02-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02-FRONTEND.md)
 - **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.59s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
+
+
+## 2026-12-08 – FOLLOW-UP – ADMIN-SOCIAL-02 – VERIFY API RESPONSE UNWRAPPING & MASTER PLAN CLEANUP
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Đối chiếu trực tiếp [apiClient.js](file:///c:/Projects/SmartShop/frontend/src/services/apiClient.js), [adminSocialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/adminSocialApi.js), [useAdminSocialModeration.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useAdminSocialModeration.js) và [useSocialFeed.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useSocialFeed.js): xác nhận `apiClient` trả `AxiosResponse`, `adminSocialApi.*` unwrap `AxiosResponse.data` (`ApiResponse`), và các hook `useAdminSocial*Query` unwrap `ApiResponse.data` (`Page`/`DTO`) đúng 1 lần theo convention dự án. Không sửa code hooks/API để tránh làm hỏng dữ liệu trả về.
+  - Xóa dòng checklist `ADMIN-SOCIAL-02` bị trùng trong [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
+  - Cập nhật ghi chú xác minh vào [ADMIN-SOCIAL-02-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02-FRONTEND.md).
