@@ -4,11 +4,14 @@ import com.smartshop.common.response.ApiResponse;
 import com.smartshop.modules.auth.config.PasswordResetProperties;
 import com.smartshop.modules.auth.dto.AuthResponse;
 import com.smartshop.modules.auth.dto.ForgotPasswordRequest;
+import com.smartshop.modules.auth.dto.GoogleAuthUrlResponse;
+import com.smartshop.modules.auth.dto.GoogleCallbackRequest;
 import com.smartshop.modules.auth.dto.LoginRequest;
 import com.smartshop.modules.auth.dto.RegisterRequest;
 import com.smartshop.modules.auth.dto.ResetPasswordRequest;
 import com.smartshop.modules.auth.dto.VerifyResetTokenResponse;
 import com.smartshop.modules.auth.service.AuthService;
+import com.smartshop.modules.auth.service.GoogleAuthService;
 import com.smartshop.modules.auth.service.PasswordResetService;
 import com.smartshop.modules.user.dto.UserResponse;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,15 +30,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final GoogleAuthService googleAuthService;
     private final PasswordResetService passwordResetService;
     private final PasswordResetProperties passwordResetProperties;
 
     public AuthController(
         AuthService authService,
+        GoogleAuthService googleAuthService,
         PasswordResetService passwordResetService,
         PasswordResetProperties passwordResetProperties
     ) {
         this.authService = authService;
+        this.googleAuthService = googleAuthService;
         this.passwordResetService = passwordResetService;
         this.passwordResetProperties = passwordResetProperties;
     }
@@ -56,6 +62,20 @@ public class AuthController {
     ) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
+    }
+
+    @GetMapping("/google/url")
+    public ResponseEntity<ApiResponse<GoogleAuthUrlResponse>> getGoogleAuthUrl() {
+        GoogleAuthUrlResponse response = googleAuthService.buildAuthorizationUrl();
+        return ResponseEntity.ok(ApiResponse.ok("Google authorization URL generated", response));
+    }
+
+    @PostMapping("/google/callback")
+    public ResponseEntity<ApiResponse<AuthResponse>> googleCallback(
+        @Valid @RequestBody GoogleCallbackRequest request
+    ) {
+        AuthResponse response = googleAuthService.authenticateWithCallback(request);
+        return ResponseEntity.ok(ApiResponse.ok("Google login successful", response));
     }
 
     /**

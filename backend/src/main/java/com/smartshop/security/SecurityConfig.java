@@ -59,10 +59,11 @@ public class SecurityConfig {
                     HttpMethod.POST,
                     "/api/v1/auth/register",
                     "/api/v1/auth/login",
+                    "/api/v1/auth/google/callback",
                     "/api/v1/auth/forgot-password",
                     "/api/v1/auth/reset-password"
                 ).permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/auth/reset-password/verify").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/url", "/api/v1/auth/reset-password/verify").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/stores/{id}", "/api/v1/stores/{storeId}/followers/count").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/users/me/videos").hasAnyRole("CUSTOMER", "SELLER")
                 .requestMatchers(

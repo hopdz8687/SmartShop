@@ -11,6 +11,16 @@ export const authApi = {
     return data
   },
 
+  async getGoogleAuthUrl() {
+    const { data } = await apiClient.get('/auth/google/url')
+    return data
+  },
+
+  async googleCallback(payload) {
+    const { data } = await apiClient.post('/auth/google/callback', payload)
+    return data
+  },
+
   async logout() {
     const { data } = await apiClient.post('/auth/logout')
     return data

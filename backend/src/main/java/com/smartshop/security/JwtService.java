@@ -20,6 +20,8 @@ import java.util.List;
 public class JwtService {
 
     public static final String CLAIM_TOKEN_VERSION = "tokenVersion";
+    private static final String OAUTH_STATE_SUBJECT = "google-oauth-state";
+    private static final String OAUTH_STATE_PURPOSE = "GOOGLE_OAUTH_STATE";
     private static final int MIN_HS256_SECRET_BYTES = 32;
 
     private final JwtProperties jwtProperties;
@@ -104,5 +106,38 @@ public class JwtService {
 
     public long getExpirationMs() {
         return jwtProperties.getExpirationMs();
+    }
+
+    public String generateOAuthStateToken(String nonce, long ttlMs) {
+        Date now = new Date();
+        Date expiry = new Date(now.getTime() + ttlMs);
+
+        return Jwts.builder()
+            .subject(OAUTH_STATE_SUBJECT)
+            .claim("purpose", OAUTH_STATE_PURPOSE)
+            .claim("nonce", nonce)
+            .issuedAt(now)
+            .expiration(expiry)
+            .signWith(signingKey, Jwts.SIG.HS256)
+            .compact();
+    }
+
+    public String parseAndValidateOAuthStateNonce(String stateToken) {
+        Claims claims = Jwts.parser()
+            .verifyWith(signingKey)
+            .build()
+            .parseSignedClaims(stateToken)
+            .getPayload();
+
+        String subject = claims.getSubject();
+        String purpose = claims.get("purpose", String.class);
+        String nonce = claims.get("nonce", String.class);
+        if (!OAUTH_STATE_SUBJECT.equals(subject)
+            || !OAUTH_STATE_PURPOSE.equals(purpose)
+            || nonce == null
+            || nonce.isBlank()) {
+            throw new JwtException("Invalid OAuth state token");
+        }
+        return nonce;
     }
 }

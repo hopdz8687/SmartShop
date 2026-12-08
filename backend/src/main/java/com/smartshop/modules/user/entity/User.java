@@ -29,7 +29,8 @@ import java.util.UUID;
     name = "users",
     uniqueConstraints = {
         @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
-        @UniqueConstraint(name = "uk_users_username", columnNames = "username")
+        @UniqueConstraint(name = "uk_users_username", columnNames = "username"),
+        @UniqueConstraint(name = "uk_users_google_sub", columnNames = "google_sub")
     },
     indexes = {
         @Index(name = "idx_users_phone", columnList = "phone"),
@@ -76,6 +77,9 @@ public class User {
     @Column(name = "email_verified", nullable = false)
     @Builder.Default
     private Boolean emailVerified = Boolean.FALSE;
+
+    @Column(name = "google_sub", length = 255)
+    private String googleSub;
 
     @Column(name = "token_version", nullable = false)
     @Builder.Default

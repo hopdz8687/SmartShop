@@ -3,6 +3,7 @@ import { AccountPage } from '@/features/auth/pages/AccountPage'
 import { ConfirmEmailChangePage } from '@/features/auth/pages/ConfirmEmailChangePage'
 import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/pages/LoginPage'
+import { GoogleCallbackPage } from '@/features/auth/pages/GoogleCallbackPage'
 import { RegisterPage } from '@/features/auth/pages/RegisterPage'
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage'
 import { VerifyEmailPage } from '@/features/auth/pages/VerifyEmailPage'
@@ -70,6 +71,7 @@ export function AppRouter() {
 
         <Route element={<PublicOnlyRoute />}>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
           <Route path="/register" element={<RegisterPage />} />
         </Route>
 
