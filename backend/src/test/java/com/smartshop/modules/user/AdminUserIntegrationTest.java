@@ -12,6 +12,24 @@ import com.smartshop.modules.catalog.entity.VariantStatus;
 import com.smartshop.modules.catalog.repository.CategoryRepository;
 import com.smartshop.modules.catalog.repository.ProductRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
+import com.smartshop.modules.media.dto.MediaAttachItem;
+import com.smartshop.modules.media.entity.MediaDeleteOutbox;
+import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.entity.StorageProviderType;
+import com.smartshop.modules.media.repository.MediaDeleteOutboxRepository;
+import com.smartshop.modules.media.repository.MediaFileRepository;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.social.entity.SocialPost;
+import com.smartshop.modules.social.entity.SocialPostStatus;
+import com.smartshop.modules.social.repository.SocialPostRepository;
 import com.smartshop.modules.store.entity.Store;
 import com.smartshop.modules.store.entity.StoreStatus;
 import com.smartshop.modules.store.repository.StoreRepository;
@@ -32,9 +50,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -43,6 +64,8 @@ import org.springframework.web.context.WebApplicationContext;
 import javax.crypto.SecretKey;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +75,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -100,6 +130,24 @@ class AdminUserIntegrationTest {
     @Autowired
     private AdminUserService adminUserService;
 
+    @Autowired
+    private MediaFileRepository mediaFileRepository;
+
+    @Autowired
+    private MediaLinkRepository mediaLinkRepository;
+
+    @Autowired
+    private MediaDeleteOutboxRepository outboxRepository;
+
+    @Autowired
+    private SocialPostRepository socialPostRepository;
+
+    @MockitoSpyBean
+    private MediaLinkService mediaLinkService;
+
+    @MockitoBean
+    private StorageProvider storageProvider;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MockMvc mockMvc;
 
@@ -115,6 +163,9 @@ class AdminUserIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
             .apply(SecurityMockMvcConfigurers.springSecurity())
             .build();
+
+        when(storageProvider.buildPublicUrl(anyString()))
+            .thenAnswer(inv -> "https://cdn.smartshop.test/" + inv.getArgument(0, String.class));
 
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         customer = createUserWithRole("adm-cust-" + suffix + "@smartshop.local", "Customer " + suffix, "CUSTOMER");
@@ -498,6 +549,168 @@ class AdminUserIntegrationTest {
         mockMvc.perform(get("/api/v1/products/search").param("storeId", String.valueOf(store.getId())))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content").isEmpty());
+    }
+
+    @Test
+    void softDeleteUserCleansUpR2AvatarPreservesProtectedAndOtherEntityMediaAndHandlesExternalOrEmptyAvatar() throws Exception {
+        ZoneId appZone = ZoneId.of("Asia/Ho_Chi_Minh");
+
+        // 1. User with normal R2 USER_AVATAR + an unrelated SOCIAL_POST media
+        User userWithR2Avatar = createUserWithRole("avatar-r2-" + UUID.randomUUID() + "@smartshop.local", "R2 Avatar User", "CUSTOMER");
+        MediaFile r2Avatar = createUserImageMedia(userWithR2Avatar, MediaPurpose.USER_AVATAR, MediaStatus.PENDING_ATTACH, false);
+        mediaLinkService.attachMedia(
+            userWithR2Avatar.getId(),
+            MediaEntityType.USER,
+            userWithR2Avatar.getId(),
+            List.of(new MediaAttachItem(r2Avatar.getId(), 0))
+        );
+        userWithR2Avatar.setAvatarUrl("https://cdn.smartshop.test/" + r2Avatar.getStorageKey());
+        userRepository.saveAndFlush(userWithR2Avatar);
+
+        SocialPost post = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(userWithR2Avatar)
+            .content("Post whose media must remain untouched on user soft-delete")
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+        MediaFile postMedia = createUserImageMedia(userWithR2Avatar, MediaPurpose.SOCIAL_POST, MediaStatus.PENDING_ATTACH, false);
+        mediaLinkService.attachMedia(
+            userWithR2Avatar.getId(),
+            MediaEntityType.SOCIAL_POST,
+            post.getId(),
+            List.of(new MediaAttachItem(postMedia.getId(), 0))
+        );
+
+        LocalDateTime beforeDelete = LocalDateTime.now(appZone);
+        mockMvc.perform(delete("/api/v1/admin/users/{id}", userWithR2Avatar.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.deleted").value(true))
+            .andExpect(jsonPath("$.data.avatarUrl").isEmpty());
+
+        User deletedR2User = userRepository.findById(userWithR2Avatar.getId()).orElseThrow();
+        assertThat(deletedR2User.getAvatarUrl()).isNull();
+        assertThat(deletedR2User.getDeletedAt()).isNotNull();
+        assertThat(deletedR2User.getStatus()).isEqualTo(UserStatus.INACTIVE);
+        assertThat(mediaLinkRepository.existsByMediaId(r2Avatar.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(r2Avatar.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.PENDING_DELETE);
+
+        MediaDeleteOutbox outbox = outboxRepository.findByMediaId(r2Avatar.getId()).orElseThrow();
+        assertThat(outbox.getStatus()).isEqualTo(MediaDeleteOutboxStatus.PENDING);
+        assertThat(outbox.getNextRetryAt()).isAfter(beforeDelete.plusMinutes(55));
+
+        // Other entity media (SOCIAL_POST) must remain untouched
+        assertThat(mediaLinkRepository.existsByMediaId(postMedia.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(postMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(postMedia.getId())).isFalse();
+
+        // 2. User with snapshot-protected R2 avatar -> RETAINED without outbox
+        User userWithProtectedAvatar = createUserWithRole("avatar-prot-" + UUID.randomUUID() + "@smartshop.local", "Protected Avatar User", "CUSTOMER");
+        MediaFile protectedAvatar = createUserImageMedia(userWithProtectedAvatar, MediaPurpose.USER_AVATAR, MediaStatus.PENDING_ATTACH, true);
+        mediaLinkService.attachMedia(
+            userWithProtectedAvatar.getId(),
+            MediaEntityType.USER,
+            userWithProtectedAvatar.getId(),
+            List.of(new MediaAttachItem(protectedAvatar.getId(), 0))
+        );
+        userWithProtectedAvatar.setAvatarUrl("https://cdn.smartshop.test/" + protectedAvatar.getStorageKey());
+        userRepository.saveAndFlush(userWithProtectedAvatar);
+
+        mockMvc.perform(delete("/api/v1/admin/users/{id}", userWithProtectedAvatar.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.avatarUrl").isEmpty());
+
+        assertThat(userRepository.findById(userWithProtectedAvatar.getId()).orElseThrow().getAvatarUrl()).isNull();
+        assertThat(mediaLinkRepository.existsByMediaId(protectedAvatar.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(protectedAvatar.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.RETAINED);
+        assertThat(outboxRepository.existsByMediaId(protectedAvatar.getId())).isFalse();
+
+        // 3. User with external/Google avatar URL (no MediaFile/MediaLink) -> cleared safely without fake outbox
+        User userWithExternalAvatar = createUserWithRole("avatar-ext-" + UUID.randomUUID() + "@smartshop.local", "External Avatar User", "CUSTOMER");
+        userWithExternalAvatar.setAvatarUrl("https://lh3.googleusercontent.com/a/external-avatar");
+        userRepository.saveAndFlush(userWithExternalAvatar);
+
+        mockMvc.perform(delete("/api/v1/admin/users/{id}", userWithExternalAvatar.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.avatarUrl").isEmpty());
+
+        assertThat(userRepository.findById(userWithExternalAvatar.getId()).orElseThrow().getAvatarUrl()).isNull();
+
+        // 4. User without avatar -> normal soft-delete
+        User userWithoutAvatar = createUserWithRole("avatar-none-" + UUID.randomUUID() + "@smartshop.local", "No Avatar User", "CUSTOMER");
+        mockMvc.perform(delete("/api/v1/admin/users/{id}", userWithoutAvatar.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.deleted").value(true));
+
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
+    @Test
+    void softDeleteUserRollsBackCompletelyWhenCascadeDetachFails() {
+        User target = createUserWithRole("avatar-rb-" + UUID.randomUUID() + "@smartshop.local", "Rollback User", "CUSTOMER");
+        MediaFile avatar = createUserImageMedia(target, MediaPurpose.USER_AVATAR, MediaStatus.PENDING_ATTACH, false);
+        mediaLinkService.attachMedia(
+            target.getId(),
+            MediaEntityType.USER,
+            target.getId(),
+            List.of(new MediaAttachItem(avatar.getId(), 0))
+        );
+        String avatarUrl = "https://cdn.smartshop.test/" + avatar.getStorageKey();
+        target.setAvatarUrl(avatarUrl);
+        userRepository.saveAndFlush(target);
+
+        String originalEmail = target.getEmail();
+        Integer originalTokenVersion = target.getTokenVersion();
+
+        doThrow(new DataAccessResourceFailureException("Simulated cascade detach failure"))
+            .when(mediaLinkService)
+            .detachAllMediaForCascadeCleanup(MediaEntityType.USER, List.of(target.getId()));
+
+        try {
+            assertThatThrownBy(() -> adminUserService.softDeleteUser(admin.getId(), target.getId()))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        } finally {
+            reset(mediaLinkService);
+        }
+
+        User reloaded = userRepository.findById(target.getId()).orElseThrow();
+        assertThat(reloaded.getEmail()).isEqualTo(originalEmail);
+        assertThat(reloaded.getStatus()).isEqualTo(UserStatus.ACTIVE);
+        assertThat(reloaded.getDeletedAt()).isNull();
+        assertThat(reloaded.getTokenVersion()).isEqualTo(originalTokenVersion);
+        assertThat(reloaded.getAvatarUrl()).isEqualTo(avatarUrl);
+        assertThat(mediaLinkRepository.existsByMediaId(avatar.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(avatar.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.existsByMediaId(avatar.getId())).isFalse();
+    }
+
+    private MediaFile createUserImageMedia(
+        User owner,
+        MediaPurpose purpose,
+        MediaStatus status,
+        boolean snapshotProtected
+    ) {
+        return mediaFileRepository.saveAndFlush(MediaFile.builder()
+            .owner(owner)
+            .storageProvider(StorageProviderType.CLOUDFLARE_R2)
+            .visibility(MediaVisibility.PUBLIC)
+            .purpose(purpose)
+            .mediaType(com.smartshop.modules.media.entity.MediaType.IMAGE)
+            .mimeType("image/webp")
+            .originalFilename("avatar.webp")
+            .storageKey("public/" + purpose.name().toLowerCase().replace('_', '-') + "/" + UUID.randomUUID() + ".webp")
+            .sizeBytes(1024L)
+            .checksumSha256("abc123")
+            .snapshotProtected(snapshotProtected)
+            .status(status)
+            .expiresAt(status == MediaStatus.ATTACHED ? null : LocalDateTime.now().plusHours(24))
+            .build());
     }
 
     private User createUserWithRole(String email, String fullName, String roleName) {

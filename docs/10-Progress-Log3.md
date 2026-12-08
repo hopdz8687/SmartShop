@@ -63,3 +63,12 @@
   - Lập kế hoạch kiểm thử 7 kịch bản tích hợp cho `AdminUserIntegrationTest`.
 - **Tài liệu:** [MEDIA-CLEANUP-02C-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02C-AUDIT.md)
 - **Phạm vi:** Audit-only, không sửa source code, migration, dependency và không commit/push.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-02C – USER AVATAR CLEANUP IMPLEMENTATION
+
+- **Trạng thái:** `AWAITING REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật `AdminUserService.softDeleteUser(...)`: gọi `mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.USER, List.of(user.getId()))` và `user.setAvatarUrl(null)` trong cùng `@Transactional` sau khi khóa `User` và kiểm tra `ensureNotLastActiveAdmin(...)`.
+  - Bổ sung integration tests trong `AdminUserIntegrationTest` cho R2 avatar (grace period 60 phút), `snapshot_protected` (`RETAINED`), external/Google avatar URL, user không avatar, bảo toàn `SOCIAL_POST` media, rollback khi cascade detach lỗi, và regression.
+- **Tài liệu:** [MEDIA-CLEANUP-02C-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02C-IMPLEMENTATION.md)
+- **Kiểm thử:** `AdminUserIntegrationTest, MediaLinkServiceIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **26/26 pass (`BUILD SUCCESS`)** (`AdminUserIntegrationTest`: 9/9).

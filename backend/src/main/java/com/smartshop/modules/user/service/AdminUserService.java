@@ -3,6 +3,8 @@ package com.smartshop.modules.user.service;
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.DuplicateResourceException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.service.MediaLinkService;
 import com.smartshop.modules.user.dto.AdminResetPasswordRequest;
 import com.smartshop.modules.user.dto.AdminUpdateUserRequest;
 import com.smartshop.modules.user.dto.AdminUserResponse;
@@ -37,17 +39,20 @@ public class AdminUserService {
     private final UserRoleRepository userRoleRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final MediaLinkService mediaLinkService;
 
     public AdminUserService(
         UserRepository userRepository,
         UserRoleRepository userRoleRepository,
         RoleRepository roleRepository,
-        PasswordEncoder passwordEncoder
+        PasswordEncoder passwordEncoder,
+        MediaLinkService mediaLinkService
     ) {
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
+        this.mediaLinkService = mediaLinkService;
     }
 
     @Transactional(readOnly = true)
@@ -214,6 +219,8 @@ public class AdminUserService {
             "Cannot delete the last active admin account"
         );
 
+        mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.USER, List.of(user.getId()));
+        user.setAvatarUrl(null);
         user.setEmail(buildAnonymizedEmail(user.getId()));
         user.setStatus(UserStatus.INACTIVE);
         user.setDeletedAt(LocalDateTime.now());
