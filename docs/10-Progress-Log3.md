@@ -238,3 +238,12 @@
   - Kiểm tra `AdminMediaStoragePage.jsx` đã có sẵn `AppShell`, giữ nguyên 2 tabs Media/Outbox và `AdminMediaDetailDialog`.
 - **Tài liệu:** [MEDIA-CLEANUP-04.4-ROUTE-NAVIGATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-4/MEDIA-CLEANUP-04.4-ROUTE-NAVIGATION.md)
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ 3412 modules transformed.`, `✓ built in 2.12s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
+
+
+## 2026-12-08 – TASK ADMIN-CONTENT-01 – AUDIT & MASTER DESIGN ADMIN CONTENT MANAGEMENT
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Audit toàn diện mã nguồn trên branch `main` và tài liệu liên quan cho 4 phân hệ: Social Feed (`AdminSocialModerationController`, `SocialModerationService`, `SocialPostService`, `SocialCommentService`, `AdminSocialModerationPage.jsx`), Product & Review (`AdminProductController`, `ProductService`, `AdminReviewModerationController`, `AdminReviewModerationPage.jsx`), Short Video (`VideoController`, `VideoService`, `VideoInteractionService`), và Media Storage (`MediaReferenceSafetyService`, `MediaLinkService`, `MediaDeleteOutboxService`, `AdminMediaService`).
+  - Lập tài liệu thiết kế tổng thể [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md) gồm đầy đủ 19 mục: hiện trạng, bảng phân biệt đã có/chưa có, thiết kế Admin Social/Product/Video, quy trình xóa nghiệp vụ & an toàn R2, thiết kế điều chỉnh thứ tự ưu tiên, API/DTO/Entity/UI, bảo mật, concurrency/rollback, test matrix, rủi ro, 6 quyết định cần PO phê duyệt và roadmap triển khai.
+- **Phạm vi:** Audit & Design only; không sửa source code, không tạo migration, không thêm dependency, không commit/push Git.
