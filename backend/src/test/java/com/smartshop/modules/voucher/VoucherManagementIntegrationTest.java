@@ -449,4 +449,156 @@ class VoucherManagementIntegrationTest {
         assertThat(voucherRepository.incrementUsedCountIfAvailable(active.getId(), now)).isEqualTo(0);
         assertThat(voucherRepository.decrementUsedCountIfPositive(active.getId(), now)).isEqualTo(1);
     }
+
+    @Test
+    void publicListingFiltersByScopeTypeStoreIdAndExcludesInvalidVouchers() throws Exception {
+        User admin = createUser("ADMIN");
+        User seller1 = createUser("SELLER");
+        User seller2 = createUser("SELLER");
+        User customer = createUser("CUSTOMER");
+
+        Store store1 = createStore(seller1, "Public Voucher Store 1");
+        Store store2 = createStore(seller2, "Public Voucher Store 2");
+        LocalDateTime now = LocalDateTime.now();
+
+        Voucher platActive = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("PLAT_LIST_OK_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Platform Active")
+            .scopeType(VoucherScopeType.PLATFORM)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("25000"))
+            .minOrderAmount(new BigDecimal("100000"))
+            .usageLimit(10)
+            .usedCount(0)
+            .startAt(now.minusHours(1))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(admin)
+            .build());
+
+        Voucher shipActive = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("SHIP_LIST_OK_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Shipping Active")
+            .scopeType(VoucherScopeType.SHIPPING)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("20000"))
+            .minOrderAmount(new BigDecimal("50000"))
+            .usageLimit(10)
+            .usedCount(0)
+            .startAt(now.minusHours(1))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(admin)
+            .build());
+
+        Voucher shipFuture = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("SHIP_FUTURE_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Shipping Not Started")
+            .scopeType(VoucherScopeType.SHIPPING)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("20000"))
+            .minOrderAmount(BigDecimal.ZERO)
+            .startAt(now.plusHours(3))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(admin)
+            .build());
+
+        Voucher shipExhausted = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("SHIP_EXHAUSTED_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Shipping Exhausted")
+            .scopeType(VoucherScopeType.SHIPPING)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("20000"))
+            .minOrderAmount(BigDecimal.ZERO)
+            .usageLimit(1)
+            .usedCount(1)
+            .startAt(now.minusHours(1))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(admin)
+            .build());
+
+        Voucher shipExpired = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("SHIP_EXPIRED_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Shipping Expired")
+            .scopeType(VoucherScopeType.SHIPPING)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("20000"))
+            .minOrderAmount(BigDecimal.ZERO)
+            .startAt(now.minusDays(2))
+            .endAt(now.minusMinutes(5))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(admin)
+            .build());
+
+        Voucher store1Voucher = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("STORE1_OK_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Store 1 Active")
+            .scopeType(VoucherScopeType.STORE)
+            .store(store1)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("15000"))
+            .minOrderAmount(BigDecimal.ZERO)
+            .startAt(now.minusHours(1))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(seller1)
+            .build());
+
+        Voucher store2Voucher = voucherRepository.saveAndFlush(Voucher.builder()
+            .code("STORE2_OK_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+            .name("Store 2 Active")
+            .scopeType(VoucherScopeType.STORE)
+            .store(store2)
+            .discountType(VoucherDiscountType.FIXED_AMOUNT)
+            .discountValue(new BigDecimal("15000"))
+            .minOrderAmount(BigDecimal.ZERO)
+            .startAt(now.minusHours(1))
+            .endAt(now.plusDays(2))
+            .status(VoucherStatus.ACTIVE)
+            .createdByUser(seller2)
+            .build());
+
+        // 1. Customer lists PLATFORM -> returns platActive, excludes SHIPPING & STORE
+        mockMvc.perform(get("/api/v1/vouchers")
+                .param("scopeType", "PLATFORM")
+                .param("size", "50"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].code", hasItem(platActive.getCode())))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(shipActive.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(store1Voucher.getCode()))));
+
+        // 2. Customer lists SHIPPING -> returns shipActive, excludes PLATFORM, STORE, future, exhausted, expired
+        mockMvc.perform(get("/api/v1/vouchers")
+                .param("scopeType", "SHIPPING")
+                .param("size", "50"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].code", hasItem(shipActive.getCode())))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(platActive.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(store1Voucher.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(shipFuture.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(shipExhausted.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(shipExpired.getCode()))));
+
+        // 3. Customer lists STORE with storeId -> returns only store1Voucher
+        mockMvc.perform(get("/api/v1/vouchers")
+                .param("scopeType", "STORE")
+                .param("storeId", String.valueOf(store1.getId()))
+                .param("size", "50"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].code", hasItem(store1Voucher.getCode())))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(store2Voucher.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(platActive.getCode()))))
+            .andExpect(jsonPath("$.data.content[*].code", not(hasItem(shipActive.getCode()))));
+
+        // 4. Security: unauthenticated / CUSTOMER cannot access admin voucher endpoint
+        mockMvc.perform(get("/api/v1/admin/vouchers"))
+            .andExpect(status().isUnauthorized());
+
+        String customerToken = tokenFor(customer, "CUSTOMER");
+        mockMvc.perform(get("/api/v1/admin/vouchers")
+                .header("Authorization", "Bearer " + customerToken))
+            .andExpect(status().isForbidden());
+    }
 }

@@ -99,12 +99,13 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long> {
         value = """
             SELECT v FROM Voucher v
             LEFT JOIN FETCH v.store s
+            LEFT JOIN s.user su
             WHERE v.status = com.smartshop.modules.voucher.entity.VoucherStatus.ACTIVE
               AND v.startAt <= :now
               AND v.endAt >= :now
               AND (v.usageLimit IS NULL OR v.usedCount < v.usageLimit)
               AND (v.scopeType <> com.smartshop.modules.voucher.entity.VoucherScopeType.STORE
-                   OR (s IS NOT NULL AND s.deletedAt IS NULL AND s.status = com.smartshop.modules.store.entity.StoreStatus.ACTIVE AND s.user.deletedAt IS NULL AND s.user.status = com.smartshop.modules.user.entity.UserStatus.ACTIVE))
+                   OR (s IS NOT NULL AND s.deletedAt IS NULL AND s.status = com.smartshop.modules.store.entity.StoreStatus.ACTIVE AND su IS NOT NULL AND su.deletedAt IS NULL AND su.status = com.smartshop.modules.user.entity.UserStatus.ACTIVE))
               AND (:scopeType IS NULL OR v.scopeType = :scopeType)
               AND (:storeId IS NULL OR s.id = :storeId)
             ORDER BY v.endAt ASC, v.id DESC
@@ -112,12 +113,13 @@ public interface VoucherRepository extends JpaRepository<Voucher, Long> {
         countQuery = """
             SELECT COUNT(v) FROM Voucher v
             LEFT JOIN v.store s
+            LEFT JOIN s.user su
             WHERE v.status = com.smartshop.modules.voucher.entity.VoucherStatus.ACTIVE
               AND v.startAt <= :now
               AND v.endAt >= :now
               AND (v.usageLimit IS NULL OR v.usedCount < v.usageLimit)
               AND (v.scopeType <> com.smartshop.modules.voucher.entity.VoucherScopeType.STORE
-                   OR (s IS NOT NULL AND s.deletedAt IS NULL AND s.status = com.smartshop.modules.store.entity.StoreStatus.ACTIVE AND s.user.deletedAt IS NULL AND s.user.status = com.smartshop.modules.user.entity.UserStatus.ACTIVE))
+                   OR (s IS NOT NULL AND s.deletedAt IS NULL AND s.status = com.smartshop.modules.store.entity.StoreStatus.ACTIVE AND su IS NOT NULL AND su.deletedAt IS NULL AND su.status = com.smartshop.modules.user.entity.UserStatus.ACTIVE))
               AND (:scopeType IS NULL OR v.scopeType = :scopeType)
               AND (:storeId IS NULL OR s.id = :storeId)
         """

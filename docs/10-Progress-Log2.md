@@ -2041,3 +2041,31 @@
   - Chưa kiểm thử trực quan trên trình duyệt live tại `/checkout` (chọn/bỏ chọn/nhập mã Freeship thủ công, chặn sai scope trên UI, cập nhật preview, luồng thanh toán COD & VNPay kết hợp cả 3 loại voucher, responsive Desktop/Mobile).
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-VOUCHER-13.4-SHIPPING – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-VOUCHER-13.5 – FIX PUBLIC VOUCHER LISTING
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Khắc phục lỗi danh sách voucher công khai của khách hàng bị trống đối với `PLATFORM` và `SHIPPING` (trong khi nhập mã thủ công vẫn được và `STORE` voucher vẫn hiển thị bình thường).
+- **Nguyên nhân gốc:**
+  - Trong `VoucherRepository.findPublicAvailableVouchers(...)`, điều kiện JPQL `s.user.deletedAt IS NULL AND s.user.status = UserStatus.ACTIVE` tạo ra một **implicit `INNER JOIN users`** trên `s.user`.
+  - Vì `PLATFORM` và `SHIPPING` voucher có `v.store` (`s`) là `NULL`, implicit `INNER JOIN` này loại bỏ toàn bộ các dòng có `store_id IS NULL` trước khi xét điều kiện `v.scopeType <> STORE`, khiến danh sách `PLATFORM` và `SHIPPING` luôn rỗng.
+  - Ngược lại, `getPublicVoucherByCode` dùng `findWithStoreByCodeIgnoreCase` (không có implicit `s.user` join) nên nhập mã thủ công vẫn hoạt động bình thường.
+- **Files đã thay đổi:**
+  - `backend/src/main/java/com/smartshop/modules/voucher/repository/VoucherRepository.java`
+  - `backend/src/test/java/com/smartshop/modules/voucher/VoucherManagementIntegrationTest.java`
+  - `docs/10-Progress-Log2.md`
+- **Cách sửa:**
+  - Thay implicit join `s.user` bằng explicit `LEFT JOIN s.user su` trong cả `value` và `countQuery` của `VoucherRepository.findPublicAvailableVouchers(...)`, và tham chiếu `su.deletedAt IS NULL AND su.status = UserStatus.ACTIVE` trong nhánh `STORE`.
+  - Giữ nguyên toàn bộ điều kiện nghiệp vụ (`ACTIVE`, thời hạn hiệu lực `startAt <= now <= endAt`, `usageLimit`, lọc `scopeType` / `storeId`, kiểm tra Store & chủ Store đang `ACTIVE` cho `STORE` voucher) và giữ nguyên Frontend (`VoucherPickerDialog.jsx`, `voucherApi.js`, `useVouchers.js`).
+- **Test đã chạy & kết quả:**
+  - Backend integration tests (`VoucherManagementIntegrationTest,CheckoutVoucherIntegrationTest`): **`Tests run: 14, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`, bao gồm test mới `publicListingFiltersByScopeTypeStoreIdAndExcludesInvalidVouchers` và test `customerPublicApiShouldReturnOnlyAvailableVouchersWithoutAdminFieldsAndAtomicCountersShouldWork` trước đó bị fail do chính lỗi này).
+  - Frontend lint (`npm.cmd --prefix frontend run lint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài phạm vi).
+  - Frontend build (`npm.cmd --prefix frontend run build`): exit code `0` (`2.55s`, 3402 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live trong hộp thoại chọn Platform Voucher và Freeship Voucher tại `/checkout`.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-VOUCHER-13.5 – Completed – Awaiting Review`.
