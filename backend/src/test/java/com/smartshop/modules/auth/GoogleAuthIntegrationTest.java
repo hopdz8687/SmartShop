@@ -152,7 +152,7 @@ class GoogleAuthIntegrationTest {
             .fullName("Traditional Name")
             .username("trad_" + UUID.randomUUID().toString().substring(0, 8))
             .status(UserStatus.ACTIVE)
-            .emailVerified(false)
+            .emailVerified(true)
             .build());
         userRoleRepository.saveAndFlush(UserRole.builder()
             .id(new UserRoleId(existing.getId(), customerRole.getId()))
@@ -188,6 +188,53 @@ class GoogleAuthIntegrationTest {
                     """.formatted(email)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.user.id").value(existing.getId()));
+    }
+
+    @Test
+    void googleLoginRejectsAutoLinkingToUnverifiedSmartShopAccount() throws Exception {
+        String email = "unverified-local-" + UUID.randomUUID() + "@test.com";
+        String originalHash = passwordEncoder.encode("SecretPass@123");
+        Role customerRole = roleRepository.findByName("CUSTOMER").orElseThrow();
+
+        User existingUnverified = userRepository.saveAndFlush(User.builder()
+            .email(email)
+            .passwordHash(originalHash)
+            .fullName("Unverified Local User")
+            .username("unv_" + UUID.randomUUID().toString().substring(0, 8))
+            .status(UserStatus.ACTIVE)
+            .emailVerified(false)
+            .build());
+        userRoleRepository.saveAndFlush(UserRole.builder()
+            .id(new UserRoleId(existingUnverified.getId(), customerRole.getId()))
+            .user(existingUnverified)
+            .role(customerRole)
+            .build());
+
+        String state = fetchOAuthState();
+        when(googleOAuthClient.exchangeCodeAndVerifyIdToken(eq("unverified-link-code"), anyString()))
+            .thenReturn(new GoogleUserInfo("google-sub-unv", email, true, "Google Name", null));
+
+        mockMvc.perform(post("/api/v1/auth/google/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"code": "unverified-link-code", "state": "%s"}
+                    """.formatted(state)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorCode").value("ACCOUNT_EMAIL_NOT_VERIFIED"));
+
+        User unchanged = userRepository.findById(existingUnverified.getId()).orElseThrow();
+        assertThat(unchanged.getGoogleSub()).isNull();
+        assertThat(unchanged.getEmailVerified()).isFalse();
+        assertThat(unchanged.getPasswordHash()).isEqualTo(originalHash);
+
+        // Traditional email/password login still works
+        mockMvc.perform(post("/api/v1/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"email": "%s", "password": "SecretPass@123"}
+                    """.formatted(email)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.user.id").value(existingUnverified.getId()));
     }
 
     @Test
@@ -278,6 +325,7 @@ class GoogleAuthIntegrationTest {
             .passwordHash(passwordEncoder.encode("Pass@123"))
             .fullName("Mismatch User")
             .status(UserStatus.ACTIVE)
+            .emailVerified(true)
             .googleSub("original-google-sub")
             .build());
 

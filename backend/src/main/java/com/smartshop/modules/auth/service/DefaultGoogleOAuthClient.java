@@ -4,11 +4,11 @@ import com.smartshop.common.exception.BusinessException;
 import com.smartshop.modules.auth.config.GoogleOAuthProperties;
 import com.smartshop.modules.auth.dto.GoogleUserInfo;
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Header;
 import io.jsonwebtoken.JwsHeader;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.Locator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -27,6 +27,7 @@ import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -34,22 +35,38 @@ import java.util.Set;
 @Component
 public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
 
-    private static final String GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
-    private static final String GOOGLE_CERTS_ENDPOINT = "https://www.googleapis.com/oauth2/v3/certs";
+    static final String GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+    static final String GOOGLE_CERTS_ENDPOINT = "https://www.googleapis.com/oauth2/v3/certs";
+    private static final String EXPECTED_JWS_ALGORITHM = "RS256";
     private static final Set<String> VALID_ISSUERS = Set.of("https://accounts.google.com", "accounts.google.com");
     private static final Duration CERTS_CACHE_TTL = Duration.ofHours(1);
 
     private final GoogleOAuthProperties properties;
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
+    private final String tokenEndpoint;
+    private final String certsEndpoint;
 
     private volatile Map<String, PublicKey> cachedKeys = Map.of();
     private volatile Instant certsFetchedAt = Instant.EPOCH;
 
+    @Autowired
     public DefaultGoogleOAuthClient(GoogleOAuthProperties properties, ObjectMapper objectMapper) {
+        this(properties, objectMapper, RestClient.create(), GOOGLE_TOKEN_ENDPOINT, GOOGLE_CERTS_ENDPOINT);
+    }
+
+    DefaultGoogleOAuthClient(
+        GoogleOAuthProperties properties,
+        ObjectMapper objectMapper,
+        RestClient restClient,
+        String tokenEndpoint,
+        String certsEndpoint
+    ) {
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.restClient = RestClient.create();
+        this.restClient = restClient;
+        this.tokenEndpoint = tokenEndpoint;
+        this.certsEndpoint = certsEndpoint;
     }
 
     @Override
@@ -68,7 +85,7 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
 
         try {
             String rawBody = restClient.post()
-                .uri(GOOGLE_TOKEN_ENDPOINT)
+                .uri(tokenEndpoint)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(form)
                 .retrieve()
@@ -115,6 +132,9 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
                 if (!(header instanceof JwsHeader jwsHeader)) {
                     throw new JwtException("Unsupported JWT header");
                 }
+                if (!EXPECTED_JWS_ALGORITHM.equals(jwsHeader.getAlgorithm())) {
+                    throw new JwtException("Unsupported Google ID token signing algorithm");
+                }
                 String kid = jwsHeader.getKeyId();
                 if (kid == null || kid.isBlank()) {
                     throw new JwtException("Missing kid in Google ID token");
@@ -127,6 +147,15 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
                 .build()
                 .parseSignedClaims(idToken)
                 .getPayload();
+
+            Date expiration = claims.getExpiration();
+            if (expiration == null || !expiration.after(new Date())) {
+                throw new BusinessException(
+                    HttpStatus.UNAUTHORIZED,
+                    "GOOGLE_TOKEN_INVALID",
+                    "Google ID token is expired"
+                );
+            }
 
             String issuer = claims.getIssuer();
             if (issuer == null || !VALID_ISSUERS.contains(issuer)) {
@@ -143,6 +172,23 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
                     HttpStatus.UNAUTHORIZED,
                     "GOOGLE_TOKEN_INVALID",
                     "Invalid Google token audience"
+                );
+            }
+
+            String azp = claims.get("azp", String.class);
+            if (audience.size() > 1) {
+                if (azp == null || !properties.getClientId().equals(azp)) {
+                    throw new BusinessException(
+                        HttpStatus.UNAUTHORIZED,
+                        "GOOGLE_TOKEN_INVALID",
+                        "Invalid Google token authorized party"
+                    );
+                }
+            } else if (azp != null && !azp.isBlank() && !properties.getClientId().equals(azp)) {
+                throw new BusinessException(
+                    HttpStatus.UNAUTHORIZED,
+                    "GOOGLE_TOKEN_INVALID",
+                    "Invalid Google token authorized party"
                 );
             }
 
@@ -193,7 +239,7 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
         }
         PublicKey key = keys.get(kid);
         if (key == null) {
-            throw new JwtException("Unknown Google signing key id: " + kid);
+            throw new JwtException("Unknown Google signing key");
         }
         return key;
     }
@@ -201,7 +247,7 @@ public class DefaultGoogleOAuthClient implements GoogleOAuthClient {
     private synchronized Map<String, PublicKey> fetchGoogleCerts() {
         try {
             String rawJson = restClient.get()
-                .uri(GOOGLE_CERTS_ENDPOINT)
+                .uri(certsEndpoint)
                 .retrieve()
                 .body(String.class);
 

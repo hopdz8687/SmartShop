@@ -103,3 +103,21 @@
 ## 10. Lỗi còn tồn tại và trạng thái hoàn thành
 - **Chưa kiểm thử live E2E với Google thật:** Cần cấu hình `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` trên môi trường thật và kiểm thử trực quan trên trình duyệt (bao gồm hủy OAuth trên màn hình đồng ý của Google và đăng nhập thành công).
 - **Trạng thái:** `SHOP-AUTH-GOOGLE-01 – Completed – Awaiting Review`.
+
+
+---
+
+## 11. Gia cố bảo mật (SHOP-AUTH-GOOGLE-02)
+- **Account Linking an toàn (`GoogleAuthService.java`):**
+  - Chỉ cho phép tự động liên kết `googleSub` với tài khoản SmartShop hiện có nếu tài khoản đó đang `ACTIVE`, chưa soft-delete và **`emailVerified == true`**.
+  - Nếu tài khoản SmartShop đã tồn tại cùng email nhưng **chưa xác minh email** (`emailVerified == false`), từ chối tự động liên kết bằng `409 CONFLICT` (`ACCOUNT_EMAIL_NOT_VERIFIED`), yêu cầu người dùng đăng nhập bằng email/mật khẩu và xác minh email trước để chống pre-hijacking.
+  - Không ghi đè `passwordHash`, `fullName`, `username`, `phone`, `avatarUrl` hay `roles`; giữ nguyên kiểm tra `409 GOOGLE_ACCOUNT_MISMATCH` nếu đã gắn `googleSub` khác.
+- **Xác minh Google ID Token chặt chẽ (`DefaultGoogleOAuthClient.java`):**
+  - Bắt buộc header `alg` là `RS256` (từ chối `HS256`, `none`, thuật toán khác).
+  - Xác minh chữ ký RS256 qua Google JWKS (`https://www.googleapis.com/oauth2/v3/certs`), kiểm tra `exp != null && exp > now`, `iss`, `aud`, **`azp`** (bắt buộc khớp `clientId` khi có nhiều `aud` hoặc khi `azp` hiện diện), `nonce`, `sub`, `email`, và không làm lộ `client_secret` hay raw `id_token` trong thông báo lỗi.
+- **Kiểm thử bổ sung:**
+  - `DefaultGoogleOAuthClientTest` (6 unit tests bằng `MockRestServiceServer` + cặp khóa RSA 2048): chữ ký RS256 hợp lệ (+ multi-audience `azp`), chữ ký giả mạo, sai thuật toán `HS256`, sai `iss`/`aud`/`azp`, hết hạn, sai `nonce`, thiếu `sub`/`email`, `email_verified=false`, `kid` lạ, và JWKS `503`.
+  - `GoogleAuthIntegrationTest` (bổ sung test từ chối liên kết tài khoản chưa xác minh email `409 ACCOUNT_EMAIL_NOT_VERIFIED`, và giữ nguyên đăng nhập email/mật khẩu).
+  - Kết quả chạy thực tế (`DefaultGoogleOAuthClientTest`, `GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`): **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend `lint` (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (pre-existing); Frontend `build`: exit code `0`; `git diff --check`: exit code `0`.
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-02 – Completed – Awaiting Review`.

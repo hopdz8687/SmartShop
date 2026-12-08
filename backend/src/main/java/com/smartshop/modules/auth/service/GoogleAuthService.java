@@ -154,6 +154,13 @@ public class GoogleAuthService {
                     "Account is locked or inactive"
                 );
             }
+            if (!Boolean.TRUE.equals(byEmail.getEmailVerified())) {
+                throw new BusinessException(
+                    HttpStatus.CONFLICT,
+                    "ACCOUNT_EMAIL_NOT_VERIFIED",
+                    "An account with this email already exists and has not verified its email. Please sign in with your password and verify your email first."
+                );
+            }
             if (byEmail.getGoogleSub() != null && !byEmail.getGoogleSub().equals(googleUser.sub())) {
                 throw new BusinessException(
                     HttpStatus.CONFLICT,
@@ -161,14 +168,12 @@ public class GoogleAuthService {
                     "This email is already linked to a different Google account"
                 );
             }
-            // Safe account linking: only bind googleSub and mark emailVerified; never overwrite password, name, avatar, or roles
+            // Safe account linking: only bind googleSub on already-verified accounts; never overwrite password, name, avatar, or roles
             if (byEmail.getGoogleSub() == null) {
                 byEmail.setGoogleSub(googleUser.sub());
+                return userRepository.saveAndFlush(byEmail);
             }
-            if (!Boolean.TRUE.equals(byEmail.getEmailVerified())) {
-                byEmail.setEmailVerified(Boolean.TRUE);
-            }
-            return userRepository.saveAndFlush(byEmail);
+            return byEmail;
         }
 
         Role customerRole = roleRepository.findByName(DEFAULT_CUSTOMER_ROLE)

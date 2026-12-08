@@ -2090,3 +2090,24 @@
 - **Phần chưa kiểm thử:** Kiểm thử E2E trực tiếp với Google Cloud Console thật trên trình duyệt (cần cấu hình biến môi trường `GOOGLE_OAUTH_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`).
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-AUTH-GOOGLE-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-AUTH-GOOGLE-02 – HARDEN GOOGLE ACCOUNT LINKING & ID TOKEN VALIDATION
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Gia cố bảo mật cho liên kết tài khoản Google và xác minh Google ID Token (`RS256`, `azp`, `exp`, `iss`, `aud`, `nonce`, `sub`, `email`).
+- **Tài liệu cập nhật:** [GOOGLE-LOGIN.md](docs/logingoogle/GOOGLE-LOGIN.md)
+- **Files đã thêm / sửa:**
+  - Chỉnh sửa: `backend/src/main/java/com/smartshop/modules/auth/service/GoogleAuthService.java`, `backend/src/main/java/com/smartshop/modules/auth/service/DefaultGoogleOAuthClient.java`, `backend/src/test/java/com/smartshop/modules/auth/GoogleAuthIntegrationTest.java`.
+  - Tạo mới: `backend/src/test/java/com/smartshop/modules/auth/DefaultGoogleOAuthClientTest.java`.
+  - Tài liệu: `docs/logingoogle/GOOGLE-LOGIN.md`, `docs/10-Progress-Log2.md`.
+- **Kết quả kiểm thử:**
+  - Backend (`DefaultGoogleOAuthClientTest`, `GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`): **`Tests run: 23, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend lint (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (pre-existing).
+  - Frontend build (`vite build`): exit code `0`.
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:** Kiểm thử E2E live trên trình duyệt với Google Cloud Console thật.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-02 – Completed – Awaiting Review`.
