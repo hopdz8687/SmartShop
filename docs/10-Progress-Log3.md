@@ -82,3 +82,13 @@
   - Ghi nhận 2 finding `LOW` (thiếu multi-thread test riêng cho Store/Social; phụ thuộc `public-base-url` với legacy `ProductImage`) và 2 ghi chú `INFO` (chưa chạy full `./mvnw.cmd test` toàn repo).
 - **Tài liệu:** [MEDIA-CLEANUP-02D-FINAL-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02D-FINAL-VERIFICATION.md)
 - **Phạm vi:** Audit-only, không sửa code, SQL, frontend, cấu hình hay test; không commit/push.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-03A – ADMIN MEDIA STORAGE API AUDIT & DESIGN
+
+- **Trạng thái:** `READY WITH PO DECISIONS` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Kiểm toán cấu trúc `MediaFile`, `MediaLink`, `MediaDeleteOutbox`, các enum, indexes tại `V6__add_media_management.sql`, và chuẩn Admin API (`SecurityConfig`, `AdminUserController`, `AdminPaymentController`, `AdminSocialModerationController`, `ApiResponse`).
+  - Thiết kế API contract cho `/api/v1/admin/media` (`stats`, `media`, `detail`, `outbox`, `retry`, và đánh giá `cleanup/run`), DTOs, `AdminMediaService`, bảo mật ẩn dữ liệu nhạy cảm (`uploadToken`, `claimToken`, signed URL của `PRIVATE`), và Test Matrix.
+  - Liệt kê 3 quyết định cần PO phê duyệt (`cleanup/run` ở v1, SLF4J audit vs DB table, và `reconcile/dry-run`).
+- **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
+- **Phạm vi:** Audit & Design only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
