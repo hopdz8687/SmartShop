@@ -216,3 +216,15 @@
     - Trong thời gian debounce 300ms khi nhập giá trị hợp lệ mới (`isOwnerIdPendingDebounce`), hiển thị skeleton kèm thông báo *"Đang áp dụng bộ lọc Owner User ID..."* để tránh hiển thị nhầm kết quả của Owner ID cũ; khi áp dụng giá trị mới sẽ reset `page = 0`.
   - Cập nhật mục 11 trong [MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-2/MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md).
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.02s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa được đăng ký trong `04.2`.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-04.3 – ADMIN MEDIA DELETE OUTBOX & RETRY
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo [AdminMediaOutboxSection.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaOutboxSection.jsx) sử dụng `useAdminMediaOutboxQuery` và `useRetryAdminMediaOutboxMutation`:
+    - Lọc theo `status`, `mediaId`, `outboxId` (debounce 300ms, validation số nguyên dương, chặn request khi ID không hợp lệ).
+    - Hiển thị responsive (desktop table + mobile cards), phân trang Spring `Page`, `ExpandableErrorText` cho `lastError` dài, skeleton/error/empty states.
+    - Nút Retry chỉ bật cho trạng thái `FAILED`, xác nhận qua `AdminUserModalFrame`, khóa gửi trùng lặp khi `isPending`, hiển thị `resolutionNote` hoặc lỗi server (`409`), không lộ `claimToken`/`signedUrl`.
+  - Cập nhật [AdminMediaStoragePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/pages/AdminMediaStoragePage.jsx) bổ sung Tabs chuyển đổi giữa `Tổng quan & Danh sách Media` và `Hàng đợi xóa (Delete Outbox)`, giữ nguyên Dashboard/List/Detail của `04.2`.
+- **Tài liệu:** [MEDIA-CLEANUP-04.3-ADMIN-MEDIA-OUTBOX-RETRY.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-3/MEDIA-CLEANUP-04.3-ADMIN-MEDIA-OUTBOX-RETRY.md)
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.02s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa đăng ký trong `04.3`.
