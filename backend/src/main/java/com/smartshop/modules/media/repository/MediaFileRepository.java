@@ -1,8 +1,13 @@
 package com.smartshop.modules.media.repository;
 
 import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaPurpose;
 import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaType;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -170,4 +175,90 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
     List<String> findSnapshotProtectedStorageKeys(
         @Param("storageKeys") Collection<String> storageKeys
     );
+
+    long countBySnapshotProtectedTrue();
+
+    @Query("""
+        SELECT m.status AS status, COUNT(m) AS fileCount, COALESCE(SUM(m.sizeBytes), 0) AS totalBytes
+        FROM MediaFile m
+        GROUP BY m.status
+        """)
+    List<StatusStatsProjection> aggregateStatsByStatus();
+
+    @Query("""
+        SELECT m.mediaType AS mediaType, COUNT(m) AS fileCount, COALESCE(SUM(m.sizeBytes), 0) AS totalBytes
+        FROM MediaFile m
+        GROUP BY m.mediaType
+        """)
+    List<MediaTypeStatsProjection> aggregateStatsByMediaType();
+
+    @Query("""
+        SELECT m.purpose AS purpose, COUNT(m) AS fileCount
+        FROM MediaFile m
+        GROUP BY m.purpose
+        """)
+    List<PurposeStatsProjection> aggregateStatsByPurpose();
+
+    @EntityGraph(attributePaths = {"owner"})
+    @Query(
+        value = """
+            SELECT m FROM MediaFile m
+            WHERE (:status IS NULL OR m.status = :status)
+              AND (:purpose IS NULL OR m.purpose = :purpose)
+              AND (:mediaType IS NULL OR m.mediaType = :mediaType)
+              AND (:visibility IS NULL OR m.visibility = :visibility)
+              AND (:snapshotProtected IS NULL OR m.snapshotProtected = :snapshotProtected)
+              AND (:ownerUserId IS NULL OR m.owner.id = :ownerUserId)
+              AND (
+                  :keyword IS NULL
+                  OR LOWER(m.originalFilename) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR (:keywordId IS NOT NULL AND m.id = :keywordId)
+              )
+            """,
+        countQuery = """
+            SELECT COUNT(m) FROM MediaFile m
+            WHERE (:status IS NULL OR m.status = :status)
+              AND (:purpose IS NULL OR m.purpose = :purpose)
+              AND (:mediaType IS NULL OR m.mediaType = :mediaType)
+              AND (:visibility IS NULL OR m.visibility = :visibility)
+              AND (:snapshotProtected IS NULL OR m.snapshotProtected = :snapshotProtected)
+              AND (:ownerUserId IS NULL OR m.owner.id = :ownerUserId)
+              AND (
+                  :keyword IS NULL
+                  OR LOWER(m.originalFilename) LIKE LOWER(CONCAT('%', :keyword, '%'))
+                  OR (:keywordId IS NOT NULL AND m.id = :keywordId)
+              )
+            """
+    )
+    Page<MediaFile> findForAdmin(
+        @Param("status") MediaStatus status,
+        @Param("purpose") MediaPurpose purpose,
+        @Param("mediaType") MediaType mediaType,
+        @Param("visibility") MediaVisibility visibility,
+        @Param("snapshotProtected") Boolean snapshotProtected,
+        @Param("ownerUserId") Long ownerUserId,
+        @Param("keywordId") Long keywordId,
+        @Param("keyword") String keyword,
+        Pageable pageable
+    );
+
+    @Query("SELECT m FROM MediaFile m JOIN FETCH m.owner WHERE m.id = :id")
+    Optional<MediaFile> findWithOwnerById(@Param("id") Long id);
+
+    interface StatusStatsProjection {
+        MediaStatus getStatus();
+        long getFileCount();
+        long getTotalBytes();
+    }
+
+    interface MediaTypeStatsProjection {
+        MediaType getMediaType();
+        long getFileCount();
+        long getTotalBytes();
+    }
+
+    interface PurposeStatsProjection {
+        MediaPurpose getPurpose();
+        long getFileCount();
+    }
 }

@@ -112,3 +112,13 @@
   - Cập nhật thiết kế Audit Log: chỉ phát `outcome=REQUEUED`/`CANCELLED_*` qua `TransactionSynchronization.afterCommit()`, tách biệt với log `REJECTED` và `ERROR_ROLLED_BACK`.
 - **Tài liệu:** [MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-03A-ADMIN-API-AUDIT.md)
 - **Phạm vi:** Documentation-only; không sửa Java, SQL, frontend, cấu hình hay test; không commit/push.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-03.1 – ADMIN MEDIA REPOSITORIES & DTOs
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Bổ sung aggregate/filter/detail/lock/conditional-requeue queries trên `MediaFileRepository`, `MediaDeleteOutboxRepository`, `MediaLinkRepository` (tránh N+1 bằng `@EntityGraph` + `JOIN FETCH`, không tạo migration mới).
+  - Tạo 5 nhóm DTO records trong `com.smartshop.modules.media.dto` (`AdminMediaStatsResponse`, `AdminMediaItemResponse`, `AdminMediaDetailResponse`, `AdminMediaOutboxItemResponse`, `AdminMediaOutboxRetryResponse`), ẩn hoàn toàn `uploadToken`, `claimToken`, credentials R2 và signed URL.
+  - Bổ sung `AdminMediaRepositoryIntegrationTest` kiểm chứng SQL thực tế trên MariaDB.
+- **Tài liệu:** [MEDIA-CLEANUP-03.1-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-1/MEDIA-CLEANUP-03.1-IMPLEMENTATION.md)
+- **Kiểm thử:** `AdminMediaRepositoryIntegrationTest, MediaPersistenceIntegrationTest, MediaCleanupAndOutboxIntegrationTest` — **10/10 pass (`BUILD SUCCESS`)**.

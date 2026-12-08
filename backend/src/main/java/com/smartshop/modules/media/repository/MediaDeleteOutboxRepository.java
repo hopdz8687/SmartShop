@@ -2,7 +2,9 @@ package com.smartshop.modules.media.repository;
 
 import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -164,4 +166,63 @@ public interface MediaDeleteOutboxRepository extends JpaRepository<MediaDeleteOu
         @Param("lastError") String lastError,
         @Param("now") LocalDateTime now
     );
+
+    @Query("""
+        SELECT o.status AS status, COUNT(o) AS entryCount
+        FROM MediaDeleteOutbox o
+        GROUP BY o.status
+        """)
+    List<OutboxStatusCountProjection> aggregateCountsByStatus();
+
+    @EntityGraph(attributePaths = {"media"})
+    @Query(
+        value = """
+            SELECT o FROM MediaDeleteOutbox o
+            WHERE (:status IS NULL OR o.status = :status)
+              AND (:mediaId IS NULL OR o.media.id = :mediaId)
+              AND (:outboxId IS NULL OR o.id = :outboxId)
+            """,
+        countQuery = """
+            SELECT COUNT(o) FROM MediaDeleteOutbox o
+            WHERE (:status IS NULL OR o.status = :status)
+              AND (:mediaId IS NULL OR o.media.id = :mediaId)
+              AND (:outboxId IS NULL OR o.id = :outboxId)
+            """
+    )
+    Page<MediaDeleteOutbox> findForAdmin(
+        @Param("status") MediaDeleteOutboxStatus status,
+        @Param("mediaId") Long mediaId,
+        @Param("outboxId") Long outboxId,
+        Pageable pageable
+    );
+
+    @Query("SELECT o FROM MediaDeleteOutbox o JOIN FETCH o.media WHERE o.id = :id")
+    Optional<MediaDeleteOutbox> findWithMediaById(@Param("id") Long id);
+
+    @Query(value = "SELECT * FROM media_delete_outbox WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<MediaDeleteOutbox> lockByIdForUpdate(@Param("id") Long id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE media_delete_outbox
+        SET status = 'PENDING',
+            retry_count = 0,
+            next_retry_at = :now,
+            claim_token = NULL,
+            locked_until = NULL,
+            locked_by = NULL,
+            last_error = NULL,
+            updated_at = :now
+        WHERE id = :id
+          AND status = 'FAILED'
+        """, nativeQuery = true)
+    int requeueFailedIfFailed(
+        @Param("id") Long id,
+        @Param("now") LocalDateTime now
+    );
+
+    interface OutboxStatusCountProjection {
+        MediaDeleteOutboxStatus getStatus();
+        long getEntryCount();
+    }
 }

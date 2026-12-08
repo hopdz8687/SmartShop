@@ -113,4 +113,6 @@ public interface MediaLinkRepository extends JpaRepository<MediaLink, Long> {
     );
 
     boolean existsByMediaId(Long mediaId);
+
+    List<MediaLink> findByMediaIdOrderByIdAsc(Long mediaId);
 }
