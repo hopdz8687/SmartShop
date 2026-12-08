@@ -62,7 +62,7 @@ function StoreBanner({ coverUrl, storeName }) {
   const hasCover = Boolean(coverUrl) && !imgError
 
   return (
-    <div className="relative aspect-[4/1] w-full overflow-hidden bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950 sm:aspect-auto sm:h-48 lg:h-56">
+    <div className="relative aspect-[4/1] w-full overflow-hidden bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950">
       {hasCover ? (
         <img
           src={coverUrl}
