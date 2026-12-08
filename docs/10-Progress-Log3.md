@@ -319,3 +319,12 @@
     - `rankedFeedPaginationWithPinPriorityRespectsRankingTieBreakerAndCutoff`: kiểm chứng `RANKED` qua nhiều trang, tie-breaker điểm ranking khi cùng mức pin/priority, cutoff 30 ngày + pin còn hiệu lực, loại trừ `HIDDEN`/`DELETED`.
   - Không thay đổi nghiệp vụ, thuật toán Feed, API, migration hay Frontend.
   - Cập nhật [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md).
+
+
+## 2026-12-09 – FOLLOW-UP 2 – ADMIN-SOCIAL-01B – FULL PAGINATION & SOCIAL TEST ISOLATION
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Hoàn thiện duyệt toàn bộ các trang (`0 .. expectedTotalPages - 1`) cho cả `LATEST` và `RANKED` trong [AdminSocialWriteIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialWriteIntegrationTest.java), xác nhận `allIds.size() == expectedTotal`, không trùng ID, mỗi bài hợp lệ xuất hiện đúng 1 lần.
+  - Xác định nguyên nhân lỗi trước đó tại `SocialPostIntegrationTest.feedOrderingVisibilityAndMyPostsAccessControl`: `SocialUpgradeFoundationIntegrationTest` (không có `@Transactional`/`@AfterEach`) để lại các bài `PUBLISHED` mới hơn `now - 10m` đẩy `pOld` khỏi trang `size=10`. Cô lập fixture timestamp trong [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java) (`now.plusMinutes(1)` / `now.plusMinutes(2)`), giữ nguyên assertion nghiệp vụ.
+  - Chạy `*Social*IntegrationTest`: **71/71 pass** (`BUILD SUCCESS`); cập nhật [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md).

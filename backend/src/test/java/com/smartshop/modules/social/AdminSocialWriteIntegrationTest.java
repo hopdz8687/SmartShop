@@ -675,8 +675,13 @@ class AdminSocialWriteIntegrationTest {
             dp.forEach(n -> allIds.add(n.path("id").asLong()));
         }
 
+        assertThat(allIds).hasSize((int) expectedTotal);
         assertThat(allIds).doesNotHaveDuplicates();
         assertThat(allIds).contains(pinnedHigh.getId(), pinnedLow.getId(), newestNormal.getId(), expiredPin.getId());
+        assertThat(allIds.stream().filter(id -> id.equals(pinnedHigh.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(pinnedLow.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(newestNormal.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(expiredPin.getId())).count()).isEqualTo(1);
         assertThat(allIds).doesNotContain(hiddenPinned.getId(), deletedPinned.getId());
         assertThat(allIds.indexOf(pinnedHigh.getId())).isLessThan(allIds.indexOf(pinnedLow.getId()));
         assertThat(allIds.indexOf(pinnedLow.getId())).isLessThan(allIds.indexOf(newestNormal.getId()));
@@ -774,7 +779,37 @@ class AdminSocialWriteIntegrationTest {
         assertThat(page1Ids).doesNotContainAnyElementsOf(page0Ids);
         assertThat(page1Ids.get(0)).isEqualTo(pinnedOldLowerPriority.getId());
         assertThat(page1Ids.get(1)).isEqualTo(unpinnedWithinCutoff.getId());
-        assertThat(page0Ids).doesNotContain(expiredOutsideCutoff.getId(), hiddenPinned.getId(), deletedPinned.getId());
-        assertThat(page1Ids).doesNotContain(expiredOutsideCutoff.getId(), hiddenPinned.getId(), deletedPinned.getId());
+
+        // Traverse all remaining pages up to expectedTotalPages - 1
+        List<Long> allIds = new ArrayList<>(page0Ids);
+        allIds.addAll(page1Ids);
+        for (int p = 2; p < expectedTotalPages; p++) {
+            JsonNode dp = objectMapper.readTree(
+                mockMvc.perform(get("/api/v1/social/feed")
+                        .param("sort", "RANKED")
+                        .param("page", String.valueOf(p))
+                        .param("size", "2"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString()
+            ).path("data").path("content");
+            dp.forEach(n -> allIds.add(n.path("id").asLong()));
+        }
+
+        assertThat(allIds).hasSize((int) expectedTotal);
+        assertThat(allIds).doesNotHaveDuplicates();
+        assertThat(allIds).contains(
+            pinnedSameHighScore.getId(),
+            pinnedSameLowScore.getId(),
+            pinnedOldLowerPriority.getId(),
+            unpinnedWithinCutoff.getId()
+        );
+        assertThat(allIds.stream().filter(id -> id.equals(pinnedSameHighScore.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(pinnedSameLowScore.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(pinnedOldLowerPriority.getId())).count()).isEqualTo(1);
+        assertThat(allIds.stream().filter(id -> id.equals(unpinnedWithinCutoff.getId())).count()).isEqualTo(1);
+        assertThat(allIds).doesNotContain(expiredOutsideCutoff.getId(), hiddenPinned.getId(), deletedPinned.getId());
+        assertThat(allIds.indexOf(pinnedSameHighScore.getId())).isLessThan(allIds.indexOf(pinnedSameLowScore.getId()));
+        assertThat(allIds.indexOf(pinnedSameLowScore.getId())).isLessThan(allIds.indexOf(pinnedOldLowerPriority.getId()));
+        assertThat(allIds.indexOf(pinnedOldLowerPriority.getId())).isLessThan(allIds.indexOf(unpinnedWithinCutoff.getId()));
     }
 }
