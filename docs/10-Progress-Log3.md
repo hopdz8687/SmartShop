@@ -72,3 +72,13 @@
   - Bổ sung integration tests trong `AdminUserIntegrationTest` cho R2 avatar (grace period 60 phút), `snapshot_protected` (`RETAINED`), external/Google avatar URL, user không avatar, bảo toàn `SOCIAL_POST` media, rollback khi cascade detach lỗi, và regression.
 - **Tài liệu:** [MEDIA-CLEANUP-02C-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02C-IMPLEMENTATION.md)
 - **Kiểm thử:** `AdminUserIntegrationTest, MediaLinkServiceIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **26/26 pass (`BUILD SUCCESS`)** (`AdminUserIntegrationTest`: 9/9).
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-02D – FINAL VERIFICATION
+
+- **Trạng thái:** `PASSED WITH FOLLOW-UP` – `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Kiểm định tổng thể toàn bộ source code và test coverage của `MEDIA-CLEANUP-01`, `02A`, `02B`, `02C` trên branch `main`.
+  - Xác nhận không có finding mức `CRITICAL` hay `HIGH`; các cơ chế `snapshot_protected`, `Pre-Delete Verification Gate` (fail-closed), `deleteGraceMinutes = 60`, `reconcileDryRun = true`, cascade detach `SOCIAL_COMMENT`, đồng bộ `STORE_LOGO`, và dọn `USER_AVATAR` tích hợp nhất quán, không phát hiện chu trình deadlock.
+  - Ghi nhận 2 finding `LOW` (thiếu multi-thread test riêng cho Store/Social; phụ thuộc `public-base-url` với legacy `ProductImage`) và 2 ghi chú `INFO` (chưa chạy full `./mvnw.cmd test` toàn repo).
+- **Tài liệu:** [MEDIA-CLEANUP-02D-FINAL-VERIFICATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02D-FINAL-VERIFICATION.md)
+- **Phạm vi:** Audit-only, không sửa code, SQL, frontend, cấu hình hay test; không commit/push.
