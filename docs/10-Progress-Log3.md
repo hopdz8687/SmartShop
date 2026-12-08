@@ -247,3 +247,14 @@
   - Audit toàn diện mã nguồn trên branch `main` và tài liệu liên quan cho 4 phân hệ: Social Feed (`AdminSocialModerationController`, `SocialModerationService`, `SocialPostService`, `SocialCommentService`, `AdminSocialModerationPage.jsx`), Product & Review (`AdminProductController`, `ProductService`, `AdminReviewModerationController`, `AdminReviewModerationPage.jsx`), Short Video (`VideoController`, `VideoService`, `VideoInteractionService`), và Media Storage (`MediaReferenceSafetyService`, `MediaLinkService`, `MediaDeleteOutboxService`, `AdminMediaService`).
   - Lập tài liệu thiết kế tổng thể [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md) gồm đầy đủ 19 mục: hiện trạng, bảng phân biệt đã có/chưa có, thiết kế Admin Social/Product/Video, quy trình xóa nghiệp vụ & an toàn R2, thiết kế điều chỉnh thứ tự ưu tiên, API/DTO/Entity/UI, bảo mật, concurrency/rollback, test matrix, rủi ro, 6 quyết định cần PO phê duyệt và roadmap triển khai.
 - **Phạm vi:** Audit & Design only; không sửa source code, không tạo migration, không thêm dependency, không commit/push Git.
+
+
+## 2026-12-08 – TASK ADMIN-SOCIAL-01A – ADMIN SOCIAL BACKEND READ APIs
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo [AdminSocialQueryService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/AdminSocialQueryService.java) và các DTO `AdminSocialPostSummaryResponse`, `AdminSocialPostDetailResponse`, `AdminSocialCommentNodeResponse`.
+  - Bổ sung 3 endpoint đọc trong [AdminSocialModerationController.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/controller/AdminSocialModerationController.java): `GET /api/v1/admin/social/posts`, `GET /api/v1/admin/social/posts/{postId}`, `GET /api/v1/admin/social/posts/{postId}/comments`.
+  - Cập nhật `SocialModerationLogResponse` và `SocialModerationService.getModerationLogs` bổ sung `actorName` và `targetAuthorName` bằng batch-loading `User`.
+  - Tạo [AdminSocialQueryIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialQueryIntegrationTest.java) (6 test cases).
+- **Tài liệu:** [ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md)

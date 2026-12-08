@@ -485,12 +485,34 @@ public class SocialModerationService {
         int effectivePage = resolvePage(page);
         int effectiveSize = resolveBoundedSize(size);
 
-        return socialModerationLogRepository.findFiltered(
+        Page<SocialModerationLog> logs = socialModerationLogRepository.findFiltered(
             targetType,
             targetId,
             actorUserId,
             PageRequest.of(effectivePage, effectiveSize)
-        ).map(SocialModerationLogResponse::from);
+        );
+        if (logs.isEmpty()) {
+            return logs.map(SocialModerationLogResponse::from);
+        }
+
+        List<Long> userIds = logs.getContent().stream()
+            .flatMap(log -> java.util.stream.Stream.of(
+                log.getActorUser().getId(),
+                log.getTargetAuthorUser().getId()
+            ))
+            .distinct()
+            .toList();
+
+        Map<Long, String> userNamesById = new HashMap<>(userIds.size());
+        for (User user : userRepository.findAllById(userIds)) {
+            userNamesById.put(user.getId(), user.getFullName());
+        }
+
+        return logs.map(log -> SocialModerationLogResponse.from(
+            log,
+            userNamesById.get(log.getActorUser().getId()),
+            userNamesById.get(log.getTargetAuthorUser().getId())
+        ));
     }
 
     private SocialReportResponse dismissReport(User admin, Long reportId, String normalizedNote) {

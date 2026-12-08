@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface SocialReportRepository extends JpaRepository<SocialReport, Long> {
@@ -41,6 +43,28 @@ public interface SocialReportRepository extends JpaRepository<SocialReport, Long
 
     @EntityGraph(attributePaths = {"reporterUser", "handledByUser"})
     Page<SocialReport> findByStatusOrderByCreatedAtDescIdDesc(SocialReportStatus status, Pageable pageable);
+
+    long countByTargetTypeAndTargetIdAndStatus(
+        SocialTargetType targetType,
+        Long targetId,
+        SocialReportStatus status
+    );
+
+    long countByTargetTypeAndTargetId(SocialTargetType targetType, Long targetId);
+
+    @Query("""
+        SELECT r.targetId, COUNT(r)
+        FROM SocialReport r
+        WHERE r.targetType = :targetType
+          AND r.status = :status
+          AND r.targetId IN :targetIds
+        GROUP BY r.targetId
+        """)
+    List<Object[]> countByTargetTypeAndStatusAndTargetIdIn(
+        @Param("targetType") SocialTargetType targetType,
+        @Param("status") SocialReportStatus status,
+        @Param("targetIds") Collection<Long> targetIds
+    );
 
     interface SocialReportTargetProjection {
         Long getId();

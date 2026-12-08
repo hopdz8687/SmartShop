@@ -19,6 +19,40 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     @EntityGraph(attributePaths = {"authorUser"})
     Optional<SocialPost> findByIdAndStatus(Long id, SocialPostStatus status);
 
+    @EntityGraph(attributePaths = {"authorUser"})
+    Optional<SocialPost> findWithAuthorById(Long id);
+
+    @EntityGraph(attributePaths = {"authorUser"})
+    @Query("""
+        SELECT sp FROM SocialPost sp
+        JOIN sp.authorUser u
+        WHERE (:status IS NULL OR sp.status = :status)
+          AND (:authorUserId IS NULL OR u.id = :authorUserId)
+          AND (:keyword IS NULL
+               OR LOWER(COALESCE(sp.content, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(u.fullName, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(u.email, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(u.username, '')) LIKE LOWER(CONCAT('%', :keyword, '%')))
+          AND (:hasMedia IS NULL
+               OR (:hasMedia = true AND EXISTS (
+                   SELECT 1 FROM MediaLink ml
+                   WHERE ml.entityType = com.smartshop.modules.media.entity.MediaEntityType.SOCIAL_POST
+                     AND ml.entityId = sp.id
+               ))
+               OR (:hasMedia = false AND NOT EXISTS (
+                   SELECT 1 FROM MediaLink ml
+                   WHERE ml.entityType = com.smartshop.modules.media.entity.MediaEntityType.SOCIAL_POST
+                     AND ml.entityId = sp.id
+               )))
+        """)
+    Page<SocialPost> findAllForAdmin(
+        @Param("status") SocialPostStatus status,
+        @Param("authorUserId") Long authorUserId,
+        @Param("keyword") String keyword,
+        @Param("hasMedia") Boolean hasMedia,
+        Pageable pageable
+    );
+
     @Query(value = "SELECT * FROM social_posts WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<SocialPost> lockByIdForUpdate(@Param("id") Long id);
 

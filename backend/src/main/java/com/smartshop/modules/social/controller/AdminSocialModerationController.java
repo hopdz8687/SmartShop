@@ -1,13 +1,18 @@
 package com.smartshop.modules.social.controller;
 
 import com.smartshop.common.response.ApiResponse;
+import com.smartshop.modules.social.dto.AdminSocialCommentNodeResponse;
+import com.smartshop.modules.social.dto.AdminSocialPostDetailResponse;
+import com.smartshop.modules.social.dto.AdminSocialPostSummaryResponse;
 import com.smartshop.modules.social.dto.AdminSocialReportResponse;
 import com.smartshop.modules.social.dto.HandleSocialReportRequest;
 import com.smartshop.modules.social.dto.ModerateSocialTargetRequest;
 import com.smartshop.modules.social.dto.SocialModerationLogResponse;
 import com.smartshop.modules.social.dto.SocialReportResponse;
+import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.entity.SocialReportStatus;
 import com.smartshop.modules.social.entity.SocialTargetType;
+import com.smartshop.modules.social.service.AdminSocialQueryService;
 import com.smartshop.modules.social.service.SocialModerationService;
 import com.smartshop.security.CustomUserDetails;
 import jakarta.validation.Valid;
@@ -29,9 +34,66 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminSocialModerationController {
 
     private final SocialModerationService socialModerationService;
+    private final AdminSocialQueryService adminSocialQueryService;
 
-    public AdminSocialModerationController(SocialModerationService socialModerationService) {
+    public AdminSocialModerationController(
+        SocialModerationService socialModerationService,
+        AdminSocialQueryService adminSocialQueryService
+    ) {
         this.socialModerationService = socialModerationService;
+        this.adminSocialQueryService = adminSocialQueryService;
+    }
+
+    @GetMapping("/posts")
+    public ResponseEntity<ApiResponse<Page<AdminSocialPostSummaryResponse>>> getPosts(
+        @RequestParam(value = "keyword", required = false) String keyword,
+        @RequestParam(value = "status", required = false) SocialPostStatus status,
+        @RequestParam(value = "authorUserId", required = false) Long authorUserId,
+        @RequestParam(value = "hasMedia", required = false) Boolean hasMedia,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @RequestParam(value = "sort", required = false) String sort,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<AdminSocialPostSummaryResponse> posts = adminSocialQueryService.getPostsForAdmin(
+            adminUserId,
+            status,
+            authorUserId,
+            keyword,
+            hasMedia,
+            page,
+            size,
+            sort
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Social posts retrieved", posts));
+    }
+
+    @GetMapping("/posts/{postId}")
+    public ResponseEntity<ApiResponse<AdminSocialPostDetailResponse>> getPostDetail(
+        @PathVariable("postId") Long postId,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        AdminSocialPostDetailResponse post = adminSocialQueryService.getPostDetailForAdmin(adminUserId, postId);
+        return ResponseEntity.ok(ApiResponse.ok("Social post retrieved", post));
+    }
+
+    @GetMapping("/posts/{postId}/comments")
+    public ResponseEntity<ApiResponse<Page<AdminSocialCommentNodeResponse>>> getPostComments(
+        @PathVariable("postId") Long postId,
+        @RequestParam(value = "page", required = false) Integer page,
+        @RequestParam(value = "size", required = false) Integer size,
+        @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        Long adminUserId = currentUser != null ? currentUser.getUserId() : null;
+        Page<AdminSocialCommentNodeResponse> comments = adminSocialQueryService.getPostCommentsForAdmin(
+            adminUserId,
+            postId,
+            page,
+            size
+        );
+        return ResponseEntity.ok(ApiResponse.ok("Social post comments retrieved", comments));
     }
 
     @GetMapping("/reports")

@@ -27,6 +27,16 @@ public interface SocialCommentRepository extends JpaRepository<SocialComment, Lo
         Pageable pageable
     );
 
+    Page<SocialComment> findByPostIdAndParentCommentIdIsNullOrderByCreatedAtAscIdAsc(
+        Long postId,
+        Pageable pageable
+    );
+
+    List<SocialComment> findByPostIdAndRootCommentIdInOrderByDepthAscCreatedAtAscIdAsc(
+        Long postId,
+        Collection<Long> rootCommentIds
+    );
+
     Page<SocialComment> findByParentCommentIdAndStatusOrderByCreatedAtAscIdAsc(
         Long parentCommentId,
         SocialCommentStatus status,
