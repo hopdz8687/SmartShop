@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { AlertCircle, Loader2, RefreshCw, Store, Ticket, X } from 'lucide-react'
+import { AlertCircle, Loader2, RefreshCw, Store, Ticket, Truck, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -117,19 +117,27 @@ export function VoucherPickerDialog({
         return
       }
 
-      if (voucher.scopeType === 'SHIPPING') {
-        setLookupError('Voucher vận chuyển chưa được hỗ trợ ở bước thanh toán hiện tại.')
+      if (scopeType === 'SHIPPING') {
+        if (voucher.scopeType !== 'SHIPPING') {
+          setLookupError(
+            'Mã này không phải Voucher vận chuyển (Freeship). Vui lòng chọn đúng mã Freeship.',
+          )
+          return
+        }
+      } else if (scopeType === 'PLATFORM' && voucher.scopeType !== 'PLATFORM') {
+        setLookupError(
+          voucher.scopeType === 'SHIPPING'
+            ? 'Mã này là Freeship Voucher. Vui lòng nhập ở mục Voucher vận chuyển.'
+            : 'Mã này là Shop Voucher. Vui lòng nhập ở mục Voucher của cửa hàng tương ứng.',
+        )
         return
-      }
-
-      if (scopeType === 'PLATFORM' && voucher.scopeType !== 'PLATFORM') {
-        setLookupError('Mã này là Shop Voucher. Vui lòng nhập ở mục Voucher của cửa hàng tương ứng.')
-        return
-      }
-
-      if (scopeType === 'STORE') {
+      } else if (scopeType === 'STORE') {
         if (voucher.scopeType !== 'STORE') {
-          setLookupError('Mã này không phải Shop Voucher. Vui lòng nhập ở mục Platform Voucher.')
+          setLookupError(
+            voucher.scopeType === 'SHIPPING'
+              ? 'Mã này là Freeship Voucher. Vui lòng nhập ở mục Voucher vận chuyển.'
+              : 'Mã này không phải Shop Voucher. Vui lòng nhập ở mục Platform Voucher.',
+          )
           return
         }
         if (Number(voucher.storeId) !== Number(storeId)) {
@@ -160,6 +168,7 @@ export function VoucherPickerDialog({
 
   const vouchers = vouchersQuery.data || []
   const isStore = scopeType === 'STORE'
+  const isShipping = scopeType === 'SHIPPING'
 
   return (
     <AnimatePresence>
@@ -195,6 +204,8 @@ export function VoucherPickerDialog({
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   {isStore ? (
                     <Store className="size-4" aria-hidden="true" />
+                  ) : isShipping ? (
+                    <Truck className="size-4" aria-hidden="true" />
                   ) : (
                     <Ticket className="size-4" aria-hidden="true" />
                   )}
@@ -204,12 +215,18 @@ export function VoucherPickerDialog({
                     id="voucher-picker-title"
                     className="truncate text-base font-bold text-foreground sm:text-lg"
                   >
-                    {isStore ? `Voucher của ${storeName}` : 'Chọn Platform Voucher SmartShop'}
+                    {isStore
+                      ? `Voucher của ${storeName}`
+                      : isShipping
+                        ? 'Chọn Freeship Voucher SmartShop'
+                        : 'Chọn Platform Voucher SmartShop'}
                   </h2>
                   <p className="text-xs text-muted-foreground">
                     {isStore
                       ? `Tối đa 1 Shop Voucher • Tạm tính cửa hàng: ${formatCurrency(eligibleBaseAmount)}`
-                      : `Tối đa 1 Platform Voucher • Tổng tiền hàng gốc: ${formatCurrency(eligibleBaseAmount)}`}
+                      : isShipping
+                        ? `Tối đa 1 Freeship Voucher • Tổng tiền hàng gốc: ${formatCurrency(eligibleBaseAmount)}`
+                        : `Tối đa 1 Platform Voucher • Tổng tiền hàng gốc: ${formatCurrency(eligibleBaseAmount)}`}
                   </p>
                 </div>
               </div>
@@ -240,7 +257,13 @@ export function VoucherPickerDialog({
                     setManualCode(e.target.value.toUpperCase())
                     if (lookupError) setLookupError(null)
                   }}
-                  placeholder={isStore ? 'Ví dụ: SHOP10...' : 'Ví dụ: SMARTSHOP50K...'}
+                  placeholder={
+                    isStore
+                      ? 'Ví dụ: SHOP10...'
+                      : isShipping
+                        ? 'Ví dụ: FREESHIP30K...'
+                        : 'Ví dụ: SMARTSHOP50K...'
+                  }
                   disabled={isLookingUp}
                   className="h-10 font-mono text-sm uppercase"
                 />

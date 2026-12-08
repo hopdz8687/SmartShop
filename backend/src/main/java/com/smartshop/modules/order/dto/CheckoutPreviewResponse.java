@@ -17,11 +17,13 @@ public class CheckoutPreviewResponse {
 
     private BigDecimal subtotal;
     private BigDecimal shippingFee;
+    private BigDecimal shippingDiscountAmount;
     private BigDecimal discountAmount;
     private BigDecimal totalAmount;
     private ShippingMethod shippingMethod;
     private Integer totalItems;
     private Integer storeCount;
     private AppliedVoucherResponse appliedPlatformVoucher;
+    private AppliedVoucherResponse appliedShippingVoucher;
     private List<CheckoutPreviewStoreResponse> stores;
 }

@@ -21,6 +21,7 @@ import {
   Star,
   Store,
   Ticket,
+  Truck,
   X,
 } from 'lucide-react'
 import { AppShell } from '@/components/layout/AppShell'
@@ -84,6 +85,7 @@ export function CheckoutPage() {
   const [isAddAddressOpen, setIsAddAddressOpen] = useState(false)
   const [addAddressError, setAddAddressError] = useState(null)
   const [platformVoucherCode, setPlatformVoucherCode] = useState(null)
+  const [shippingVoucherCode, setShippingVoucherCode] = useState(null)
   const [storeVoucherMap, setStoreVoucherMap] = useState({})
   const [voucherDialog, setVoucherDialog] = useState(null)
   const [paymentMethod, setPaymentMethod] = useState('COD')
@@ -145,7 +147,10 @@ export function CheckoutPage() {
       .sort((a, b) => a.storeId - b.storeId)
   }, [storeGroups, storeVoucherMap])
 
-  const hasAnySelectedVoucher = Boolean(platformVoucherCode) || storeVouchersPayload.length > 0
+  const hasAnySelectedVoucher =
+    Boolean(platformVoucherCode) ||
+    Boolean(shippingVoucherCode) ||
+    storeVouchersPayload.length > 0
 
   const {
     control,
@@ -216,6 +221,7 @@ export function CheckoutPage() {
       debouncedAddress.ward,
       debouncedAddress.address,
       platformVoucherCode || null,
+      shippingVoucherCode || null,
       storeVouchersPayload,
     ],
     queryFn: async () => {
@@ -226,6 +232,7 @@ export function CheckoutPage() {
         shippingWard: debouncedAddress.ward || undefined,
         shippingAddress: debouncedAddress.address || undefined,
         platformVoucherCode: platformVoucherCode || undefined,
+        shippingVoucherCode: shippingVoucherCode || undefined,
         storeVouchers: storeVouchersPayload.length > 0 ? storeVouchersPayload : undefined,
       })
       return res.data
@@ -272,6 +279,10 @@ export function CheckoutPage() {
 
   const platformDiscountFromPreview = Number(
     preview?.appliedPlatformVoucher?.discountAmount || 0,
+  )
+
+  const shippingDiscountFromPreview = Number(
+    preview?.shippingDiscountAmount ?? preview?.appliedShippingVoucher?.discountAmount ?? 0,
   )
 
   const savedAddresses = useMemo(() => addressesQuery.data || [], [addressesQuery.data])
@@ -331,6 +342,7 @@ export function CheckoutPage() {
         shippingAddress: values.shippingAddress.trim(),
         customerNote: values.customerNote?.trim() || undefined,
         platformVoucherCode: platformVoucherCode || undefined,
+        shippingVoucherCode: shippingVoucherCode || undefined,
         storeVouchers: storeVouchersPayload.length > 0 ? storeVouchersPayload : undefined,
         paymentMethod,
       }),
@@ -1195,6 +1207,56 @@ export function CheckoutPage() {
                     </div>
                   </div>
 
+                  {/* Shipping / Freeship Voucher Selector */}
+                  <div className="rounded-xl border border-border/80 bg-muted/25 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2 text-xs">
+                        <Truck className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-foreground">Voucher vận chuyển</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {shippingVoucherCode
+                              ? preview?.appliedShippingVoucher
+                                ? `${shippingVoucherCode} • Giảm ${formatCurrency(preview.appliedShippingVoucher.discountAmount)}`
+                                : `Đã chọn: ${shippingVoucherCode}`
+                              : 'Giảm phí vận chuyển toàn đơn'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        {shippingVoucherCode && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShippingVoucherCode(null)}
+                            aria-label="Gỡ Voucher vận chuyển"
+                            className="h-8 cursor-pointer px-2 text-xs text-muted-foreground hover:text-destructive"
+                          >
+                            <X className="size-3.5" aria-hidden="true" />
+                            Gỡ
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            setVoucherDialog({
+                              scopeType: 'SHIPPING',
+                              subtotal: Number(preview?.subtotal ?? rawCartSubtotal),
+                            })
+                          }
+                          className="h-8 cursor-pointer gap-1 bg-background px-2.5 text-xs"
+                        >
+                          <span>{shippingVoucherCode ? 'Thay đổi' : 'Chọn mã'}</span>
+                          <ChevronRight className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
                   {previewQuery.isError && (
                     <div
                       role="alert"
@@ -1227,6 +1289,7 @@ export function CheckoutPage() {
                             variant="outline"
                             onClick={() => {
                               setPlatformVoucherCode(null)
+                              setShippingVoucherCode(null)
                               setStoreVoucherMap({})
                             }}
                             className="h-7 cursor-pointer gap-1 bg-white text-xs text-red-700 hover:bg-red-100"
@@ -1305,12 +1368,32 @@ export function CheckoutPage() {
                       )}
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Phí vận chuyển</span>
+                      <span>Phí vận chuyển gốc</span>
                       {previewQuery.isLoading ? (
                         <Skeleton className="h-4 w-20" />
                       ) : preview ? (
                         <span className="font-medium text-foreground tabular-nums">
                           {formatCurrency(preview.shippingFee)}
+                        </span>
+                      ) : (
+                        <span className="font-medium text-muted-foreground">—</span>
+                      )}
+                    </div>
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Giảm giá Freeship</span>
+                      {previewQuery.isLoading ? (
+                        <Skeleton className="h-4 w-16" />
+                      ) : preview ? (
+                        <span
+                          className={`font-medium tabular-nums ${
+                            shippingDiscountFromPreview > 0
+                              ? 'text-emerald-700'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {shippingDiscountFromPreview > 0
+                            ? `-${formatCurrency(shippingDiscountFromPreview)}`
+                            : formatCurrency(0)}
                         </span>
                       ) : (
                         <span className="font-medium text-muted-foreground">—</span>
@@ -1488,7 +1571,9 @@ export function CheckoutPage() {
         selectedCode={
           voucherDialog?.scopeType === 'STORE'
             ? storeVoucherMap[voucherDialog.storeId] || null
-            : platformVoucherCode
+            : voucherDialog?.scopeType === 'SHIPPING'
+              ? shippingVoucherCode
+              : platformVoucherCode
         }
         onSelectCode={(code) => {
           if (voucherDialog?.scopeType === 'STORE' && voucherDialog.storeId != null) {
@@ -1496,6 +1581,8 @@ export function CheckoutPage() {
               ...prev,
               [voucherDialog.storeId]: code,
             }))
+          } else if (voucherDialog?.scopeType === 'SHIPPING') {
+            setShippingVoucherCode(code)
           } else {
             setPlatformVoucherCode(code)
           }
@@ -1507,6 +1594,8 @@ export function CheckoutPage() {
               delete next[voucherDialog.storeId]
               return next
             })
+          } else if (voucherDialog?.scopeType === 'SHIPPING') {
+            setShippingVoucherCode(null)
           } else {
             setPlatformVoucherCode(null)
           }

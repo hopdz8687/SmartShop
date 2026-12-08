@@ -148,6 +148,7 @@ public class CheckoutService {
         BigDecimal shippingFee,
         BigDecimal storeDiscountAmount,
         BigDecimal platformDiscountAmount,
+        BigDecimal shippingDiscountAmount,
         BigDecimal discountAmount,
         BigDecimal totalAmount,
         ShippingMethod shippingMethod,
@@ -169,6 +170,9 @@ public class CheckoutService {
         Voucher platformVoucher,
         BigDecimal platformDiscountAmount,
         AppliedVoucherResponse appliedPlatformVoucher,
+        Voucher shippingVoucher,
+        BigDecimal shippingDiscountAmount,
+        AppliedVoucherResponse appliedShippingVoucher,
         List<AppliedVoucherResponse> appliedVouchers,
         LocalDateTime evaluatedAt
     ) {
@@ -182,6 +186,7 @@ public class CheckoutService {
             request.getShippingProvince(),
             ShippingMethod.STANDARD,
             request.getPlatformVoucherCode(),
+            request.getShippingVoucherCode(),
             request.getStoreVouchers(),
             false
         );
@@ -195,6 +200,7 @@ public class CheckoutService {
                 .discountAmount(quote.discountAmount())
                 .storeDiscountAmount(quote.storeDiscountAmount())
                 .platformDiscountAmount(quote.platformDiscountAmount())
+                .shippingDiscountAmount(quote.shippingDiscountAmount())
                 .totalAmount(quote.totalAmount())
                 .shippingMethod(quote.shippingMethod())
                 .appliedStoreVoucher(quote.appliedStoreVoucher())
@@ -218,12 +224,14 @@ public class CheckoutService {
         return CheckoutPreviewResponse.builder()
             .subtotal(prepared.orderSubtotal())
             .shippingFee(prepared.orderShippingFee())
+            .shippingDiscountAmount(prepared.shippingDiscountAmount())
             .discountAmount(prepared.orderDiscountAmount())
             .totalAmount(prepared.orderTotalAmount())
             .shippingMethod(prepared.shippingMethod())
             .totalItems(prepared.allLines().size())
             .storeCount(storeResponses.size())
             .appliedPlatformVoucher(prepared.appliedPlatformVoucher())
+            .appliedShippingVoucher(prepared.appliedShippingVoucher())
             .stores(storeResponses)
             .build();
     }
@@ -245,6 +253,7 @@ public class CheckoutService {
             request.getShippingProvince(),
             ShippingMethod.STANDARD,
             request.getPlatformVoucherCode(),
+            request.getShippingVoucherCode(),
             request.getStoreVouchers(),
             true
         );
@@ -370,6 +379,18 @@ public class CheckoutService {
                 .build());
         }
 
+        if (prepared.shippingVoucher() != null) {
+            voucherUsageRepository.saveAndFlush(VoucherUsage.builder()
+                .voucher(prepared.shippingVoucher())
+                .user(userRef)
+                .order(savedOrder)
+                .sellerOrder(null)
+                .voucherCode(prepared.shippingVoucher().getCode())
+                .discountAmount(prepared.shippingDiscountAmount())
+                .status(VoucherUsageStatus.APPLIED)
+                .build());
+        }
+
         // Delete only selected cart items after all order, stock & voucher updates succeed
         cartItemRepository.deleteByIdIn(prepared.uniqueCartItemIds());
         cartItemRepository.flush();
@@ -383,6 +404,7 @@ public class CheckoutService {
         String shippingProvince,
         ShippingMethod requestedMethod,
         String platformVoucherCode,
+        String shippingVoucherCode,
         List<StoreVoucherSelection> storeVouchers,
         boolean lockVouchers
     ) {
@@ -489,10 +511,12 @@ public class CheckoutService {
             byStore
         );
         String normalizedPlatformCode = normalizeOptionalCode(platformVoucherCode);
+        String normalizedShippingCode = normalizeOptionalCode(shippingVoucherCode);
 
         // Load requested vouchers (and lock with PESSIMISTIC_WRITE in ascending ID order during checkout)
         Map<String, Voucher> vouchersByCode = loadVouchersForCheckout(
             normalizedPlatformCode,
+            normalizedShippingCode,
             storeVoucherCodesByStoreId,
             lockVouchers
         );
@@ -560,13 +584,6 @@ public class CheckoutService {
         BigDecimal platformDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         if (normalizedPlatformCode != null) {
             platformVoucher = vouchersByCode.get(normalizedPlatformCode);
-            if (platformVoucher.getScopeType() == VoucherScopeType.SHIPPING) {
-                throw new BusinessException(
-                    HttpStatus.BAD_REQUEST,
-                    "UNSUPPORTED_VOUCHER_SCOPE",
-                    "Shipping vouchers are not supported in checkout yet"
-                );
-            }
             if (platformVoucher.getScopeType() != VoucherScopeType.PLATFORM) {
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
@@ -587,16 +604,50 @@ public class CheckoutService {
             platformDiscountAmount = voucherService.calculateDiscount(platformVoucher, totalRemainingAfterStore);
         }
 
-        Map<Long, BigDecimal> platformAllocations = allocatePlatformDiscount(
+        BigDecimal orderShippingFee = orderedStoreIds.stream()
+            .map(storeShippingFees::get)
+            .reduce(BigDecimal.ZERO, BigDecimal::add)
+            .setScale(2, RoundingMode.HALF_UP);
+
+        // Validate and calculate SHIPPING voucher on total original shipping fee
+        Voucher shippingVoucher = null;
+        BigDecimal shippingDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        if (normalizedShippingCode != null) {
+            shippingVoucher = vouchersByCode.get(normalizedShippingCode);
+            if (shippingVoucher.getScopeType() != VoucherScopeType.SHIPPING) {
+                throw new BusinessException(
+                    HttpStatus.BAD_REQUEST,
+                    "INVALID_VOUCHER_SCOPE",
+                    "Only SHIPPING vouchers can be applied as shipping voucher"
+                );
+            }
+            long userAppliedCount = countUserAppliedUsages(shippingVoucher.getId(), userId, lockVouchers);
+            // Minimum order is checked on original goods subtotal before discounts
+            voucherService.validateVoucherEligibility(
+                shippingVoucher,
+                null,
+                orderSubtotal,
+                userAppliedCount,
+                now
+            );
+            shippingDiscountAmount = voucherService.calculateDiscount(shippingVoucher, orderShippingFee);
+        }
+
+        Map<Long, BigDecimal> platformAllocations = allocateProportionalDiscount(
             orderedStoreIds,
             remainingAfterStore,
             totalRemainingAfterStore,
             platformDiscountAmount
         );
+        Map<Long, BigDecimal> shippingAllocations = allocateProportionalDiscount(
+            orderedStoreIds,
+            storeShippingFees,
+            orderShippingFee,
+            shippingDiscountAmount
+        );
 
         List<StoreOrderQuote> storeQuotes = new ArrayList<>(orderedStoreIds.size());
         List<AppliedVoucherResponse> appliedVouchers = new ArrayList<>();
-        BigDecimal orderShippingFee = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         BigDecimal orderDiscountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         BigDecimal orderTotalAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
@@ -610,10 +661,18 @@ public class CheckoutService {
                 storeId,
                 BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
             );
-            BigDecimal totalStoreDiscount = storeDiscount.add(platformAllocated).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal shippingAllocated = shippingAllocations.getOrDefault(
+                storeId,
+                BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            );
+            BigDecimal totalStoreDiscount = storeDiscount
+                .add(platformAllocated)
+                .add(shippingAllocated)
+                .setScale(2, RoundingMode.HALF_UP);
             BigDecimal storeTotal = storeSubtotal
                 .add(storeShippingFee)
                 .subtract(totalStoreDiscount)
+                .max(BigDecimal.ZERO)
                 .setScale(2, RoundingMode.HALF_UP);
 
             Voucher storeVoucher = resolvedStoreVouchers.get(storeId);
@@ -636,6 +695,7 @@ public class CheckoutService {
                 storeShippingFee,
                 storeDiscount,
                 platformAllocated,
+                shippingAllocated,
                 totalStoreDiscount,
                 storeTotal,
                 effectiveMethod,
@@ -644,7 +704,6 @@ public class CheckoutService {
                 storeLines
             ));
 
-            orderShippingFee = orderShippingFee.add(storeShippingFee);
             orderDiscountAmount = orderDiscountAmount.add(totalStoreDiscount);
             orderTotalAmount = orderTotalAmount.add(storeTotal);
         }
@@ -661,6 +720,18 @@ public class CheckoutService {
             appliedVouchers.add(appliedPlatformVoucher);
         }
 
+        AppliedVoucherResponse appliedShippingVoucher = null;
+        if (shippingVoucher != null) {
+            appliedShippingVoucher = AppliedVoucherResponse.builder()
+                .voucherCode(shippingVoucher.getCode())
+                .voucherName(shippingVoucher.getName())
+                .scopeType(shippingVoucher.getScopeType())
+                .storeId(null)
+                .discountAmount(shippingDiscountAmount)
+                .build();
+            appliedVouchers.add(appliedShippingVoucher);
+        }
+
         return new PreparedCheckout(
             uniqueIds,
             snapshots,
@@ -673,6 +744,9 @@ public class CheckoutService {
             platformVoucher,
             platformDiscountAmount,
             appliedPlatformVoucher,
+            shippingVoucher,
+            shippingDiscountAmount,
+            appliedShippingVoucher,
             appliedVouchers,
             now
         );
@@ -720,6 +794,7 @@ public class CheckoutService {
 
     private Map<String, Voucher> loadVouchersForCheckout(
         String platformCode,
+        String shippingCode,
         Map<Long, String> storeVoucherCodes,
         boolean lockVouchers
     ) {
@@ -729,6 +804,13 @@ public class CheckoutService {
         if (platformCode != null) {
             Voucher v = voucherRepository.findWithStoreByCodeIgnoreCase(platformCode)
                 .orElseThrow(() -> new ResourceNotFoundException("VOUCHER_NOT_FOUND", "Voucher not found: " + platformCode));
+            byCode.put(v.getCode(), v);
+            voucherIdsToLock.add(v.getId());
+        }
+
+        if (shippingCode != null) {
+            Voucher v = voucherRepository.findWithStoreByCodeIgnoreCase(shippingCode)
+                .orElseThrow(() -> new ResourceNotFoundException("VOUCHER_NOT_FOUND", "Voucher not found: " + shippingCode));
             byCode.put(v.getCode(), v);
             voucherIdsToLock.add(v.getId());
         }
@@ -755,23 +837,23 @@ public class CheckoutService {
         return byCode;
     }
 
-    private Map<Long, BigDecimal> allocatePlatformDiscount(
+    private Map<Long, BigDecimal> allocateProportionalDiscount(
         List<Long> orderedStoreIds,
-        Map<Long, BigDecimal> remainingAfterStore,
-        BigDecimal totalRemainingAfterStore,
-        BigDecimal platformDiscountAmount
+        Map<Long, BigDecimal> eligibleWeightsByStore,
+        BigDecimal totalEligibleWeight,
+        BigDecimal discountAmount
     ) {
         Map<Long, BigDecimal> allocations = new LinkedHashMap<>();
         for (Long storeId : orderedStoreIds) {
             allocations.put(storeId, BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
         }
-        if (platformDiscountAmount.compareTo(BigDecimal.ZERO) <= 0
-            || totalRemainingAfterStore.compareTo(BigDecimal.ZERO) <= 0) {
+        if (discountAmount.compareTo(BigDecimal.ZERO) <= 0
+            || totalEligibleWeight.compareTo(BigDecimal.ZERO) <= 0) {
             return allocations;
         }
 
         List<Long> eligibleStoreIds = orderedStoreIds.stream()
-            .filter(id -> remainingAfterStore.get(id).compareTo(BigDecimal.ZERO) > 0)
+            .filter(id -> eligibleWeightsByStore.get(id).compareTo(BigDecimal.ZERO) > 0)
             .toList();
         if (eligibleStoreIds.isEmpty()) {
             return allocations;
@@ -780,28 +862,28 @@ public class CheckoutService {
         BigDecimal allocatedSum = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         for (int i = 0; i < eligibleStoreIds.size() - 1; i++) {
             Long storeId = eligibleStoreIds.get(i);
-            BigDecimal remaining = remainingAfterStore.get(storeId);
-            BigDecimal share = platformDiscountAmount
-                .multiply(remaining)
-                .divide(totalRemainingAfterStore, 2, RoundingMode.DOWN)
-                .min(remaining)
+            BigDecimal weight = eligibleWeightsByStore.get(storeId);
+            BigDecimal share = discountAmount
+                .multiply(weight)
+                .divide(totalEligibleWeight, 2, RoundingMode.DOWN)
+                .min(weight)
                 .setScale(2, RoundingMode.HALF_UP);
             allocations.put(storeId, share);
             allocatedSum = allocatedSum.add(share);
         }
 
         Long lastStoreId = eligibleStoreIds.get(eligibleStoreIds.size() - 1);
-        BigDecimal lastRemaining = remainingAfterStore.get(lastStoreId);
-        BigDecimal remainder = platformDiscountAmount.subtract(allocatedSum).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal lastWeight = eligibleWeightsByStore.get(lastStoreId);
+        BigDecimal remainder = discountAmount.subtract(allocatedSum).setScale(2, RoundingMode.HALF_UP);
 
-        if (remainder.compareTo(lastRemaining) <= 0) {
+        if (remainder.compareTo(lastWeight) <= 0) {
             allocations.put(lastStoreId, remainder.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
         } else {
-            allocations.put(lastStoreId, lastRemaining);
-            BigDecimal excess = remainder.subtract(lastRemaining);
+            allocations.put(lastStoreId, lastWeight);
+            BigDecimal excess = remainder.subtract(lastWeight);
             for (int i = 0; i < eligibleStoreIds.size() - 1 && excess.compareTo(BigDecimal.ZERO) > 0; i++) {
                 Long storeId = eligibleStoreIds.get(i);
-                BigDecimal headRoom = remainingAfterStore.get(storeId).subtract(allocations.get(storeId));
+                BigDecimal headRoom = eligibleWeightsByStore.get(storeId).subtract(allocations.get(storeId));
                 if (headRoom.compareTo(BigDecimal.ZERO) > 0) {
                     BigDecimal extra = excess.min(headRoom);
                     allocations.put(storeId, allocations.get(storeId).add(extra));
@@ -822,6 +904,9 @@ public class CheckoutService {
         }
         if (prepared.platformVoucher() != null) {
             uniqueById.put(prepared.platformVoucher().getId(), prepared.platformVoucher());
+        }
+        if (prepared.shippingVoucher() != null) {
+            uniqueById.put(prepared.shippingVoucher().getId(), prepared.shippingVoucher());
         }
         return uniqueById.values().stream()
             .sorted(Comparator.comparing(Voucher::getId))

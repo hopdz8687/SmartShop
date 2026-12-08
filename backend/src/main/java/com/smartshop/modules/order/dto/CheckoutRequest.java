@@ -52,6 +52,9 @@ public class CheckoutRequest {
     @Size(max = 40, message = "Platform voucher code must not exceed 40 characters")
     private String platformVoucherCode;
 
+    @Size(max = 40, message = "Shipping voucher code must not exceed 40 characters")
+    private String shippingVoucherCode;
+
     @Valid
     private List<StoreVoucherSelection> storeVouchers;
 

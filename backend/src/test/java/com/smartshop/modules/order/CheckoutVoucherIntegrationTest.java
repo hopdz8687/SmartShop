@@ -458,7 +458,7 @@ class CheckoutVoucherIntegrationTest {
                         {"cartItemIds": [%d], "platformVoucherCode": "%s"}
                         """.formatted(i1.getId(), shipVoucher.getCode())))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_VOUCHER_SCOPE"));
+                .andExpect(jsonPath("$.errorCode").value("INVALID_VOUCHER_SCOPE"));
 
             mockMvc.perform(post("/api/v1/orders/checkout-preview")
                     .header("Authorization", "Bearer " + token)
@@ -832,6 +832,327 @@ class CheckoutVoucherIntegrationTest {
                 .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o3Id)).value(1))
                 .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o2Id)).value(1))
                 .andExpect(jsonPath("$.data.content[?(@.id == %d)].appliedVouchers.length()".formatted(o1Id)).value(1));
+        }
+
+        @Test
+        void shouldPreviewAndCheckoutWithShippingVouchers_fixedPercentageCappedCombinedAndAllocatedAcrossStores() throws Exception {
+            User admin = createUser("ADMIN");
+            User seller1 = createUser("SELLER");
+            User seller2 = createUser("SELLER");
+            User customer = createUser("CUSTOMER");
+
+            Store s1 = createStore(seller1, "Ship Store 1");
+            Store s2 = createStore(seller2, "Ship Store 2");
+            Category cat = createCategory("Ship Cat");
+            ProductVariant v1 = createVariant(s1, cat, "Ship Prod 1", new BigDecimal("200000"), 10);
+            ProductVariant v2 = createVariant(s2, cat, "Ship Prod 2", new BigDecimal("100000"), 10);
+
+            CartItem i1 = addToCart(customer, v1, 1); // 200k
+            CartItem i2 = addToCart(customer, v2, 1); // 100k
+
+            LocalDateTime now = LocalDateTime.now();
+
+            // 1. SHIPPING FIXED_AMOUNT larger than total shipping fee -> capped at total shipping fee
+            Voucher shipFixedCapped = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("FREESHIP_CAP_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Freeship 500k")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("500000"))
+                .minOrderAmount(new BigDecimal("100000"))
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            // 2. SHIPPING PERCENTAGE 50% max 25,000
+            Voucher shipPercent = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("FREESHIP_PCT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Freeship 50%")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.PERCENTAGE)
+                .discountValue(new BigDecimal("50"))
+                .maxDiscountAmount(new BigDecimal("25000"))
+                .minOrderAmount(new BigDecimal("100000"))
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            // 3. STORE + PLATFORM vouchers for combined checkout
+            Voucher storeVoucher = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("SHOP20_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Shop 20k")
+                .scopeType(VoucherScopeType.STORE)
+                .store(s1)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("20000"))
+                .minOrderAmount(new BigDecimal("100000"))
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(seller1)
+                .build());
+
+            Voucher platVoucher = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("PLAT30_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Platform 30k")
+                .scopeType(VoucherScopeType.PLATFORM)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("30000"))
+                .minOrderAmount(new BigDecimal("200000"))
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            String token = tokenFor(customer, "CUSTOMER");
+
+            // Preview 1: FIXED_AMOUNT capped at shippingFee (HCM -> 22,000 x 2 = 44,000)
+            MvcResult capPreviewRes = mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d, %d],
+                          "shippingProvince": "Ho Chi Minh",
+                          "shippingVoucherCode": "%s"
+                        }
+                        """.formatted(i1.getId(), i2.getId(), shipFixedCapped.getCode())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedShippingVoucher.voucherCode").value(shipFixedCapped.getCode()))
+                .andExpect(jsonPath("$.data.appliedShippingVoucher.scopeType").value("SHIPPING"))
+                .andReturn();
+            JsonNode capPreview = objectMapper.readTree(capPreviewRes.getResponse().getContentAsString()).path("data");
+            BigDecimal origShipping = capPreview.path("shippingFee").decimalValue();
+            assertThat(capPreview.path("shippingDiscountAmount").decimalValue()).isEqualByComparingTo(origShipping);
+            assertThat(capPreview.path("totalAmount").decimalValue()).isEqualByComparingTo("300000.00");
+
+            // Preview 2: PERCENTAGE 50% capped at 25,000 + STORE 20k + PLATFORM 30k
+            MvcResult pctPreviewRes = mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d, %d],
+                          "shippingProvince": "Ho Chi Minh",
+                          "platformVoucherCode": "%s",
+                          "shippingVoucherCode": "%s",
+                          "storeVouchers": [{"storeId": %d, "voucherCode": "%s"}]
+                        }
+                        """.formatted(i1.getId(), i2.getId(), platVoucher.getCode(), shipPercent.getCode(), s1.getId(), storeVoucher.getCode())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedShippingVoucher.voucherCode").value(shipPercent.getCode()))
+                .andExpect(jsonPath("$.data.appliedPlatformVoucher.voucherCode").value(platVoucher.getCode()))
+                .andReturn();
+            JsonNode pctPreview = objectMapper.readTree(pctPreviewRes.getResponse().getContentAsString()).path("data");
+            BigDecimal expectedShipDiscount = origShipping.multiply(new BigDecimal("0.50"))
+                .min(new BigDecimal("25000"))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+            assertThat(pctPreview.path("shippingDiscountAmount").decimalValue()).isEqualByComparingTo(expectedShipDiscount);
+            assertThat(pctPreview.path("discountAmount").decimalValue())
+                .isEqualByComparingTo(new BigDecimal("50000.00").add(expectedShipDiscount));
+
+            // Checkout combined (SHIPPING + PLATFORM + STORE) across 2 stores
+            MvcResult checkoutRes = mockMvc.perform(post("/api/v1/orders")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {
+                          "cartItemIds": [%d, %d],
+                          "recipientName": "Nguyen Van Ship",
+                          "recipientPhone": "0909123456",
+                          "shippingProvince": "Ho Chi Minh",
+                          "shippingWard": "Ben Nghe",
+                          "shippingAddress": "123 Le Loi",
+                          "platformVoucherCode": "%s",
+                          "shippingVoucherCode": "%s",
+                          "storeVouchers": [{"storeId": %d, "voucherCode": "%s"}]
+                        }
+                        """.formatted(i1.getId(), i2.getId(), platVoucher.getCode(), shipPercent.getCode(), s1.getId(), storeVoucher.getCode())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.appliedVouchers.length()").value(3))
+                .andReturn();
+
+            JsonNode orderNode = objectMapper.readTree(checkoutRes.getResponse().getContentAsString()).path("data");
+            Long orderId = orderNode.path("id").asLong();
+            Order savedOrder = orderRepository.findById(orderId).orElseThrow();
+            List<SellerOrder> children = sellerOrderRepository.findByOrderId(orderId);
+            assertThat(children).hasSize(2);
+
+            BigDecimal sumChildTotals = children.stream()
+                .map(SellerOrder::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal sumChildDiscounts = children.stream()
+                .map(SellerOrder::getDiscountAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+            assertThat(savedOrder.getTotalAmount()).isEqualByComparingTo(sumChildTotals);
+            assertThat(savedOrder.getDiscountAmount()).isEqualByComparingTo(sumChildDiscounts);
+            assertThat(savedOrder.getShippingFee()).isEqualByComparingTo(origShipping);
+            assertThat(children).allSatisfy(so -> assertThat(so.getTotalAmount()).isGreaterThanOrEqualTo(BigDecimal.ZERO));
+
+            // Verify VoucherUsage for SHIPPING saved with sellerOrder = null and usedCount incremented
+            List<VoucherUsage> orderLevelUsages = voucherUsageRepository.findByOrderIdAndSellerOrderIdIsNullAndStatus(
+                orderId, VoucherUsageStatus.APPLIED
+            );
+            assertThat(orderLevelUsages).hasSize(2);
+            assertThat(orderLevelUsages)
+                .anyMatch(u -> u.getVoucherCode().equals(shipPercent.getCode())
+                    && u.getDiscountAmount().compareTo(expectedShipDiscount) == 0);
+            assertThat(voucherRepository.findById(shipPercent.getId()).orElseThrow().getUsedCount()).isEqualTo(1);
+
+            // Order detail retains SHIPPING voucher snapshot
+            mockMvc.perform(get("/api/v1/orders/" + orderId)
+                    .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appliedVouchers[?(@.scopeType == 'SHIPPING')].voucherCode").value(shipPercent.getCode()));
+
+            // Cancel all SellerOrders -> SHIPPING voucher usage becomes RELEASED & usedCount decremented
+            for (SellerOrder child : children) {
+                mockMvc.perform(put("/api/v1/seller-orders/" + child.getId() + "/cancel")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                            {"reason": "Cancel all"}
+                            """))
+                    .andExpect(status().isOk());
+            }
+
+            assertThat(voucherUsageRepository.findByOrderIdAndSellerOrderIdIsNullAndStatus(
+                orderId, VoucherUsageStatus.APPLIED
+            )).isEmpty();
+            assertThat(voucherRepository.findById(shipPercent.getId()).orElseThrow().getUsedCount()).isEqualTo(0);
+        }
+
+        @Test
+        void shouldRejectInvalidShippingVouchers_minOrderNotMetExpiredNotStartedWrongScopeAndQuota() throws Exception {
+            User admin = createUser("ADMIN");
+            User seller = createUser("SELLER");
+            User customer = createUser("CUSTOMER");
+
+            Store s1 = createStore(seller, "Guard Store");
+            Category cat = createCategory("Guard Cat");
+            ProductVariant v1 = createVariant(s1, cat, "Guard Prod", new BigDecimal("100000"), 10);
+            CartItem i1 = addToCart(customer, v1, 1); // 100k
+
+            LocalDateTime now = LocalDateTime.now();
+
+            Voucher minOrderHigh = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("SHIP_MIN_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Min 500k")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("15000"))
+                .minOrderAmount(new BigDecimal("500000"))
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            Voucher expiredShip = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("SHIP_EXP_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Expired")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("15000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .startAt(now.minusDays(2))
+                .endAt(now.minusMinutes(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            Voucher futureShip = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("SHIP_FUT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Not started")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("15000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .startAt(now.plusHours(2))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            Voucher platVoucher = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("PLAT_WRONG_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Platform Wrong Scope")
+                .scopeType(VoucherScopeType.PLATFORM)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("10000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            Voucher exhaustedShip = voucherRepository.saveAndFlush(Voucher.builder()
+                .code("SHIP_QUOTA_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase())
+                .name("Exhausted")
+                .scopeType(VoucherScopeType.SHIPPING)
+                .discountType(VoucherDiscountType.FIXED_AMOUNT)
+                .discountValue(new BigDecimal("15000"))
+                .minOrderAmount(BigDecimal.ZERO)
+                .usageLimit(1)
+                .usedCount(1)
+                .startAt(now.minusHours(1))
+                .endAt(now.plusDays(1))
+                .status(VoucherStatus.ACTIVE)
+                .createdByUser(admin)
+                .build());
+
+            String token = tokenFor(customer, "CUSTOMER");
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"cartItemIds": [%d], "shippingVoucherCode": "%s"}
+                        """.formatted(i1.getId(), minOrderHigh.getCode())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("VOUCHER_MIN_ORDER_NOT_MET"));
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"cartItemIds": [%d], "shippingVoucherCode": "%s"}
+                        """.formatted(i1.getId(), expiredShip.getCode())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("VOUCHER_EXPIRED"));
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"cartItemIds": [%d], "shippingVoucherCode": "%s"}
+                        """.formatted(i1.getId(), futureShip.getCode())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("VOUCHER_NOT_STARTED"));
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"cartItemIds": [%d], "shippingVoucherCode": "%s"}
+                        """.formatted(i1.getId(), platVoucher.getCode())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_VOUCHER_SCOPE"));
+
+            mockMvc.perform(post("/api/v1/orders/checkout-preview")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"cartItemIds": [%d], "shippingVoucherCode": "%s"}
+                        """.formatted(i1.getId(), exhaustedShip.getCode())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("VOUCHER_USAGE_LIMIT_REACHED"));
         }
     }
 

@@ -2002,3 +2002,42 @@
   - Chưa kiểm thử trực quan trên trình duyệt live tại `/orders/:id` cho các trạng thái `PENDING`, `CONFIRMED`, `PROCESSING`, `SHIPPED`, `DELIVERED`, `CANCELLED`, đơn nhiều `SellerOrder` và responsive Desktop/Mobile.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-ORDER-DETAIL-UI-01 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-VOUCHER-13.4-SHIPPING – INTEGRATE SHIPPING / FREESHIP VOUCHER INTO CHECKOUT
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Tích hợp đầy đủ `SHIPPING` (Freeship) voucher vào luồng Checkout (Preview, Đặt hàng, lưu `VoucherUsage`, tăng/giải phóng `usedCount`, phân bổ giảm giá vận chuyển cho từng `SellerOrder`, và hiển thị/chọn mã trên Frontend).
+- **Files đã chỉnh sửa:**
+  - **Backend:**
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CheckoutPreviewRequest.java`
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CheckoutRequest.java`
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CheckoutPreviewResponse.java`
+    - `backend/src/main/java/com/smartshop/modules/order/dto/CheckoutPreviewStoreResponse.java`
+    - `backend/src/main/java/com/smartshop/modules/order/service/CheckoutService.java`
+  - **Backend Tests:**
+    - `backend/src/test/java/com/smartshop/modules/order/CheckoutVoucherIntegrationTest.java`
+  - **Frontend:**
+    - `frontend/src/features/voucher/components/VoucherPickerDialog.jsx`
+    - `frontend/src/features/order/pages/CheckoutPage.jsx`
+  - **Docs:**
+    - `docs/10-Progress-Log2.md`
+- **Cách tính & phân bổ `shippingDiscountAmount`:**
+  - Kiểm tra `VoucherScopeType.SHIPPING`, trạng thái, thời hạn, usage limit, usage per user và `minOrderAmount` (so với tổng tiền hàng gốc `orderSubtotal` trước mọi khoản giảm giá) bằng `VoucherService.validateVoucherEligibility(...)`.
+  - Tính `shippingDiscountAmount` trên tổng phí vận chuyển gốc `orderShippingFee` bằng `VoucherService.calculateDiscount(shippingVoucher, orderShippingFee)` (hỗ trợ `FIXED_AMOUNT` và `PERCENTAGE` + `maxDiscountAmount`, luôn chặn tối đa bằng `orderShippingFee` và không âm).
+  - Tái sử dụng bộ phân bổ tỷ lệ có headroom & dồn phần dư làm tròn 2 chữ số thập phân (`allocateProportionalDiscount(...)`) để phân bổ `shippingDiscountAmount` theo `storeShippingFees` của từng `SellerOrder`, đảm bảo tổng phân bổ bằng chính xác `shippingDiscountAmount`, mỗi `SellerOrder.totalAmount >= 0`, `Order.totalAmount == sum(SellerOrder.totalAmount)`, giữ nguyên `shippingFee` gốc.
+  - Lưu `VoucherUsage` của `SHIPPING` voucher ở cấp `Order` (`sellerOrder = null`), khóa & tăng `usedCount` trong `collectVouchersAscending()`, tự động giải phóng khi toàn bộ đơn bị hủy qua `OrderService`, và giữ snapshot trong `appliedVouchers`.
+- **Frontend Checkout:**
+  - `VoucherPickerDialog.jsx`: mở khóa scope `SHIPPING` với tiêu đề `"Chọn Freeship Voucher SmartShop"`, danh sách voucher `SHIPPING` khả dụng, nhập mã thủ công có chặn sai scope, và nút gỡ voucher.
+  - `CheckoutPage.jsx`: thêm khu vực `"Voucher vận chuyển"` bên dưới `"Platform Voucher"`, truyền `shippingVoucherCode` vào `previewCheckout` (kèm `queryKey`) và `checkout`, hiển thị rõ `Phí vận chuyển gốc`, `Giảm giá Freeship`, `Tổng số tiền được giảm` và `Tổng thanh toán`.
+- **Kết quả kiểm thử:**
+  - Backend integration tests (`CheckoutVoucherIntegrationTest`, `CartAndCheckoutIntegrationTest`, `OrderCancellationIntegrationTest`): **`Tests run: 19, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Frontend lint (`npm.cmd --prefix frontend run lint`): exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài phạm vi).
+  - Frontend build (`npm.cmd --prefix frontend run build`): exit code `0` (`3.47s`, 3402 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:**
+  - Chưa kiểm thử trực quan trên trình duyệt live tại `/checkout` (chọn/bỏ chọn/nhập mã Freeship thủ công, chặn sai scope trên UI, cập nhật preview, luồng thanh toán COD & VNPay kết hợp cả 3 loại voucher, responsive Desktop/Mobile).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-VOUCHER-13.4-SHIPPING – Completed – Awaiting Review`.

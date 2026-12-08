@@ -22,6 +22,7 @@ public class CheckoutPreviewStoreResponse {
     private BigDecimal discountAmount;
     private BigDecimal storeDiscountAmount;
     private BigDecimal platformDiscountAmount;
+    private BigDecimal shippingDiscountAmount;
     private BigDecimal totalAmount;
     private ShippingMethod shippingMethod;
     private AppliedVoucherResponse appliedStoreVoucher;
