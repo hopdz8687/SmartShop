@@ -193,3 +193,15 @@
   - Cập nhật wrapper `onSuccess` trong `useRetryAdminMediaOutboxMutation` ([useAdminMedia.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/hooks/useAdminMedia.js)) nhận và chuyển tiếp đủ 4 tham số TanStack Query v5 `(data, variables, onMutateResult, context)` sau khi `await queryClient.invalidateQueries({ queryKey: adminMediaKeys.all })`, giữ nguyên `retry: false` và không cho ghi đè `mutationFn`/`onSuccess`.
   - Cập nhật mục 10 trong [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md).
 - **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd run build` (`vite build`: `✓ built in 2.00s`, exit 0), `git diff --check` (exit 0).
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-04.2 – ADMIN MEDIA DASHBOARD, LIST & DETAIL
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo [AdminMediaBadges.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaBadges.jsx) tái sử dụng static badge metadata từ `adminMediaFormatters.js`.
+  - Tạo [AdminMediaStatsDashboard.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaStatsDashboard.jsx) hiển thị `TRACKED_BYTES_DISCLAIMER`, 4 KPI chính và các breakdown (Status + Bytes, MediaType, OutboxStatus, Purpose) kèm skeleton/error/retry.
+  - Tạo [AdminMediaListSection.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaListSection.jsx) với đầy đủ 7 bộ lọc, debounce 300ms cho `keyword`/`ownerUserId`, reset page về `0`, responsive table/card và phân trang Spring `Page` (`size=20`).
+  - Tạo [AdminMediaDetailDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/components/media/AdminMediaDetailDialog.jsx) trên `AdminUserModalFrame`, hiển thị đầy đủ metadata, owner, links, outbox, tách thông tin nội bộ (`storageKey`, `lockedBy`, `lastError`), không preview `PRIVATE` và không lộ token/signedUrl.
+  - Tạo [AdminMediaStoragePage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/admin/pages/AdminMediaStoragePage.jsx) compose Dashboard + List + Detail Dialog (chưa gắn route/navigation/Outbox tab theo đúng phạm vi `04.2`).
+- **Tài liệu:** [MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-2/MEDIA-CLEANUP-04.2-ADMIN-MEDIA-DASHBOARD-LIST-DETAIL.md)
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 5 pre-existing warnings, exit 0), `npm.cmd run build` (`vite build`: `✓ built in 2.03s`, exit 0), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt do route chưa được đăng ký trong `04.2`.
