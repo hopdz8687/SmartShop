@@ -165,3 +165,13 @@
   - Đối chiếu chi tiết 5 endpoints của `AdminMediaController` và 5 DTOs để thiết kế giao diện `/admin/media-storage` (Overview stats, Media list + detail dialog, Delete Outbox + Retry `FAILED` có confirm & xử lý `409`), cấu trúc source files dưới `features/admin/`, và kế hoạch triển khai `04.1`–`04.4`.
 - **Tài liệu:** [MEDIA-CLEANUP-04A-FRONTEND-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04a/MEDIA-CLEANUP-04A-FRONTEND-AUDIT.md)
 - **Phạm vi:** Audit & Design only; không sửa source frontend/backend, không thêm dependency, không commit/push.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-04.1 – ADMIN MEDIA DATA LAYER
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo [adminMediaApi.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/api/adminMediaApi.js) kết nối 5 endpoints `/admin/media/*` qua `apiClient` hiện có, lọc bỏ optional params rỗng và kiểm tra positive integer ID.
+  - Tạo [useAdminMedia.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/hooks/useAdminMedia.js) với `adminMediaKeys`, 4 query hooks (`keepPreviousData`, guard `mediaId`) và `useRetryAdminMediaOutboxMutation` (`retry: false`, invalidate `adminMediaKeys.all` khi `onSuccess`, không nuốt lỗi).
+  - Tạo [adminMediaFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/admin/utils/adminMediaFormatters.js) gồm `formatMediaBytes`, `formatMediaDateTime`, `TRACKED_BYTES_DISCLAIMER`, và metadata/badge class tĩnh Tailwind v4 cho toàn bộ enum (`MediaStatus`, `MediaType`, `MediaVisibility`, `MediaPurpose`, `MediaDeleteOutboxStatus`).
+- **Tài liệu:** [MEDIA-CLEANUP-04.1-DATA-LAYER.md](file:///c:/Projects/SmartShop/docs/media-cleanup-04-1/MEDIA-CLEANUP-04.1-DATA-LAYER.md)
+- **Kiểm thử:** `npm.cmd run lint` (`oxlint`: 0 errors, 0 warnings trên các file mới; 5 warnings pre-existing) & `npm.cmd run build` (`vite build`: `✓ built in 3.09s`, exit 0).
