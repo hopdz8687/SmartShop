@@ -85,4 +85,74 @@ export const adminSocialApi = {
     })
     return res.data
   },
+
+  async deletePost(postId, { reason } = {}) {
+    const payload = {}
+    if (reason !== undefined && reason !== null && String(reason).trim() !== '') {
+      payload.reason = String(reason).trim()
+    }
+    const res = await apiClient.delete(`/admin/social/posts/${postId}`, {
+      data: payload,
+    })
+    return res.data
+  },
+
+  async deleteComment(commentId, { reason } = {}) {
+    const payload = {}
+    if (reason !== undefined && reason !== null && String(reason).trim() !== '') {
+      payload.reason = String(reason).trim()
+    }
+    const res = await apiClient.delete(`/admin/social/comments/${commentId}`, {
+      data: payload,
+    })
+    return res.data
+  },
+
+  async updatePostPin(postId, { pinned, priorityUntil, clearPriorityUntil, reason } = {}) {
+    const payload = { pinned: Boolean(pinned) }
+    if (priorityUntil !== undefined && priorityUntil !== null && priorityUntil !== '') {
+      payload.priorityUntil = priorityUntil
+    }
+    if (clearPriorityUntil !== undefined) {
+      payload.clearPriorityUntil = Boolean(clearPriorityUntil)
+    }
+    if (reason !== undefined && reason !== null && String(reason).trim() !== '') {
+      payload.reason = String(reason).trim()
+    }
+    const res = await apiClient.put(`/admin/social/posts/${postId}/pin`, payload)
+    return res.data
+  },
+
+  async updatePostPriority(
+    postId,
+    { pinned, priorityLevel, priorityUntil, clearPriorityUntil, reason } = {},
+  ) {
+    const payload = {}
+    if (pinned !== undefined && pinned !== null) {
+      payload.pinned = Boolean(pinned)
+    }
+    if (priorityLevel !== undefined && priorityLevel !== null && priorityLevel !== '') {
+      payload.priorityLevel = Number(priorityLevel)
+    }
+    if (priorityUntil !== undefined && priorityUntil !== null && priorityUntil !== '') {
+      payload.priorityUntil = priorityUntil
+    }
+    if (clearPriorityUntil !== undefined) {
+      payload.clearPriorityUntil = Boolean(clearPriorityUntil)
+    }
+    if (reason !== undefined && reason !== null && String(reason).trim() !== '') {
+      payload.reason = String(reason).trim()
+    }
+    const res = await apiClient.put(`/admin/social/posts/${postId}/priority`, payload)
+    return res.data
+  },
+
+  async resetPostPriority(postId, { reason } = {}) {
+    const payload = {}
+    if (reason !== undefined && reason !== null && String(reason).trim() !== '') {
+      payload.reason = String(reason).trim()
+    }
+    const res = await apiClient.post(`/admin/social/posts/${postId}/priority/reset`, payload)
+    return res.data
+  },
 }

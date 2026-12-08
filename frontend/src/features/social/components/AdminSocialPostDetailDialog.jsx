@@ -5,8 +5,11 @@ import {
   Flag,
   ImageOff,
   Package,
+  Pin,
   RefreshCw,
   Share2,
+  Sparkles,
+  Trash2,
   User,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -120,7 +123,12 @@ function TaggedProductRow({ product }) {
   )
 }
 
-function PostDetailContent({ postId }) {
+function PostDetailContent({
+  postId,
+  onOpenPinPriority,
+  onOpenDeletePost,
+  onOpenDeleteComment,
+}) {
   const detailQuery = useAdminSocialPostDetailQuery(postId, { enabled: Boolean(postId) })
   const post = detailQuery.data
 
@@ -171,20 +179,72 @@ function PostDetailContent({ postId }) {
   const reactionEntries = Object.entries(post.reactionBreakdown || {}).filter(
     ([, count]) => Number(count) > 0,
   )
+  const isDeleted = post.status === 'DELETED'
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="font-mono text-xs">
-          Bài viết #{post.id}
-        </Badge>
-        <Badge variant="outline" className={cn('text-xs font-medium', statusClass)}>
-          {statusLabel}
-        </Badge>
-        <Badge variant="outline" className="gap-1 text-xs">
-          <Flag className="size-3" aria-hidden="true" />
-          Chờ xử lý: {post.pendingReportCount ?? 0} / Tổng báo cáo: {post.totalReportCount ?? 0}
-        </Badge>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="font-mono text-xs">
+            Bài viết #{post.id}
+          </Badge>
+          <Badge variant="outline" className={cn('text-xs font-medium', statusClass)}>
+            {statusLabel}
+          </Badge>
+          {post.pinned && (
+            <Badge
+              variant="outline"
+              className={cn(
+                'gap-1 text-xs font-medium',
+                post.priorityActive
+                  ? 'border-primary/40 bg-primary/10 text-primary'
+                  : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300',
+              )}
+            >
+              <Pin className="size-3" aria-hidden="true" />
+              {post.priorityActive ? 'Đang ghim' : 'Ghim (Hết hạn)'}
+            </Badge>
+          )}
+          {Number(post.priorityLevel ?? 0) > 0 && (
+            <Badge variant="outline" className="gap-1 text-xs font-medium">
+              <Sparkles className="size-3" aria-hidden="true" />
+              Ưu tiên: {post.priorityLevel}
+            </Badge>
+          )}
+          <Badge variant="outline" className="gap-1 text-xs">
+            <Flag className="size-3" aria-hidden="true" />
+            Chờ xử lý: {post.pendingReportCount ?? 0} / Tổng báo cáo: {post.totalReportCount ?? 0}
+          </Badge>
+        </div>
+
+        {!isDeleted && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenPinPriority && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenPinPriority(post)}
+                className="cursor-pointer gap-1.5"
+              >
+                <Pin className="size-3.5" aria-hidden="true" />
+                Pin / Ưu tiên
+              </Button>
+            )}
+            {onOpenDeletePost && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onOpenDeletePost(post)}
+                className="cursor-pointer gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+                Xóa bài viết
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-2 rounded-xl border border-border/70 bg-muted/20 p-3.5 text-xs text-muted-foreground sm:grid-cols-2">
@@ -199,6 +259,24 @@ function PostDetailContent({ postId }) {
           <span>
             Tạo lúc: {post.createdAt ? new Date(post.createdAt).toLocaleString('vi-VN') : '—'}
           </span>
+        </div>
+        <div>
+          Trạng thái ghim / ưu tiên:{' '}
+          <strong className="text-foreground">
+            {post.pinned ? 'Đang ghim' : 'Chưa ghim'} · Mức {post.priorityLevel ?? 0}
+          </strong>
+        </div>
+        <div>
+          Thời hạn ưu tiên:{' '}
+          <strong className="text-foreground">
+            {post.priorityUntil
+              ? `${new Date(post.priorityUntil).toLocaleString('vi-VN')} (${
+                  post.priorityActive ? 'Còn hiệu lực' : 'Đã hết hạn'
+                })`
+              : post.pinned || Number(post.priorityLevel ?? 0) > 0
+                ? 'Vô thời hạn (Đang có hiệu lực)'
+                : 'Không có'}
+          </strong>
         </div>
         {post.updatedAt && (
           <div>Cập nhật: {new Date(post.updatedAt).toLocaleString('vi-VN')}</div>
@@ -280,21 +358,39 @@ function PostDetailContent({ postId }) {
         </div>
       )}
 
-      <AdminSocialCommentsTree postId={postId} />
+      <AdminSocialCommentsTree
+        postId={postId}
+        onDeleteComment={onOpenDeleteComment}
+      />
     </div>
   )
 }
 
-export function AdminSocialPostDetailDialog({ open, postId, onClose }) {
+export function AdminSocialPostDetailDialog({
+  open,
+  postId,
+  onClose,
+  onOpenPinPriority,
+  onOpenDeletePost,
+  onOpenDeleteComment,
+}) {
   return (
     <AdminUserModalFrame
       open={open && Boolean(postId)}
       title={postId ? `Chi tiết bài viết #${postId}` : 'Chi tiết bài viết'}
-      description="Chế độ chỉ đọc — xem nội dung, media, sản phẩm gắn thẻ và cây bình luận."
+      description="Xem nội dung, media, sản phẩm gắn thẻ, trạng thái ưu tiên và cây bình luận."
       maxWidthClass="max-w-4xl"
       onClose={onClose}
     >
-      {postId ? <PostDetailContent key={postId} postId={postId} /> : null}
+      {postId ? (
+        <PostDetailContent
+          key={postId}
+          postId={postId}
+          onOpenPinPriority={onOpenPinPriority}
+          onOpenDeletePost={onOpenDeletePost}
+          onOpenDeleteComment={onOpenDeleteComment}
+        />
+      ) : null}
     </AdminUserModalFrame>
   )
 }

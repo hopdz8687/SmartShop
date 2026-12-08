@@ -7,6 +7,7 @@ import {
   ImageOff,
   MessageSquare,
   RefreshCw,
+  Trash2,
   User,
 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -73,10 +74,11 @@ function CommentMediaThumbnail({ item }) {
   )
 }
 
-function AdminSocialCommentBranch({ node }) {
+function AdminSocialCommentBranch({ node, onDeleteComment }) {
   const [expanded, setExpanded] = useState(true)
   const replies = node.replies || []
   const hasReplies = replies.length > 0
+  const isDeleted = node.status === 'DELETED'
   const statusLabel = SOCIAL_COMMENT_STATUS_LABELS[node.status] || node.status
   const statusClass =
     COMMENT_STATUS_CLASSES[node.status] ||
@@ -116,9 +118,23 @@ function AdminSocialCommentBranch({ node }) {
             )}
           </div>
 
-          <span className="text-[11px] text-muted-foreground">
-            {formatRelativeTime(node.createdAt) || '—'}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">
+              {formatRelativeTime(node.createdAt) || '—'}
+            </span>
+            {!isDeleted && onDeleteComment && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onDeleteComment(node)}
+                className="h-7 cursor-pointer gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="size-3" aria-hidden="true" />
+                Xóa
+              </Button>
+            )}
+          </div>
         </div>
 
         <p className="text-sm text-foreground whitespace-pre-wrap break-words">
@@ -173,7 +189,11 @@ function AdminSocialCommentBranch({ node }) {
       {hasReplies && expanded && (
         <div className="space-y-2">
           {replies.map((reply) => (
-            <AdminSocialCommentBranch key={reply.id} node={reply} />
+            <AdminSocialCommentBranch
+              key={reply.id}
+              node={reply}
+              onDeleteComment={onDeleteComment}
+            />
           ))}
         </div>
       )}
@@ -181,7 +201,7 @@ function AdminSocialCommentBranch({ node }) {
   )
 }
 
-export function AdminSocialCommentsTree({ postId }) {
+export function AdminSocialCommentsTree({ postId, onDeleteComment }) {
   const [page, setPage] = useState(0)
   const commentsQuery = useAdminSocialPostCommentsQuery(postId, {
     page,
@@ -249,7 +269,11 @@ export function AdminSocialCommentsTree({ postId }) {
       ) : (
         <div className="space-y-3">
           {roots.map((root) => (
-            <AdminSocialCommentBranch key={root.id} node={root} />
+            <AdminSocialCommentBranch
+              key={root.id}
+              node={root}
+              onDeleteComment={onDeleteComment}
+            />
           ))}
 
           <AdminSocialPagination

@@ -41,9 +41,19 @@ const TARGET_TYPE_OPTIONS = [
 const ACTION_BADGE_CLASSES = {
   HIDE: 'border-destructive/40 bg-destructive/10 text-destructive',
   RESOLVE_REPORT_HIDE: 'border-destructive/40 bg-destructive/10 text-destructive',
+  ADMIN_DELETE_POST: 'border-destructive/40 bg-destructive/10 text-destructive',
+  ADMIN_DELETE_COMMENT: 'border-destructive/40 bg-destructive/10 text-destructive',
   RESTORE:
     'border-emerald-300 bg-emerald-100/80 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-200',
   DISMISS_REPORT:
+    'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300',
+  PIN_POST:
+    'border-primary/40 bg-primary/10 text-primary',
+  UNPIN_POST:
+    'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300',
+  UPDATE_PRIORITY:
+    'border-amber-300 bg-amber-100/80 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200',
+  RESET_PRIORITY:
     'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300',
 }
 

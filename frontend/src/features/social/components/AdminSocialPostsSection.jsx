@@ -1,14 +1,22 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, Inbox, RefreshCw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { AdminSocialDeleteDialog } from '@/features/social/components/AdminSocialDeleteDialog'
 import { AdminSocialPagination } from '@/features/social/components/AdminSocialPagination'
+import { AdminSocialPinPriorityDialog } from '@/features/social/components/AdminSocialPinPriorityDialog'
 import { AdminSocialPostCard } from '@/features/social/components/AdminSocialPostCard'
 import { AdminSocialPostDetailDialog } from '@/features/social/components/AdminSocialPostDetailDialog'
 import { AdminSocialPostFilters } from '@/features/social/components/AdminSocialPostFilters'
-import { useAdminSocialPostsQuery } from '@/features/social/hooks/useAdminSocialModeration'
+import {
+  useAdminDeleteSocialCommentMutation,
+  useAdminDeleteSocialPostMutation,
+  useAdminResetSocialPostPriorityMutation,
+  useAdminSocialPostsQuery,
+  useAdminUpdateSocialPostPriorityMutation,
+} from '@/features/social/hooks/useAdminSocialModeration'
 import { mapSocialErrorMessage } from '@/features/social/utils/socialFormatters'
 
 const DEBOUNCE_MS = 300
@@ -39,6 +47,21 @@ export function AdminSocialPostsSection() {
   const [size, setSize] = useState(20)
   const [page, setPage] = useState(0)
   const [selectedPostId, setSelectedPostId] = useState(null)
+  const [pinTarget, setPinTarget] = useState(null)
+  const [pinError, setPinError] = useState(null)
+  const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleteError, setDeleteError] = useState(null)
+  const [feedback, setFeedback] = useState(null)
+
+  const deletePostMutation = useAdminDeleteSocialPostMutation()
+  const deleteCommentMutation = useAdminDeleteSocialCommentMutation()
+  const updatePriorityMutation = useAdminUpdateSocialPostPriorityMutation()
+  const resetPriorityMutation = useAdminResetSocialPostPriorityMutation()
+
+  const isPinSubmitting =
+    updatePriorityMutation.isPending || resetPriorityMutation.isPending
+  const isDeleteSubmitting =
+    deletePostMutation.isPending || deleteCommentMutation.isPending
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -133,6 +156,85 @@ export function AdminSocialPostsSection() {
     setPage(0)
   }
 
+  const handleOpenPinPriority = (post) => {
+    setPinError(null)
+    setPinTarget(post)
+  }
+
+  const handleSavePinPriority = async (payload) => {
+    setPinError(null)
+    try {
+      const res = await updatePriorityMutation.mutateAsync(payload)
+      const updated = res?.data
+      setPinTarget(null)
+      setPinError(null)
+      setFeedback(
+        `Đã cập nhật Pin/Priority cho bài viết #${payload.postId} (${
+          updated?.pinned ? 'Đang ghim' : 'Không ghim'
+        }, mức ưu tiên ${updated?.priorityLevel ?? payload.priorityLevel ?? 0}).`,
+      )
+    } catch (err) {
+      setPinError(
+        mapSocialErrorMessage(err, 'Không thể cập nhật Pin/Priority. Vui lòng thử lại.'),
+      )
+    }
+  }
+
+  const handleResetPinPriority = async ({ postId, reason }) => {
+    setPinError(null)
+    try {
+      await resetPriorityMutation.mutateAsync({ postId, reason })
+      setPinTarget(null)
+      setPinError(null)
+      setFeedback(
+        `Đã đặt lại Pin/Priority về mặc định cho bài viết #${postId} (pinned=false, priorityLevel=0, vô thời hạn).`,
+      )
+    } catch (err) {
+      setPinError(
+        mapSocialErrorMessage(err, 'Không thể đặt lại Pin/Priority. Vui lòng thử lại.'),
+      )
+    }
+  }
+
+  const handleOpenDeletePost = (post) => {
+    setDeleteError(null)
+    setDeleteTarget({ targetType: 'POST', target: post })
+  }
+
+  const handleOpenDeleteComment = (comment) => {
+    setDeleteError(null)
+    setDeleteTarget({ targetType: 'COMMENT', target: comment })
+  }
+
+  const handleConfirmDelete = async ({ targetId, postId, reason }) => {
+    if (!deleteTarget) return
+    setDeleteError(null)
+    try {
+      if (deleteTarget.targetType === 'POST') {
+        await deletePostMutation.mutateAsync({ postId: targetId, reason })
+        setDeleteTarget(null)
+        setDeleteError(null)
+        if (selectedPostId === targetId) {
+          setSelectedPostId(null)
+        }
+        setFeedback(`Đã xóa bài viết #${targetId} (trạng thái DELETED).`)
+      } else {
+        await deleteCommentMutation.mutateAsync({
+          commentId: targetId,
+          postId,
+          reason,
+        })
+        setDeleteTarget(null)
+        setDeleteError(null)
+        setFeedback(`Đã xóa bình luận #${targetId} và các phản hồi con thuộc nhánh (nếu có).`)
+      }
+    } catch (err) {
+      setDeleteError(
+        mapSocialErrorMessage(err, 'Không thể xóa nội dung. Vui lòng thử lại.'),
+      )
+    }
+  }
+
   return (
     <div className="space-y-4">
       <AdminSocialPostFilters
@@ -154,6 +256,25 @@ export function AdminSocialPostsSection() {
         onResetFilters={handleResetFilters}
         onRefresh={() => postsQuery.refetch()}
       />
+
+      {feedback && (
+        <Alert className="border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-100">
+          <CheckCircle2 className="size-4" aria-hidden="true" />
+          <AlertDescription className="flex items-center justify-between gap-2 text-sm">
+            <span>{feedback}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Đóng thông báo"
+              onClick={() => setFeedback(null)}
+              className="cursor-pointer"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {!isAuthorIdValid ? (
         <Alert variant="destructive" className="rounded-2xl">
@@ -248,6 +369,8 @@ export function AdminSocialPostsSection() {
               key={post.id}
               post={post}
               onSelectPost={setSelectedPostId}
+              onOpenPinPriority={handleOpenPinPriority}
+              onOpenDeletePost={handleOpenDeletePost}
             />
           ))}
 
@@ -267,6 +390,39 @@ export function AdminSocialPostsSection() {
         open={Boolean(selectedPostId)}
         postId={selectedPostId}
         onClose={() => setSelectedPostId(null)}
+        onOpenPinPriority={handleOpenPinPriority}
+        onOpenDeletePost={handleOpenDeletePost}
+        onOpenDeleteComment={handleOpenDeleteComment}
+      />
+
+      <AdminSocialPinPriorityDialog
+        open={Boolean(pinTarget)}
+        post={pinTarget}
+        isSubmitting={isPinSubmitting}
+        errorMessage={pinError}
+        onClose={() => {
+          if (!isPinSubmitting) {
+            setPinTarget(null)
+            setPinError(null)
+          }
+        }}
+        onSave={handleSavePinPriority}
+        onReset={handleResetPinPriority}
+      />
+
+      <AdminSocialDeleteDialog
+        open={Boolean(deleteTarget)}
+        targetType={deleteTarget?.targetType || 'POST'}
+        target={deleteTarget?.target || null}
+        isSubmitting={isDeleteSubmitting}
+        errorMessage={deleteError}
+        onClose={() => {
+          if (!isDeleteSubmitting) {
+            setDeleteTarget(null)
+            setDeleteError(null)
+          }
+        }}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   )

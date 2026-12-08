@@ -50,6 +50,12 @@ export const SOCIAL_MODERATION_ACTION_LABELS = {
   RESTORE: 'Khôi phục nội dung',
   RESOLVE_REPORT_HIDE: 'Xử lý báo cáo & Ẩn',
   DISMISS_REPORT: 'Bác bỏ báo cáo',
+  ADMIN_DELETE_POST: 'Admin xóa bài viết',
+  ADMIN_DELETE_COMMENT: 'Admin xóa bình luận',
+  PIN_POST: 'Ghim bài viết',
+  UNPIN_POST: 'Bỏ ghim bài viết',
+  UPDATE_PRIORITY: 'Cập nhật ưu tiên',
+  RESET_PRIORITY: 'Đặt lại ưu tiên',
 }
 
 const SOCIAL_ERROR_MESSAGES = {
@@ -84,6 +90,9 @@ const SOCIAL_ERROR_MESSAGES = {
   POST_ALREADY_DELETED: 'Bài viết đã bị xóa, không thể kiểm duyệt.',
   POST_ALREADY_HIDDEN: 'Bài viết đang ở trạng thái ẩn.',
   POST_NOT_HIDDEN: 'Chỉ có thể khôi phục bài viết đang bị ẩn.',
+  POST_HIDDEN_CANNOT_PRIORITIZE: 'Không thể ghim hoặc đặt ưu tiên cho bài viết đang bị ẩn.',
+  INVALID_PRIORITY_LEVEL: 'Mức độ ưu tiên phải nằm trong khoảng từ 0 đến 1000.',
+  INVALID_PRIORITY_UNTIL: 'Thời hạn ưu tiên phải lớn hơn thời điểm hiện tại.',
   COMMENT_ALREADY_DELETED: 'Bình luận đã bị xóa, không thể kiểm duyệt.',
   COMMENT_ALREADY_HIDDEN: 'Bình luận đang ở trạng thái ẩn.',
   COMMENT_NOT_HIDDEN: 'Chỉ có thể khôi phục bình luận đang bị ẩn.',

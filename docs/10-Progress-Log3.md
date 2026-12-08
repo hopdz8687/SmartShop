@@ -328,3 +328,14 @@
   - Hoàn thiện duyệt toàn bộ các trang (`0 .. expectedTotalPages - 1`) cho cả `LATEST` và `RANKED` trong [AdminSocialWriteIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialWriteIntegrationTest.java), xác nhận `allIds.size() == expectedTotal`, không trùng ID, mỗi bài hợp lệ xuất hiện đúng 1 lần.
   - Xác định nguyên nhân lỗi trước đó tại `SocialPostIntegrationTest.feedOrderingVisibilityAndMyPostsAccessControl`: `SocialUpgradeFoundationIntegrationTest` (không có `@Transactional`/`@AfterEach`) để lại các bài `PUBLISHED` mới hơn `now - 10m` đẩy `pOld` khỏi trang `size=10`. Cô lập fixture timestamp trong [SocialPostIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/SocialPostIntegrationTest.java) (`now.plusMinutes(1)` / `now.plusMinutes(2)`), giữ nguyên assertion nghiệp vụ.
   - Chạy `*Social*IntegrationTest`: **71/71 pass** (`BUILD SUCCESS`); cập nhật [ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01B-BACKEND-WRITE-APIS.md).
+
+
+## 2026-12-09 – TASK ADMIN-SOCIAL-02B – FRONTEND WRITE CONTROLS (ADMIN DELETE + PIN/PRIORITY)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Mở rộng [adminSocialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/adminSocialApi.js) và [useAdminSocialModeration.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useAdminSocialModeration.js) với 5 write APIs/mutations (`deletePost`, `deleteComment`, `updatePostPin`, `updatePostPriority`, `resetPostPriority`).
+  - Tạo [AdminSocialPinPriorityDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPinPriorityDialog.jsx) và [AdminSocialDeleteDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialDeleteDialog.jsx).
+  - Tích hợp hiển thị Pin/Priority và nút thao tác vào `AdminSocialPostCard.jsx`, `AdminSocialPostDetailDialog.jsx`, `AdminSocialCommentsTree.jsx`, `AdminSocialPostsSection.jsx`, `AdminSocialModerationLogsSection.jsx` và `socialFormatters.js`.
+- **Tài liệu:** [ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md)
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.05s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.

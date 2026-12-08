@@ -488,6 +488,7 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - [ ] `ADMIN-SOCIAL-01B` – Admin Social Backend Write APIs (delete, priority - chờ PO duyệt)
   - [x] Đã triển khai Backend `ADMIN-SOCIAL-01B` (`AWAITING PO REVIEW`)
 - [x] `ADMIN-SOCIAL-02` – Admin Social Frontend (Read-only Posts Management – `AWAITING PO REVIEW`)
+- [x] `ADMIN-SOCIAL-02B` – Admin Social Frontend Write Controls (Delete & Pin/Priority – `AWAITING PO REVIEW`)
 - [ ] `ADMIN-SOCIAL-03` – Admin Social Integration & Verification
 - [ ] `ADMIN-PRODUCT-01` – Admin Product & Review Backend
 - [ ] `ADMIN-PRODUCT-02` – Admin Product & Review Frontend (`/admin/products`, `/admin/reviews`)

@@ -331,3 +331,125 @@ export function useModerateSocialCommentMutation() {
     },
   })
 }
+
+export function useAdminDeleteSocialPostMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, reason }) => adminSocialApi.deletePost(postId, { reason }),
+    retry: false,
+    onSuccess: (_response, { postId }) => {
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(postId) })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postCommentsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.reportsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+      const normalizedPostId = normalizePositiveId(postId)
+      if (normalizedPostId) {
+        queryClient.invalidateQueries({ queryKey: socialKeys.detail(normalizedPostId) })
+      }
+    },
+    onError: (error, { postId }) => {
+      if (error?.status === 409 || error?.status === 404) {
+        queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+        queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(postId) })
+      }
+    },
+  })
+}
+
+export function useAdminDeleteSocialCommentMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ commentId, reason }) => adminSocialApi.deleteComment(commentId, { reason }),
+    retry: false,
+    onSuccess: (_response, { postId }) => {
+      const normalizedPostId = normalizePositiveId(postId)
+      if (normalizedPostId) {
+        queryClient.invalidateQueries({
+          queryKey: ['admin', 'social', 'post-comments', normalizedPostId],
+        })
+        queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(normalizedPostId) })
+        queryClient.invalidateQueries({ queryKey: socialKeys.detail(normalizedPostId) })
+      } else {
+        queryClient.invalidateQueries({ queryKey: adminSocialKeys.postCommentsGroup() })
+        queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetailGroup() })
+      }
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.reportsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+      queryClient.invalidateQueries({ queryKey: socialCommentKeys.all })
+    },
+    onError: (error, { postId }) => {
+      if (error?.status === 409 || error?.status === 404) {
+        const normalizedPostId = normalizePositiveId(postId)
+        if (normalizedPostId) {
+          queryClient.invalidateQueries({
+            queryKey: ['admin', 'social', 'post-comments', normalizedPostId],
+          })
+          queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(normalizedPostId) })
+        }
+      }
+    },
+  })
+}
+
+export function useAdminUpdateSocialPostPinMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, pinned, priorityUntil, clearPriorityUntil, reason }) =>
+      adminSocialApi.updatePostPin(postId, {
+        pinned,
+        priorityUntil,
+        clearPriorityUntil,
+        reason,
+      }),
+    retry: false,
+    onSuccess: (_response, { postId }) => {
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(postId) })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+    },
+  })
+}
+
+export function useAdminUpdateSocialPostPriorityMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, pinned, priorityLevel, priorityUntil, clearPriorityUntil, reason }) =>
+      adminSocialApi.updatePostPriority(postId, {
+        pinned,
+        priorityLevel,
+        priorityUntil,
+        clearPriorityUntil,
+        reason,
+      }),
+    retry: false,
+    onSuccess: (_response, { postId }) => {
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(postId) })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+    },
+  })
+}
+
+export function useAdminResetSocialPostPriorityMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ postId, reason }) => adminSocialApi.resetPostPriority(postId, { reason }),
+    retry: false,
+    onSuccess: (_response, { postId }) => {
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.postDetail(postId) })
+      queryClient.invalidateQueries({ queryKey: adminSocialKeys.logsGroup() })
+      queryClient.invalidateQueries({ queryKey: socialKeys.feeds() })
+    },
+  })
+}
