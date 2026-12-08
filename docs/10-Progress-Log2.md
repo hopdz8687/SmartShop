@@ -2146,3 +2146,15 @@
 - **Kết quả kiểm tra:** `git diff --check` exit code `0`.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-AUTH-GOOGLE-04 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK MEDIA-CLEANUP-00 – AUDIT STORAGE & DESIGN SAFE MEDIA CLEANUP
+
+- **Ngày thực hiện:** 2026-12-08
+- **Phạm vi kiểm toán:** Toàn bộ module `media` (Cloudflare R2 `S3Client`/`S3Presigner`, `V6__add_media_management.sql`, `MediaService`, `MediaLinkService`, `MediaCleanupService`, `MediaDeleteOutboxService`, `MediaBucketReconciliationService`, 3 scheduled jobs) và tất cả điểm upload/thay thế/xóa/snapshot media ở `user`, `store`, `catalog`, `order`, `returns`, `review`, `social`, `video`, `chat`, `admin` và `frontend/src`.
+- **Tài liệu được tạo:** [MEDIA-CLEANUP-ARCHITECTURE.md](docs/media-cleanup/MEDIA-CLEANUP-ARCHITECTURE.md)
+- **Phát hiện chính:** Hệ thống đã có nền tảng `media_files` + `media_links` + `media_delete_outbox` + 3 scheduled jobs, nhưng còn các lỗ hổng cần gia cố trước khi bật xóa diện rộng: `CheckoutService` chưa set `snapshot_protected = true` cho `order_items.product_image`, `SocialPostService.deletePost` chưa cascade detach `SOCIAL_COMMENT`, `AdminUserService.softDeleteUser` chưa xử lý `USER_AVATAR`, `StoreService.updateMyStore` chưa detach `STORE_LOGO` legacy, `MediaBucketReconciliationService` chưa đối chiếu `order_items.product_image`/URL legacy, và chưa có Admin Media Storage API/UI.
+- **Giới hạn tuân thủ:** Không sửa Java/React source code, không tạo/sửa migration, không xóa R2 object, không sửa `.env`, không commit/push.
+- **Trạng thái:** `MEDIA-CLEANUP-00 – Audit Completed – Awaiting Review`.
