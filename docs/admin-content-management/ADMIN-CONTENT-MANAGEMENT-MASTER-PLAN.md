@@ -448,30 +448,32 @@ Trước khi bắt đầu các task liên quan, Project Owner cần chốt các 
 
 ## 17. Roadmap triển khai theo task nhỏ
 
-Dựa trên thực tế source code đã kiểm tra (Social đã có phần Moderation/Reports/Logs; Product mới có 2 API backend cơ bản; Video chưa có gì cho Admin), đề xuất chia làm **7 task tuần tự theo dependency**:
+Dựa trên thực tế source code đã kiểm tra (Social đã có phần Moderation/Reports/Logs; Product mới có 2 API backend cơ bản; Video chưa có gì cho Admin), đề xuất chia làm **8 task tuần tự theo dependency** (trong đó nhánh Admin Social tách rõ `01A` Read APIs và `01B` Write APIs):
 
 ```text
 ADMIN-CONTENT-01 (Audit & Master Design)  [HOÀN THÀNH TÀI LIỆU]
-   ├──> ADMIN-SOCIAL-01 (Admin Social Backend: list/detail/comments/delete/priority)
-   │       └──> ADMIN-SOCIAL-02 (Admin Social Frontend: tab Bài đăng + modal + priority)
-   │               └──> ADMIN-SOCIAL-03 (Social Integration, Concurrency & Media Cleanup Verification)
+   ├──> ADMIN-SOCIAL-01A (Admin Social Backend Read APIs: list/detail/comments/log names) [ĐÃ HOÀN THÀNH]
+   │       ├──> ADMIN-SOCIAL-02 (Admin Social Frontend: Read-only Posts Management) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
+   │       └──> ADMIN-SOCIAL-01B (Admin Social Backend Write APIs: Delete & Pin/Priority - chờ PO duyệt đầy đủ) [CHƯA TRIỂN KHAI]
+   │               └──> ADMIN-SOCIAL-03 (Social Integration, Browser/E2E & Media Cleanup Verification) [CHƯA TRIỂN KHAI]
    ├──> ADMIN-PRODUCT-01 (Admin Product & Review Backend: search/detail/delete/priority/all-reviews/logs)
    │       └──> ADMIN-PRODUCT-02 (Admin Product & Review Frontend: /admin/products + mở rộng /admin/reviews)
    ├──> ADMIN-VIDEO-01 (Admin Video Backend + Frontend: /api/v1/admin/videos/** + /admin/videos)
    └──> ADMIN-CONTENT-FINAL (Cross-module Integration, Security, R2 Safety & E2E Acceptance)
 ```
 
-*(Ghi chú điều chỉnh so với ví dụ ban đầu: Tách `ADMIN-PRODUCT` thành `01` (Backend) và `02` (Frontend) vì Product & Review cần xử lý đồng thời cả hai sub-domain và schema priority; giữ `ADMIN-VIDEO` gọn thành 1 hoặc 2 sub-task tùy quyết định schema ở mục 16.1).*
+*(Ghi chú điều chỉnh: Tách `ADMIN-SOCIAL-01` thành `01A` (Read APIs, không cần migration) và `01B` (Write APIs Delete & Pin/Priority, phụ thuộc quyết định PO và migration); tách `ADMIN-PRODUCT` thành `01` (Backend) và `02` (Frontend); giữ `ADMIN-VIDEO-01` gọn thành 1 hoặc 2 sub-task tùy quyết định schema ở mục 16.1).*
 
 ---
 
 ## 18. Tiêu chí nghiệm thu cho từng task
 
-Mỗi task triển khai sau này phải có tài liệu task riêng trong `docs/admin-content-management/` và đạt đủ các tiêu chí:
+Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-content-management/` và đạt đủ các tiêu chí:
 - **`ADMIN-CONTENT-01`:** Hoàn thành Master Plan đầy đủ 19 mục, chính xác 100% theo code `main`, phân tách rõ code vs đề xuất, `git diff --check` sạch, không sửa source code.
-- **`ADMIN-SOCIAL-01`:** Có đủ API list/detail/comments/delete/priority cho Admin Social (`ROLE_ADMIN`); cascade comment + `commentCount` + `detachAllMediaForCascadeCleanup` chuẩn xác; có unit & integration test (kể cả concurrency & media cleanup).
-- **`ADMIN-SOCIAL-02`:** Tab *Quản lý Bài đăng* hoạt động trên `/admin/social`; xóa file dead code `SocialRoutePlaceholders.jsx`; `oxlint` & `vite build` pass.
-- **`ADMIN-SOCIAL-03`:** Chạy hồi quy toàn bộ test Social + Media Cleanup + kiểm thử luồng trình duyệt cho `/admin/social`.
+- **`ADMIN-SOCIAL-01A`:** Hoàn thành các Read API cấp `ROLE_ADMIN`: danh sách bài viết (`GET /api/v1/admin/social/posts` với filter `keyword`, `status`, `authorUserId`, `hasMedia` nhất quán với `mediaCount`, `sort`, `size <= 50`), chi tiết bài viết (`GET /api/v1/admin/social/posts/{postId}`), cây bình luận (`GET /api/v1/admin/social/posts/{postId}/comments` gồm `VISIBLE`/`HIDDEN`/`DELETED`), và bổ sung `actorName`/`targetAuthorName` trong `moderation-logs`; không N+1, không lộ token/signedUrl, có integration tests.
+- **`ADMIN-SOCIAL-01B`:** Hoàn thành Write APIs cho Admin Delete (Post/Comment) và Pin/Priority (`is_pinned` + `priority_level` + `priority_until`) theo đúng quyết định PO đã chốt ở Mục 16; tuân thủ chính sách xóa Media/R2 (`detachAllMediaForCascadeCleanup` + `MediaDeleteOutbox` + Safety Gate), giữ `social_reports`/`social_moderation_logs`, có audit trail, concurrency control và unit/integration tests.
+- **`ADMIN-SOCIAL-02`:** Mở rộng `/admin/social` thành 3 tab (*Bài viết* mặc định, *Báo cáo*, *Nhật ký kiểm duyệt*) với giao diện **Read-only Posts Management** (tìm kiếm, lọc, phân trang server-side, modal chi tiết + cây bình luận đa tầng); không có chức năng Delete/Priority; giữ nguyên hoạt động tab Báo cáo & Nhật ký; `oxlint` & `vite build` pass.
+- **`ADMIN-SOCIAL-03`:** Kiểm thử tích hợp toàn diện Social + Media Cleanup (kể cả concurrency và R2 safety) và kiểm thử trình duyệt/E2E cho `/admin/social`.
 - **`ADMIN-PRODUCT-01` & `02`:** Admin tìm kiếm/xem chi tiết/xóa mềm sản phẩm (không ảnh hưởng `order_items`), chỉnh ưu tiên sản phẩm, xem toàn bộ review/log & xóa review theo policy đã duyệt; có route `/admin/products` + menu `Quản lý Sản phẩm`; test đầy đủ.
 - **`ADMIN-VIDEO-01`:** Admin xem danh sách/chi tiết/bình luận/xóa video & bình luận (dùng `detachAllMediaForCascadeCleanup`), chỉnh ưu tiên video; có route `/admin/videos` + menu `Quản lý Video`; test đầy đủ.
 - **`ADMIN-CONTENT-FINAL`:** Kiểm thử chéo toàn bộ 4 khu vực (`/admin/social`, `/admin/products`, `/admin/reviews`, `/admin/videos`, `/admin/media-storage`), xác nhận Pre-Delete Verification Gate hoạt động đúng, bảo mật `ROLE_ADMIN` 100%, cập nhật đồng bộ tài liệu & Progress Log.

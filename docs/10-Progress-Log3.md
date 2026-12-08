@@ -288,3 +288,11 @@
   - Đối chiếu trực tiếp [apiClient.js](file:///c:/Projects/SmartShop/frontend/src/services/apiClient.js), [adminSocialApi.js](file:///c:/Projects/SmartShop/frontend/src/features/social/api/adminSocialApi.js), [useAdminSocialModeration.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useAdminSocialModeration.js) và [useSocialFeed.js](file:///c:/Projects/SmartShop/frontend/src/features/social/hooks/useSocialFeed.js): xác nhận `apiClient` trả `AxiosResponse`, `adminSocialApi.*` unwrap `AxiosResponse.data` (`ApiResponse`), và các hook `useAdminSocial*Query` unwrap `ApiResponse.data` (`Page`/`DTO`) đúng 1 lần theo convention dự án. Không sửa code hooks/API để tránh làm hỏng dữ liệu trả về.
   - Xóa dòng checklist `ADMIN-SOCIAL-02` bị trùng trong [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
   - Cập nhật ghi chú xác minh vào [ADMIN-SOCIAL-02-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02-FRONTEND.md).
+
+
+## 2026-12-08 – FOLLOW-UP – ADMIN-CONTENT-01 – ALIGN SOCIAL ROADMAP & ACCEPTANCE CRITERIA
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Đồng bộ Mục 17 (Roadmap & sơ đồ dependency) và Mục 18 (Tiêu chí nghiệm thu) trong [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md) theo 4 task thực tế: `ADMIN-SOCIAL-01A` (Read APIs - đã hoàn thành), `ADMIN-SOCIAL-01B` (Write APIs Delete & Pin/Priority - chưa triển khai), `ADMIN-SOCIAL-02` (Frontend Read-only Posts Management - đã triển khai, chờ PO review), `ADMIN-SOCIAL-03` (Integration & Browser/E2E Verification - chưa triển khai).
+  - Giữ nguyên các quyết định PO đã chốt và các quyết định còn mở tại Mục 16; không sửa source code, API, DB hoặc migration.
