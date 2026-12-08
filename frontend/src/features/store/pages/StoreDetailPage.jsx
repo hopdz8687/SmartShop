@@ -62,7 +62,7 @@ function StoreBanner({ coverUrl, storeName }) {
   const hasCover = Boolean(coverUrl) && !imgError
 
   return (
-    <div className="relative h-36 w-full overflow-hidden bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950 sm:h-48 lg:h-56">
+    <div className="relative aspect-[4/1] w-full overflow-hidden bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950 sm:aspect-auto sm:h-48 lg:h-56">
       {hasCover ? (
         <img
           src={coverUrl}
@@ -315,7 +315,7 @@ export function StoreDetailPage() {
         ) : (
           <div className="space-y-6">
             {/* Public Shop Header & Banner */}
-            <Card className="overflow-hidden border-border/80 shadow-sm">
+            <Card className="overflow-hidden border-border/80 pt-0 shadow-sm">
               <StoreBanner
                 key={store.coverUrl || 'default-banner'}
                 coverUrl={store.coverUrl}

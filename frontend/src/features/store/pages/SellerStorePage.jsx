@@ -636,7 +636,7 @@ export function SellerStorePage() {
                           aria-label="Chọn tệp ảnh bìa cửa hàng"
                         />
 
-                        <div className="relative h-36 w-full overflow-hidden rounded-xl border border-border bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950">
+                        <div className="relative aspect-[4/1] w-full overflow-hidden rounded-xl border border-border bg-gradient-to-r from-[#060B18] via-slate-900 to-blue-950">
                           {store.coverUrl && !coverImgFailed ? (
                             <img
                               src={store.coverUrl}
