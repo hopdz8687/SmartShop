@@ -31,6 +31,7 @@ import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostProduct;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.entity.SocialReactionType;
+import com.smartshop.modules.social.repository.SocialCommentRepository;
 import com.smartshop.modules.social.repository.SocialPostProductRepository;
 import com.smartshop.modules.social.repository.SocialPostReactionRepository;
 import com.smartshop.modules.social.repository.SocialPostRepository;
@@ -68,6 +69,7 @@ public class SocialPostService {
     private static final int MAX_PAGE_SIZE = 20;
 
     private final SocialPostRepository socialPostRepository;
+    private final SocialCommentRepository socialCommentRepository;
     private final SocialPostProductRepository socialPostProductRepository;
     private final SocialPostReactionRepository socialPostReactionRepository;
     private final UserRepository userRepository;
@@ -82,6 +84,7 @@ public class SocialPostService {
 
     public SocialPostService(
         SocialPostRepository socialPostRepository,
+        SocialCommentRepository socialCommentRepository,
         SocialPostProductRepository socialPostProductRepository,
         SocialPostReactionRepository socialPostReactionRepository,
         UserRepository userRepository,
@@ -95,6 +98,7 @@ public class SocialPostService {
         SocialFeedProperties socialFeedProperties
     ) {
         this.socialPostRepository = socialPostRepository;
+        this.socialCommentRepository = socialCommentRepository;
         this.socialPostProductRepository = socialPostProductRepository;
         this.socialPostReactionRepository = socialPostReactionRepository;
         this.userRepository = userRepository;
@@ -245,16 +249,13 @@ public class SocialPostService {
             );
         }
 
-        // Detach media BEFORE transitioning status to DELETED so MediaLinkService authorization succeeds.
-        List<MediaLink> currentLinks = mediaLinkRepository.findByEntityTypeAndEntityIdOrderByDisplayOrderAscIdAsc(
-            MediaEntityType.SOCIAL_POST,
-            postId
-        );
-        if (!currentLinks.isEmpty()) {
-            List<Long> mediaIds = currentLinks.stream()
-                .map(link -> link.getMedia().getId())
-                .toList();
-            mediaLinkService.detachMedia(actorUserId, MediaEntityType.SOCIAL_POST, postId, mediaIds);
+        // Coordinator lock order: social_posts -> social_comments (id ASC) -> media_files (id ASC).
+        List<Long> commentIds = socialCommentRepository.lockIdsByPostIdOrderByIdAsc(postId);
+
+        // Detach post and comment media BEFORE transitioning status to DELETED.
+        mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_POST, List.of(postId));
+        if (!commentIds.isEmpty()) {
+            mediaLinkService.detachAllMediaForCascadeCleanup(MediaEntityType.SOCIAL_COMMENT, commentIds);
         }
 
         post.setStatus(SocialPostStatus.DELETED);

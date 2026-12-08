@@ -23,3 +23,14 @@
   - Kiểm toán `AdminUserService.softDeleteUser` và `UserService.updateAvatar`: xác nhận chưa có API khôi phục hay retention/hard-delete job cho User; đề xuất 3 phương án cho `USER_AVATAR` để PO phê duyệt.
 - **Tài liệu:** [MEDIA-CLEANUP-02-AUDIT.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02-AUDIT.md)
 - **Phạm vi:** Audit-only, không sửa source code, migration, dependency và không commit/push.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-02A – SOCIAL COMMENT MEDIA CASCADE CLEANUP
+
+- **Trạng thái:** `AWAITING REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Bổ sung `SocialCommentRepository.lockIdsByPostIdOrderByIdAsc(postId)` để khóa toàn bộ comment và reply lồng nhau thuộc bài viết theo thứ tự `id ASC`.
+  - Cập nhật `SocialPostService.deletePost`: thực hiện khóa `SocialPost` → `SocialComment` (`id ASC`) → gọi `mediaLinkService.detachAllMediaForCascadeCleanup` cho `SOCIAL_POST` và `SOCIAL_COMMENT` trước khi chuyển trạng thái `DELETED`.
+  - Giữ nguyên bản ghi `SocialComment`, reply, report và moderation log.
+  - Bổ sung integration tests trong `SocialUpgradeFoundationIntegrationTest` (đa tác giả, nested reply, comment không media, `snapshot_protected`, shared media, rollback).
+- **Tài liệu:** [MEDIA-CLEANUP-02A-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-02A-IMPLEMENTATION.md)
+- **Kiểm thử:** `SocialUpgradeFoundationIntegrationTest, SocialPostIntegrationTest, SocialPostMediaIntegrationTest, SocialCommentIntegrationTest, SocialModerationIntegrationTest` — **36/36 pass (`BUILD SUCCESS`)**.

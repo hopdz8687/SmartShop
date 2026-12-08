@@ -20,6 +20,7 @@ import com.smartshop.modules.media.service.MediaValidationService.ValidatedMedia
 import com.smartshop.modules.social.entity.SocialComment;
 import com.smartshop.modules.social.entity.SocialCommentReaction;
 import com.smartshop.modules.social.entity.SocialCommentStatus;
+import com.smartshop.modules.social.entity.SocialCommentStatus;
 import com.smartshop.modules.social.entity.SocialPost;
 import com.smartshop.modules.social.entity.SocialPostStatus;
 import com.smartshop.modules.social.entity.SocialReactionType;
@@ -900,6 +901,208 @@ class SocialUpgradeFoundationIntegrationTest {
         assertThat(outboxRepository.findByMediaId(postMedia.getId())).isEmpty();
 
         // Clean up test post so public feed tests without mocked StorageProvider do not hydrate it
+        socialPostService.deletePost(author.getId(), post.getId());
+    }
+
+    @Test
+    void deletePostCascadesPostAndNestedCommentMediaAcrossAuthorsWhilePreservingCommentsAndProtectedMedia() {
+        User thirdUser = userRepository.save(User.builder()
+            .email("suf-third-" + UUID.randomUUID().toString().substring(0, 8) + "@smartshop.local")
+            .passwordHash("$2a$10$dummyhashvaluefortestonly0000000000000000000000000000")
+            .fullName("Third Commenter")
+            .status(UserStatus.ACTIVE)
+            .build());
+
+        SocialPost post = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(author)
+            .content("Post with multi-author nested comment media")
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+        SocialPost otherPost = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(otherUser)
+            .content("Other active post")
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+
+        MediaFile postMedia = createPendingAttachMedia(author, MediaPurpose.SOCIAL_POST, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            author.getId(),
+            MediaEntityType.SOCIAL_POST,
+            post.getId(),
+            List.of(new MediaAttachItem(postMedia.getId(), 0))
+        );
+
+        SocialComment rootWithMedia = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .authorUser(otherUser)
+            .depth(0)
+            .content("Root comment with media")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        MediaFile rootMedia = createPendingAttachMedia(otherUser, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            otherUser.getId(),
+            MediaEntityType.SOCIAL_COMMENT,
+            rootWithMedia.getId(),
+            List.of(new MediaAttachItem(rootMedia.getId(), 0))
+        );
+
+        SocialComment replyLevel1 = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootWithMedia.getId())
+            .parentCommentId(rootWithMedia.getId())
+            .authorUser(author)
+            .depth(1)
+            .content("Reply level 1 with video")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        MediaFile replyMedia = createPendingAttachMedia(author, MediaPurpose.SOCIAL_COMMENT, MediaType.VIDEO, "video/mp4");
+        mediaLinkService.attachMedia(
+            author.getId(),
+            MediaEntityType.SOCIAL_COMMENT,
+            replyLevel1.getId(),
+            List.of(new MediaAttachItem(replyMedia.getId(), 0))
+        );
+
+        SocialComment replyLevel2 = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .rootCommentId(rootWithMedia.getId())
+            .parentCommentId(replyLevel1.getId())
+            .authorUser(thirdUser)
+            .depth(2)
+            .content("Reply level 2 with snapshot-protected media")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        MediaFile protectedReplyMedia = createPendingAttachMedia(thirdUser, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            thirdUser.getId(),
+            MediaEntityType.SOCIAL_COMMENT,
+            replyLevel2.getId(),
+            List.of(new MediaAttachItem(protectedReplyMedia.getId(), 0))
+        );
+        protectedReplyMedia.setSnapshotProtected(true);
+        mediaFileRepository.saveAndFlush(protectedReplyMedia);
+
+        SocialComment commentWithoutMedia = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .authorUser(otherUser)
+            .depth(0)
+            .content("Plain text comment")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+
+        SocialComment sharedCommentOnDeletedPost = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .authorUser(otherUser)
+            .depth(0)
+            .content("Comment with shared media")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        SocialComment sharedCommentOnOtherPost = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(otherPost)
+            .authorUser(otherUser)
+            .depth(0)
+            .content("Other post comment sharing same media")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        MediaFile sharedMedia = createPendingAttachMedia(otherUser, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            otherUser.getId(),
+            MediaEntityType.SOCIAL_COMMENT,
+            sharedCommentOnDeletedPost.getId(),
+            List.of(new MediaAttachItem(sharedMedia.getId(), 0))
+        );
+        mediaLinkRepository.saveAndFlush(MediaLink.builder()
+            .media(sharedMedia)
+            .entityType(MediaEntityType.SOCIAL_COMMENT)
+            .entityId(sharedCommentOnOtherPost.getId())
+            .displayOrder(0)
+            .build());
+
+        socialPostService.deletePost(author.getId(), post.getId());
+
+        SocialPost deletedPost = socialPostRepository.findById(post.getId()).orElseThrow();
+        assertThat(deletedPost.getStatus()).isEqualTo(SocialPostStatus.DELETED);
+        assertThat(deletedPost.getDeletedAt()).isNotNull();
+
+        // Comments are preserved (not hard-deleted)
+        assertThat(socialCommentRepository.findById(rootWithMedia.getId())).isPresent();
+        assertThat(socialCommentRepository.findById(replyLevel1.getId())).isPresent();
+        assertThat(socialCommentRepository.findById(replyLevel2.getId())).isPresent();
+        assertThat(socialCommentRepository.findById(commentWithoutMedia.getId())).isPresent();
+
+        // Post, root comment, and nested reply media are detached and queued to outbox
+        for (MediaFile expectedQueued : List.of(postMedia, rootMedia, replyMedia)) {
+            assertThat(mediaLinkRepository.existsByMediaId(expectedQueued.getId())).isFalse();
+            assertThat(mediaFileRepository.findById(expectedQueued.getId()).orElseThrow().getStatus())
+                .isEqualTo(MediaStatus.PENDING_DELETE);
+            assertThat(outboxRepository.findByMediaId(expectedQueued.getId())).isPresent();
+        }
+
+        // Snapshot-protected reply media is detached and RETAINED without outbox
+        assertThat(mediaLinkRepository.existsByMediaId(protectedReplyMedia.getId())).isFalse();
+        assertThat(mediaFileRepository.findById(protectedReplyMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.RETAINED);
+        assertThat(outboxRepository.findByMediaId(protectedReplyMedia.getId())).isEmpty();
+
+        // Shared media remains ATTACHED via otherPost's comment without outbox
+        assertThat(mediaLinkRepository.existsByMediaId(sharedMedia.getId())).isTrue();
+        assertThat(mediaFileRepository.findById(sharedMedia.getId()).orElseThrow().getStatus())
+            .isEqualTo(MediaStatus.ATTACHED);
+        assertThat(outboxRepository.findByMediaId(sharedMedia.getId())).isEmpty();
+    }
+
+    @Test
+    void deletePostRollsBackPostAndCommentMediaDetachWhenStatusUpdateFails() {
+        SocialPost post = socialPostRepository.saveAndFlush(SocialPost.builder()
+            .authorUser(author)
+            .content("Post for cascade rollback test")
+            .status(SocialPostStatus.PUBLISHED)
+            .build());
+        MediaFile postMedia = createPendingAttachMedia(author, MediaPurpose.SOCIAL_POST, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            author.getId(),
+            MediaEntityType.SOCIAL_POST,
+            post.getId(),
+            List.of(new MediaAttachItem(postMedia.getId(), 0))
+        );
+
+        SocialComment comment = socialCommentRepository.saveAndFlush(SocialComment.builder()
+            .post(post)
+            .authorUser(otherUser)
+            .depth(0)
+            .content("Comment for cascade rollback test")
+            .status(SocialCommentStatus.VISIBLE)
+            .build());
+        MediaFile commentMedia = createPendingAttachMedia(otherUser, MediaPurpose.SOCIAL_COMMENT, MediaType.IMAGE, "image/jpeg");
+        mediaLinkService.attachMedia(
+            otherUser.getId(),
+            MediaEntityType.SOCIAL_COMMENT,
+            comment.getId(),
+            List.of(new MediaAttachItem(commentMedia.getId(), 0))
+        );
+
+        doThrow(new DataAccessResourceFailureException("Simulated failure saving deleted post"))
+            .when(socialPostRepository)
+            .saveAndFlush(any(SocialPost.class));
+
+        try {
+            assertThatThrownBy(() -> socialPostService.deletePost(author.getId(), post.getId()))
+                .isInstanceOf(DataAccessResourceFailureException.class);
+        } finally {
+            reset(socialPostRepository);
+        }
+
+        SocialPost persisted = socialPostRepository.findById(post.getId()).orElseThrow();
+        assertThat(persisted.getStatus()).isEqualTo(SocialPostStatus.PUBLISHED);
+        assertThat(persisted.getDeletedAt()).isNull();
+        for (MediaFile media : List.of(postMedia, commentMedia)) {
+            assertThat(mediaLinkRepository.existsByMediaId(media.getId())).isTrue();
+            assertThat(mediaFileRepository.findById(media.getId()).orElseThrow().getStatus())
+                .isEqualTo(MediaStatus.ATTACHED);
+            assertThat(outboxRepository.findByMediaId(media.getId())).isEmpty();
+        }
+
         socialPostService.deletePost(author.getId(), post.getId());
     }
 
