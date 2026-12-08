@@ -122,3 +122,13 @@
   - Bổ sung `AdminMediaRepositoryIntegrationTest` kiểm chứng SQL thực tế trên MariaDB.
 - **Tài liệu:** [MEDIA-CLEANUP-03.1-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-1/MEDIA-CLEANUP-03.1-IMPLEMENTATION.md)
 - **Kiểm thử:** `AdminMediaRepositoryIntegrationTest, MediaPersistenceIntegrationTest, MediaCleanupAndOutboxIntegrationTest` — **10/10 pass (`BUILD SUCCESS`)**.
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-03.2 – ADMIN MEDIA SERVICE
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo `AdminMediaService` (`getStats`, `listMedia`, `getMediaDetail`, `listOutbox`, `retryOutbox`) tuân thủ đúng thiết kế `03A` và tái sử dụng Repositories + DTOs từ `03.1` + `MediaReferenceSafetyService`.
+  - Áp dụng thứ tự khóa `media_files -> media_delete_outbox` trong `retryOutbox`, xử lý đủ 4 outcome của `Pre-Delete Verification Gate`, reset `retryCount = 0` khi `REQUEUED`, fail-closed khi lỗi DB, và phát structured SLF4J audit log thành công chỉ sau `afterCommit()`.
+  - Bổ sung `AdminMediaServiceIntegrationTest` bao phủ các kịch bản đọc, retry, bảo toàn lease `PROCESSING`, rollback và audit log after-commit.
+- **Tài liệu:** [MEDIA-CLEANUP-03.2-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup-03-2/MEDIA-CLEANUP-03.2-IMPLEMENTATION.md)
+- **Kiểm thử:** `AdminMediaServiceIntegrationTest, AdminMediaRepositoryIntegrationTest, MediaCleanupSafetyGateIntegrationTest` — **13/13 pass (`BUILD SUCCESS`)**.
