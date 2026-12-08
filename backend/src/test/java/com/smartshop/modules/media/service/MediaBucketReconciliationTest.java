@@ -46,20 +46,26 @@ class MediaBucketReconciliationTest {
     @Mock
     private MediaFileRepository mediaFileRepository;
 
+    @Mock
+    private MediaReferenceSafetyService referenceSafetyService;
+
     private MediaBucketReconciliationService reconciliationService;
+    private MediaCleanupProperties props;
     private Clock fixedClock;
 
     @BeforeEach
     void setUp() {
-        MediaCleanupProperties props = new MediaCleanupProperties();
+        props = new MediaCleanupProperties();
         props.setReconcileMinAgeHours(24);
         props.setReconcileMaxKeysPerPage(2);
+        props.setReconcileDryRun(false);
 
         fixedClock = Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
         reconciliationService = new MediaBucketReconciliationService(
             storageProvider,
             mediaFileRepository,
             props,
+            referenceSafetyService,
             fixedClock
         );
     }
@@ -157,6 +163,59 @@ class MediaBucketReconciliationTest {
 
         when(storageProvider.listObjects(eq(MediaVisibility.PRIVATE), isNull(), eq(2)))
             .thenReturn(new StorageListPage(List.of(), null, false));
+
+        int deleted = reconciliationService.reconcileAllBuckets(fixedClock);
+        assertThat(deleted).isZero();
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
+    @Test
+    void dryRunDefaultsToTrueAndNeverCallsDeleteObject() {
+        MediaCleanupProperties defaultProps = new MediaCleanupProperties();
+        assertThat(defaultProps.isReconcileDryRun()).isTrue();
+
+        MediaBucketReconciliationService dryRunService = new MediaBucketReconciliationService(
+            storageProvider,
+            mediaFileRepository,
+            defaultProps,
+            referenceSafetyService,
+            fixedClock
+        );
+
+        Instant oldTime = Instant.parse("2026-11-30T10:00:00Z");
+        when(storageProvider.listObjects(eq(MediaVisibility.PUBLIC), isNull(), anyInt()))
+            .thenReturn(new StorageListPage(
+                List.of(new StorageObjectSummary("public/confirmed-orphan.jpg", oldTime, 100L)),
+                null,
+                false
+            ));
+        when(storageProvider.listObjects(eq(MediaVisibility.PRIVATE), isNull(), anyInt()))
+            .thenReturn(new StorageListPage(List.of(), null, false));
+
+        int deleted = dryRunService.reconcileAllBuckets(fixedClock);
+        assertThat(deleted).isZero();
+        verify(storageProvider, never()).deleteObject(any(), anyString());
+    }
+
+    @Test
+    void protectsActiveUploadingAndLegacyReferencedObjectsWhenNotInProtectedStatuses() {
+        Instant oldTime = Instant.parse("2026-11-30T10:00:00Z");
+        when(storageProvider.listObjects(eq(MediaVisibility.PUBLIC), isNull(), eq(2)))
+            .thenReturn(new StorageListPage(
+                List.of(
+                    new StorageObjectSummary("public/active-uploading.jpg", oldTime, 100L),
+                    new StorageObjectSummary("public/legacy-product.jpg", oldTime, 100L)
+                ),
+                null,
+                false
+            ));
+        when(storageProvider.listObjects(eq(MediaVisibility.PRIVATE), isNull(), eq(2)))
+            .thenReturn(new StorageListPage(List.of(), null, false));
+
+        when(mediaFileRepository.findActiveUploadingStorageKeys(any(), any()))
+            .thenReturn(List.of("public/active-uploading.jpg"));
+        when(referenceSafetyService.findReferencedStorageKeysInLegacyTables(eq(MediaVisibility.PUBLIC), any()))
+            .thenReturn(java.util.Set.of("public/legacy-product.jpg"));
 
         int deleted = reconciliationService.reconcileAllBuckets(fixedClock);
         assertThat(deleted).isZero();

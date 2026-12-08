@@ -18,6 +18,8 @@ public class MediaCleanupProperties {
     private int batchSize = 100;
     private int outboxLeaseMinutes = 5;
     private int outboxMaxRetries = 10;
+    private int deleteGraceMinutes = 60;
     private int reconcileMinAgeHours = 24;
     private int reconcileMaxKeysPerPage = 500;
+    private boolean reconcileDryRun = true;
 }

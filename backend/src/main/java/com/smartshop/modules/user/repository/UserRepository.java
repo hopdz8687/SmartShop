@@ -104,4 +104,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
         @Param("excludeUserId") Long excludeUserId,
         Pageable pageable
     );
+
+    @Query("""
+        SELECT CASE WHEN COUNT(u) > 0 THEN true ELSE false END
+        FROM User u
+        WHERE (:publicUrl IS NOT NULL AND u.avatarUrl = :publicUrl)
+           OR u.avatarUrl LIKE CONCAT('%/', :storageKey)
+        """)
+    boolean existsByAvatarUrlReference(
+        @Param("publicUrl") String publicUrl,
+        @Param("storageKey") String storageKey
+    );
+
+    @Query("""
+        SELECT DISTINCT u.avatarUrl
+        FROM User u
+        WHERE u.avatarUrl IN :urls
+        """)
+    List<String> findReferencedAvatarUrls(@Param("urls") java.util.Collection<String> urls);
 }

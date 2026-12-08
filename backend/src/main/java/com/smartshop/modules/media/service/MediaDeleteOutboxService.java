@@ -35,6 +35,7 @@ public class MediaDeleteOutboxService {
     private final MediaFileRepository mediaFileRepository;
     private final StorageProvider storageProvider;
     private final MediaCleanupProperties cleanupProperties;
+    private final MediaReferenceSafetyService referenceSafetyService;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final String workerId;
@@ -45,6 +46,7 @@ public class MediaDeleteOutboxService {
         MediaFileRepository mediaFileRepository,
         StorageProvider storageProvider,
         MediaCleanupProperties cleanupProperties,
+        MediaReferenceSafetyService referenceSafetyService,
         TransactionTemplate transactionTemplate
     ) {
         this(
@@ -52,6 +54,7 @@ public class MediaDeleteOutboxService {
             mediaFileRepository,
             storageProvider,
             cleanupProperties,
+            referenceSafetyService,
             transactionTemplate,
             Clock.system(APP_ZONE),
             resolveDefaultWorkerId()
@@ -63,6 +66,7 @@ public class MediaDeleteOutboxService {
         MediaFileRepository mediaFileRepository,
         StorageProvider storageProvider,
         MediaCleanupProperties cleanupProperties,
+        MediaReferenceSafetyService referenceSafetyService,
         TransactionTemplate transactionTemplate,
         Clock clock,
         String workerId
@@ -71,6 +75,7 @@ public class MediaDeleteOutboxService {
         this.mediaFileRepository = mediaFileRepository;
         this.storageProvider = storageProvider;
         this.cleanupProperties = cleanupProperties;
+        this.referenceSafetyService = referenceSafetyService;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
         this.workerId = truncate(workerId, 100, "smartshop-worker");
@@ -153,7 +158,8 @@ public class MediaDeleteOutboxService {
                 }
 
                 Long mediaId = outbox.getMedia().getId();
-                MediaFile media = mediaFileRepository.findById(mediaId).orElse(null);
+                List<MediaFile> lockedMedia = mediaFileRepository.findAllByIdInForUpdateOrderByIdAsc(List.of(mediaId));
+                MediaFile media = lockedMedia.isEmpty() ? null : lockedMedia.get(0);
                 if (media == null) {
                     outboxRepository.markFailedIfClaimed(
                         outboxId,
@@ -161,23 +167,6 @@ public class MediaDeleteOutboxService {
                         outbox.getRetryCount(),
                         "MediaFile record not found",
                         now
-                    );
-                    return null;
-                }
-
-                if (media.getStatus() == MediaStatus.ATTACHED || media.getStatus() == MediaStatus.RETAINED) {
-                    outboxRepository.markFailedIfClaimed(
-                        outboxId,
-                        claimToken,
-                        outbox.getRetryCount(),
-                        "Refused physical delete: MediaFile is in protected status " + media.getStatus(),
-                        now
-                    );
-                    log.error(
-                        "Refused outboxId={} because mediaId={} is in protected status={}",
-                        outboxId,
-                        mediaId,
-                        media.getStatus()
                     );
                     return null;
                 }
@@ -190,6 +179,74 @@ public class MediaDeleteOutboxService {
                         outboxId
                     );
                     return null;
+                }
+
+                if (media.getStatus() == MediaStatus.ATTACHED || media.getStatus() == MediaStatus.RETAINED) {
+                    outboxRepository.markDoneIfClaimed(outboxId, claimToken, now);
+                    log.info(
+                        "Cancelled outboxId={} because mediaId={} is already in protected status={}",
+                        outboxId,
+                        mediaId,
+                        media.getStatus()
+                    );
+                    return null;
+                }
+
+                if (referenceSafetyService == null) {
+                    throw new IllegalStateException("MediaReferenceSafetyService is required for pre-delete verification");
+                }
+
+                MediaReferenceSafetyService.PreDeleteVerificationResult verification =
+                    referenceSafetyService.verifyBeforePhysicalDelete(media);
+                switch (verification.outcome()) {
+                    case REATTACHED_ACTIVE -> {
+                        media.setStatus(MediaStatus.ATTACHED);
+                        media.setExpiresAt(null);
+                        media.setUploadToken(null);
+                        mediaFileRepository.saveAndFlush(media);
+                        outboxRepository.markDoneIfClaimed(outboxId, claimToken, now);
+                        log.info(
+                            "Cancelled outboxId={} because mediaId={} was re-attached ({})",
+                            outboxId,
+                            mediaId,
+                            verification.reason()
+                        );
+                        return null;
+                    }
+                    case RETAIN_SNAPSHOT -> {
+                        media.setSnapshotProtected(true);
+                        media.setStatus(MediaStatus.RETAINED);
+                        media.setExpiresAt(null);
+                        media.setUploadToken(null);
+                        mediaFileRepository.saveAndFlush(media);
+                        outboxRepository.markDoneIfClaimed(outboxId, claimToken, now);
+                        log.info(
+                            "Cancelled outboxId={} and retained snapshot-protected mediaId={} ({})",
+                            outboxId,
+                            mediaId,
+                            verification.reason()
+                        );
+                        return null;
+                    }
+                    case ABORT_REFERENCED -> {
+                        outboxRepository.markFailedIfClaimed(
+                            outboxId,
+                            claimToken,
+                            outbox.getRetryCount(),
+                            sanitizeError("Refused physical delete: " + verification.reason()),
+                            now
+                        );
+                        log.warn(
+                            "Refused outboxId={} for mediaId={}: {}",
+                            outboxId,
+                            mediaId,
+                            verification.reason()
+                        );
+                        return null;
+                    }
+                    case SAFE_TO_DELETE -> {
+                        // Proceed to physical delete
+                    }
                 }
 
                 return new ClaimedOutboxTask(

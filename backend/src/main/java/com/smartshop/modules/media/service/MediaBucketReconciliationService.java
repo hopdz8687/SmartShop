@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
@@ -34,26 +35,30 @@ public class MediaBucketReconciliationService {
     private final StorageProvider storageProvider;
     private final MediaFileRepository mediaFileRepository;
     private final MediaCleanupProperties cleanupProperties;
+    private final MediaReferenceSafetyService referenceSafetyService;
     private final Clock clock;
 
     @Autowired
     public MediaBucketReconciliationService(
         StorageProvider storageProvider,
         MediaFileRepository mediaFileRepository,
-        MediaCleanupProperties cleanupProperties
+        MediaCleanupProperties cleanupProperties,
+        MediaReferenceSafetyService referenceSafetyService
     ) {
-        this(storageProvider, mediaFileRepository, cleanupProperties, Clock.system(APP_ZONE));
+        this(storageProvider, mediaFileRepository, cleanupProperties, referenceSafetyService, Clock.system(APP_ZONE));
     }
 
     public MediaBucketReconciliationService(
         StorageProvider storageProvider,
         MediaFileRepository mediaFileRepository,
         MediaCleanupProperties cleanupProperties,
+        MediaReferenceSafetyService referenceSafetyService,
         Clock clock
     ) {
         this.storageProvider = storageProvider;
         this.mediaFileRepository = mediaFileRepository;
         this.cleanupProperties = cleanupProperties;
+        this.referenceSafetyService = referenceSafetyService;
         this.clock = clock;
     }
 
@@ -68,13 +73,21 @@ public class MediaBucketReconciliationService {
     }
 
     public int reconcileBucket(MediaVisibility visibility, Clock targetClock) {
+        if (referenceSafetyService == null) {
+            log.error("Fail-closed: reconciliation aborted for visibility={} because MediaReferenceSafetyService is unavailable", visibility);
+            return 0;
+        }
+
         int minAgeHours = Math.max(1, cleanupProperties.getReconcileMinAgeHours());
         int pageSize = Math.max(1, Math.min(1000, cleanupProperties.getReconcileMaxKeysPerPage()));
+        boolean dryRun = cleanupProperties.isReconcileDryRun();
         Instant cutoff = targetClock.instant().minus(Duration.ofHours(minAgeHours));
+        LocalDateTime now = LocalDateTime.now(targetClock);
 
         String continuationToken = null;
         Set<String> seenTokens = new HashSet<>();
         int deletedCount = 0;
+        int dryRunCandidateCount = 0;
 
         while (true) {
             StorageListPage page;
@@ -105,6 +118,15 @@ public class MediaBucketReconciliationService {
                     protectedKeys = new HashSet<>(
                         mediaFileRepository.findStorageKeysByStorageKeyInAndStatusIn(oldKeys, PROTECTED_STATUSES)
                     );
+                    protectedKeys.addAll(
+                        mediaFileRepository.findActiveUploadingStorageKeys(oldKeys, now)
+                    );
+                    protectedKeys.addAll(
+                        mediaFileRepository.findSnapshotProtectedStorageKeys(oldKeys)
+                    );
+                    protectedKeys.addAll(
+                        referenceSafetyService.findReferencedStorageKeysInLegacyTables(visibility, oldKeys)
+                    );
                 } catch (RuntimeException dbEx) {
                     log.error(
                         "Fail-closed: reconciliation aborted for visibility={} due to DB lookup failure",
@@ -116,6 +138,11 @@ public class MediaBucketReconciliationService {
 
                 for (String key : oldKeys) {
                     if (protectedKeys.contains(key)) {
+                        continue;
+                    }
+                    if (dryRun) {
+                        dryRunCandidateCount++;
+                        log.info("[DRY-RUN] Reconciliation would delete orphan object visibility={}, key={}", visibility, key);
                         continue;
                     }
                     try {
@@ -136,6 +163,14 @@ public class MediaBucketReconciliationService {
                 break;
             }
             continuationToken = page.nextContinuationToken();
+        }
+
+        if (dryRun && dryRunCandidateCount > 0) {
+            log.info(
+                "[DRY-RUN] Reconciliation summary for visibility={}: {} candidate orphan object(s) logged, 0 deleted",
+                visibility,
+                dryRunCandidateCount
+            );
         }
 
         return deletedCount;

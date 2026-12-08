@@ -137,6 +137,14 @@ public interface MediaDeleteOutboxRepository extends JpaRepository<MediaDeleteOu
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
+        DELETE FROM media_delete_outbox
+        WHERE media_id = :mediaId
+          AND status = 'PENDING'
+        """, nativeQuery = true)
+    int deletePendingByMediaId(@Param("mediaId") Long mediaId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
         UPDATE media_delete_outbox
         SET status = 'FAILED',
             retry_count = :retryCount,

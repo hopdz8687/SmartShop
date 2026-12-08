@@ -48,4 +48,22 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
         @Param("deliveredStatus") SellerOrderStatus deliveredStatus,
         @Param("refundedStatus") ReturnRequestStatus refundedStatus
     );
+
+    @Query("""
+        SELECT CASE WHEN COUNT(oi) > 0 THEN true ELSE false END
+        FROM OrderItem oi
+        WHERE (:publicUrl IS NOT NULL AND oi.productImage = :publicUrl)
+           OR oi.productImage LIKE CONCAT('%/', :storageKey)
+        """)
+    boolean existsByProductImageReference(
+        @Param("publicUrl") String publicUrl,
+        @Param("storageKey") String storageKey
+    );
+
+    @Query("""
+        SELECT DISTINCT oi.productImage
+        FROM OrderItem oi
+        WHERE oi.productImage IN :urls
+        """)
+    List<String> findReferencedProductImages(@Param("urls") Collection<String> urls);
 }

@@ -13,11 +13,14 @@ import com.smartshop.modules.catalog.entity.VariantStatus;
 import com.smartshop.modules.catalog.repository.ProductImageRepository;
 import com.smartshop.modules.catalog.repository.ProductVariantRepository;
 import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaFile;
 import com.smartshop.modules.media.entity.MediaLink;
 import com.smartshop.modules.media.entity.MediaPurpose;
 import com.smartshop.modules.media.entity.MediaStatus;
 import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaFileRepository;
 import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaReferenceSafetyService;
 import com.smartshop.modules.media.storage.StorageProvider;
 import com.smartshop.modules.order.dto.AppliedVoucherResponse;
 import com.smartshop.modules.order.dto.CheckoutPreviewItemResponse;
@@ -67,8 +70,10 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -89,6 +94,8 @@ public class CheckoutService {
     private final VoucherUsageRepository voucherUsageRepository;
     private final VoucherService voucherService;
     private final MediaLinkRepository mediaLinkRepository;
+    private final MediaFileRepository mediaFileRepository;
+    private final MediaReferenceSafetyService mediaReferenceSafetyService;
     private final StorageProvider storageProvider;
 
     public CheckoutService(
@@ -106,6 +113,8 @@ public class CheckoutService {
         VoucherUsageRepository voucherUsageRepository,
         VoucherService voucherService,
         MediaLinkRepository mediaLinkRepository,
+        MediaFileRepository mediaFileRepository,
+        MediaReferenceSafetyService mediaReferenceSafetyService,
         StorageProvider storageProvider
     ) {
         this.cartItemRepository = cartItemRepository;
@@ -122,6 +131,8 @@ public class CheckoutService {
         this.voucherUsageRepository = voucherUsageRepository;
         this.voucherService = voucherService;
         this.mediaLinkRepository = mediaLinkRepository;
+        this.mediaFileRepository = mediaFileRepository;
+        this.mediaReferenceSafetyService = mediaReferenceSafetyService;
         this.storageProvider = storageProvider;
     }
 
@@ -133,6 +144,7 @@ public class CheckoutService {
         Long variantId,
         String productName,
         String productImage,
+        Long productImageMediaId,
         String variantDescription,
         String sku,
         BigDecimal unitPrice,
@@ -391,11 +403,56 @@ public class CheckoutService {
                 .build());
         }
 
+        // Protect MediaFiles used as OrderItem.productImage snapshots within the same transaction
+        protectOrderItemSnapshotMedia(prepared.allLines());
+
         // Delete only selected cart items after all order, stock & voucher updates succeed
         cartItemRepository.deleteByIdIn(prepared.uniqueCartItemIds());
         cartItemRepository.flush();
 
         return OrderResponse.of(savedOrder, sellerOrderResponses, prepared.appliedVouchers());
+    }
+
+    private void protectOrderItemSnapshotMedia(List<CheckoutLineSnapshot> lines) {
+        if (lines == null || lines.isEmpty()) {
+            return;
+        }
+        Set<Long> mediaIdsToProtect = new LinkedHashSet<>();
+        Set<String> storageKeysToLookup = new LinkedHashSet<>();
+
+        for (CheckoutLineSnapshot line : lines) {
+            if (line.productImageMediaId() != null) {
+                mediaIdsToProtect.add(line.productImageMediaId());
+            } else if (line.productImage() != null && !line.productImage().isBlank()) {
+                String storageKey = mediaReferenceSafetyService.extractStorageKeyIfManagedPublicUrl(line.productImage());
+                if (storageKey != null) {
+                    storageKeysToLookup.add(storageKey);
+                }
+            }
+        }
+
+        if (!storageKeysToLookup.isEmpty()) {
+            for (MediaFile mf : mediaFileRepository.findByStorageKeyIn(storageKeysToLookup)) {
+                mediaIdsToProtect.add(mf.getId());
+            }
+        }
+
+        if (mediaIdsToProtect.isEmpty()) {
+            return;
+        }
+
+        List<Long> sortedMediaIds = mediaIdsToProtect.stream().sorted().toList();
+        List<MediaFile> lockedMedia = mediaFileRepository.findAllByIdInForUpdateOrderByIdAsc(sortedMediaIds);
+        boolean changed = false;
+        for (MediaFile media : lockedMedia) {
+            if (media.getStatus() != MediaStatus.DELETED && !Boolean.TRUE.equals(media.getSnapshotProtected())) {
+                media.setSnapshotProtected(true);
+                changed = true;
+            }
+        }
+        if (changed) {
+            mediaFileRepository.saveAllAndFlush(lockedMedia);
+        }
     }
 
     private PreparedCheckout prepareCheckout(
@@ -430,6 +487,7 @@ public class CheckoutService {
             .distinct()
             .toList();
         Map<Long, String> primaryImages = new HashMap<>();
+        Map<Long, Long> primaryMediaIds = new HashMap<>();
         if (!productIds.isEmpty()) {
             for (ProductImage img : imageRepository.findByProductIdInAndIsPrimaryTrue(productIds)) {
                 primaryImages.putIfAbsent(img.getProduct().getId(), img.getImageUrl());
@@ -445,10 +503,11 @@ public class CheckoutService {
                     MediaPurpose.PRODUCT_IMAGE,
                     MediaStatus.ATTACHED
                 )) {
-                    primaryImages.computeIfAbsent(
-                        link.getEntityId(),
-                        ignored -> storageProvider.buildPublicUrl(link.getMedia().getStorageKey())
-                    );
+                    Long productId = link.getEntityId();
+                    if (!primaryImages.containsKey(productId)) {
+                        primaryImages.put(productId, storageProvider.buildPublicUrl(link.getMedia().getStorageKey()));
+                        primaryMediaIds.put(productId, link.getMedia().getId());
+                    }
                 }
             }
         }
@@ -493,6 +552,7 @@ public class CheckoutService {
                 variant.getId(),
                 product.getName(),
                 primaryImages.get(product.getId()),
+                primaryMediaIds.get(product.getId()),
                 variant.getVariantName(),
                 variant.getSku(),
                 variant.getPrice().setScale(2, RoundingMode.HALF_UP),

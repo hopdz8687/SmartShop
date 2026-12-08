@@ -17,6 +17,8 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
 
     Optional<MediaFile> findByStorageKey(String storageKey);
 
+    List<MediaFile> findByStorageKeyIn(Collection<String> storageKeys);
+
     @Query(
         value = "SELECT * FROM media_files WHERE id IN (:ids) ORDER BY id ASC FOR UPDATE",
         nativeQuery = true
@@ -146,5 +148,26 @@ public interface MediaFileRepository extends JpaRepository<MediaFile, Long> {
     List<String> findStorageKeysByStorageKeyInAndStatusIn(
         @Param("storageKeys") Collection<String> storageKeys,
         @Param("statuses") Collection<MediaStatus> statuses
+    );
+
+    @Query("""
+        SELECT m.storageKey FROM MediaFile m
+        WHERE m.storageKey IN :storageKeys
+          AND m.status = com.smartshop.modules.media.entity.MediaStatus.UPLOADING
+          AND m.expiresAt IS NOT NULL
+          AND m.expiresAt > :now
+        """)
+    List<String> findActiveUploadingStorageKeys(
+        @Param("storageKeys") Collection<String> storageKeys,
+        @Param("now") LocalDateTime now
+    );
+
+    @Query("""
+        SELECT m.storageKey FROM MediaFile m
+        WHERE m.storageKey IN :storageKeys
+          AND m.snapshotProtected = true
+        """)
+    List<String> findSnapshotProtectedStorageKeys(
+        @Param("storageKeys") Collection<String> storageKeys
     );
 }

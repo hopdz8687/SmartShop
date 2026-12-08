@@ -7,6 +7,7 @@ import com.smartshop.modules.catalog.repository.ProductRepository;
 import com.smartshop.modules.chat.entity.Message;
 import com.smartshop.modules.chat.repository.ConversationParticipantRepository;
 import com.smartshop.modules.chat.repository.MessageRepository;
+import com.smartshop.modules.media.config.MediaCleanupProperties;
 import com.smartshop.modules.media.dto.MediaAttachItem;
 import com.smartshop.modules.media.entity.MediaDeleteOutbox;
 import com.smartshop.modules.media.entity.MediaDeleteOutboxStatus;
@@ -77,6 +78,7 @@ public class MediaLinkService {
     private final SocialPostRepository socialPostRepository;
     private final SocialCommentRepository socialCommentRepository;
     private final VideoCommentRepository videoCommentRepository;
+    private final MediaCleanupProperties cleanupProperties;
     private final Clock clock;
 
     @Autowired
@@ -95,7 +97,8 @@ public class MediaLinkService {
         ConversationParticipantRepository conversationParticipantRepository,
         SocialPostRepository socialPostRepository,
         SocialCommentRepository socialCommentRepository,
-        VideoCommentRepository videoCommentRepository
+        VideoCommentRepository videoCommentRepository,
+        MediaCleanupProperties cleanupProperties
     ) {
         this(
             mediaFileRepository,
@@ -113,6 +116,7 @@ public class MediaLinkService {
             socialPostRepository,
             socialCommentRepository,
             videoCommentRepository,
+            cleanupProperties,
             Clock.system(APP_ZONE)
         );
     }
@@ -133,6 +137,7 @@ public class MediaLinkService {
         SocialPostRepository socialPostRepository,
         SocialCommentRepository socialCommentRepository,
         VideoCommentRepository videoCommentRepository,
+        MediaCleanupProperties cleanupProperties,
         Clock clock
     ) {
         this.mediaFileRepository = mediaFileRepository;
@@ -150,6 +155,7 @@ public class MediaLinkService {
         this.socialPostRepository = socialPostRepository;
         this.socialCommentRepository = socialCommentRepository;
         this.videoCommentRepository = videoCommentRepository;
+        this.cleanupProperties = cleanupProperties;
         this.clock = clock;
     }
 
@@ -206,7 +212,15 @@ public class MediaLinkService {
                     "You do not have permission to attach mediaId=" + media.getId()
                 );
             }
-            if (media.getStatus() != MediaStatus.PENDING_ATTACH) {
+            boolean isPendingAttach = media.getStatus() == MediaStatus.PENDING_ATTACH;
+            LocalDateTime now = LocalDateTime.now(clock);
+            boolean isRecoverablePendingDelete = media.getStatus() == MediaStatus.PENDING_DELETE
+                && outboxRepository.findByMediaId(media.getId())
+                    .map(outbox -> outbox.getStatus() == MediaDeleteOutboxStatus.PENDING
+                        && outbox.getNextRetryAt() != null
+                        && outbox.getNextRetryAt().isAfter(now))
+                    .orElse(false);
+            if (!isPendingAttach && !isRecoverablePendingDelete) {
                 throw new BusinessException(
                     HttpStatus.BAD_REQUEST,
                     "MEDIA_INVALID_STATUS",
@@ -237,6 +251,9 @@ public class MediaLinkService {
 
         List<MediaLink> linksToSave = new ArrayList<>(lockedMedia.size());
         for (MediaFile media : lockedMedia) {
+            if (media.getStatus() == MediaStatus.PENDING_DELETE) {
+                outboxRepository.deletePendingByMediaId(media.getId());
+            }
             media.setStatus(MediaStatus.ATTACHED);
             media.setExpiresAt(null);
             media.setUploadToken(null);
@@ -361,6 +378,8 @@ public class MediaLinkService {
 
     private void enqueueDeleteOrRetainDetachedMedia(List<MediaFile> lockedMedia) {
         LocalDateTime now = LocalDateTime.now(clock);
+        int graceMinutes = cleanupProperties != null ? Math.max(0, cleanupProperties.getDeleteGraceMinutes()) : 60;
+        LocalDateTime eligibleAt = now.plusMinutes(graceMinutes);
         List<MediaDeleteOutbox> outboxEntries = new ArrayList<>();
 
         for (MediaFile media : lockedMedia) {
@@ -383,7 +402,7 @@ public class MediaLinkService {
                         .storageKey(media.getStorageKey())
                         .status(MediaDeleteOutboxStatus.PENDING)
                         .retryCount(0)
-                        .nextRetryAt(now)
+                        .nextRetryAt(eligibleAt)
                         .build());
                 }
             }

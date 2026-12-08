@@ -234,4 +234,15 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, Lo
         @Param("adminId") Long adminId,
         @Param("now") LocalDateTime now
     );
+
+    @Query("""
+        SELECT CASE WHEN COUNT(r) > 0 THEN true ELSE false END
+        FROM ReturnRequest r
+        WHERE (:publicUrl IS NOT NULL AND r.evidenceUrls LIKE CONCAT('%', :publicUrl, '%'))
+           OR r.evidenceUrls LIKE CONCAT('%', :storageKey, '%')
+        """)
+    boolean existsByEvidenceUrlsReference(
+        @Param("publicUrl") String publicUrl,
+        @Param("storageKey") String storageKey
+    );
 }

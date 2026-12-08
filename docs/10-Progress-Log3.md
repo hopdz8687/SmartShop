@@ -1,0 +1,15 @@
+# SmartShop Progress Log 3
+
+## 2026-12-08 – TASK MEDIA-CLEANUP-01 – SNAPSHOT PROTECTION & PRE-DELETE SAFETY GATE
+
+- **Trạng thái:** `MEDIA-CLEANUP-01 – Awaiting Review`
+- **Tóm tắt công việc đã làm:**
+  - Bổ sung bảo vệ snapshot đơn hàng trong `CheckoutService.checkout(...)`: chỉ khóa và đặt `snapshot_protected = true` cho `MediaFile` thực sự được sao chép vào `order_items.product_image` (bỏ qua URL bên ngoài).
+  - Triển khai `MediaReferenceSafetyService` và tích hợp Pre-Delete Verification Gate vào `MediaDeleteOutboxService.claimTaskFailClosed(...)` (khóa `MediaFile` `FOR UPDATE`, kiểm tra lại `media_links`, `snapshot_protected`, `order_items.product_image`, `product_images.image_url`, `users.avatar_url`, `stores.logo_url`, `stores.cover_url`, `return_requests.evidence_urls`, fail-closed khi lỗi DB).
+  - Bổ sung `deleteGraceMinutes` (mặc định `60` phút) trong `MediaCleanupProperties` + `MediaLinkService`, hỗ trợ khôi phục an toàn media `PENDING_DELETE` còn trong grace period khi `attachMedia(...)`.
+  - Gia cố `MediaBucketReconciliationService`: bảo vệ `UPLOADING` còn hạn, `snapshot_protected = true`, đối chiếu bảng URL legacy, và bật `reconcileDryRun = true` mặc định.
+  - Bổ sung `MediaCleanupSafetyGateIntegrationTest` và cập nhật `MediaBucketReconciliationTest`, `MediaBucketReconciliationIntegrationTest`.
+- **Tài liệu:** [MEDIA-CLEANUP-01-IMPLEMENTATION.md](file:///c:/Projects/SmartShop/docs/media-cleanup/MEDIA-CLEANUP-01-IMPLEMENTATION.md)
+- **Kiểm thử:**
+  - Nhóm test media + checkout chính: `35/35` pass (`BUILD SUCCESS`).
+  - Nhóm test media bổ sung + seller product media: `45/45` pass (`BUILD SUCCESS`).
