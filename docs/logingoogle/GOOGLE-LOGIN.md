@@ -40,14 +40,51 @@
   - `POST /api/v1/auth/google/callback` (`{ code, state }`) → `ApiResponse<AuthResponse>` (`accessToken`, `tokenType`, `expiresIn`, `user`)
 
 ## 6. Nhật ký triển khai theo từng giai đoạn
-- **Giai đoạn 1 (Hoàn tất):** Khảo sát toàn bộ `AuthController`, `AuthService`, `SecurityConfig`, `JwtService`, `User`, `LoginPage.jsx`, `AuthContext`, `AppRouter.jsx` và `pom.xml`.
-- **Giai đoạn 2 (Đang thực hiện):** Thiết kế kiến trúc, tạo tài liệu `GOOGLE-LOGIN.md`, chuẩn bị migration `V23`, triển khai Backend & Frontend.
+- **Giai đoạn 1:** Khảo sát `AuthController`, `AuthService`, `SecurityConfig`, `JwtService`, `User`, `LoginPage.jsx`, `AuthContext`, `AppRouter.jsx` và `pom.xml`.
+- **Giai đoạn 2:** Thiết kế OAuth 2.0 Authorization Code Flow + OIDC (`state` ký HMAC-SHA256 + `nonce` + xác minh RS256 `id_token` qua Google JWKS) và tạo tài liệu `GOOGLE-LOGIN.md`.
+- **Giai đoạn 3:** Thêm Flyway migration `V23__add_google_sub_to_users.sql`, cập nhật `User`, `UserRepository`, `JwtService`, `SecurityConfig`, `application.properties`, tạo `GoogleOAuthProperties`, `GoogleOAuthClient`, `DefaultGoogleOAuthClient`, `GoogleAuthService` và mở 2 endpoint `/api/v1/auth/google/url`, `/api/v1/auth/google/callback`.
+- **Giai đoạn 4:** Thêm nút `"Đăng nhập bằng Google"` trên `LoginPage.jsx`, tạo `GoogleCallbackPage.jsx` (`/auth/google/callback`), cập nhật `authApi.js` và `AppRouter.jsx`.
+- **Giai đoạn 5:** Bổ sung `GoogleAuthIntegrationTest.java` và chạy kiểm thử Backend integration tests, Frontend lint (`oxlint`), Frontend build (`vite build`) và `git diff --check`.
 
 ## 7. Danh sách file đã thay đổi
-*(Đang cập nhật sau khi hoàn tất code & test)*
+- **Database Migration:**
+  - `backend/src/main/resources/db/migration/V23__add_google_sub_to_users.sql`
+- **Backend tạo mới:**
+  - `backend/src/main/java/com/smartshop/modules/auth/config/GoogleOAuthProperties.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/dto/GoogleAuthUrlResponse.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/dto/GoogleCallbackRequest.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/dto/GoogleUserInfo.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/service/GoogleOAuthClient.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/service/DefaultGoogleOAuthClient.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/service/GoogleAuthService.java`
+  - `backend/src/test/java/com/smartshop/modules/auth/GoogleAuthIntegrationTest.java`
+- **Backend chỉnh sửa:**
+  - `backend/src/main/java/com/smartshop/modules/user/entity/User.java`
+  - `backend/src/main/java/com/smartshop/modules/user/repository/UserRepository.java`
+  - `backend/src/main/java/com/smartshop/security/JwtService.java`
+  - `backend/src/main/java/com/smartshop/security/SecurityConfig.java`
+  - `backend/src/main/java/com/smartshop/modules/auth/controller/AuthController.java`
+  - `backend/src/main/resources/application.properties`
+- **Frontend tạo mới / chỉnh sửa:**
+  - `frontend/src/features/auth/pages/GoogleCallbackPage.jsx` (tạo mới)
+  - `frontend/src/features/auth/api/authApi.js`
+  - `frontend/src/features/auth/pages/LoginPage.jsx`
+  - `frontend/src/routes/AppRouter.jsx`
+- **Tài liệu:**
+  - `docs/logingoogle/GOOGLE-LOGIN.md`
+  - `docs/10-Progress-Log2.md`
 
 ## 8. Test case và kết quả kiểm thử
-*(Đang cập nhật sau khi chạy test)*
+- **Backend integration tests (`GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`):**
+  - Lệnh: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=GoogleAuthIntegrationTest,AuthControllerIntegrationTest,PasswordResetIntegrationTest"`
+  - Kết quả: **`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Đã kiểm thử tự động (với `@MockitoBean GoogleOAuthClient`):
+    - Tạo tài khoản `CUSTOMER` mới qua Google, cấp JWT hợp lệ dùng được trên `/api/v1/users/me` và `/api/v1/auth/logout`, đăng nhập lại bằng cùng `googleSub`.
+    - Liên kết an toàn với tài khoản email/mật khẩu đã tồn tại (không ghi đè `passwordHash`, `fullName`, `roles`), đăng nhập email/mật khẩu truyền thống vẫn hoạt động.
+    - Từ chối email chưa xác minh (`403 GOOGLE_EMAIL_NOT_VERIFIED`), `state` sai/giả mạo (`401 GOOGLE_OAUTH_STATE_INVALID`), token/code sai (`401 GOOGLE_TOKEN_INVALID`), tài khoản bị khóa/xóa mềm (`403 ACCOUNT_NOT_ACTIVE`), và xung đột `googleSub` (`409 GOOGLE_ACCOUNT_MISMATCH`).
+- **Frontend lint:** `npm.cmd --prefix frontend run lint` (`oxlint`) → exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài phạm vi).
+- **Frontend build:** `npm.cmd --prefix frontend run build` (`vite build`) → exit code `0` (`2.58s`, 3403 modules).
+- **Whitespace check:** `git diff --check` → exit code `0`.
 
 ## 9. Hướng dẫn cấu hình Google Cloud Console, biến môi trường và redirect URI
 ### Biến môi trường Backend (`.env` hoặc system env)
@@ -64,4 +101,5 @@
 5. Copy **Client ID** và **Client Secret** vào file `.env` ở backend (không commit `.env` lên Git), sau đó khởi động lại Backend.
 
 ## 10. Lỗi còn tồn tại và trạng thái hoàn thành
-- Trạng thái: `In Progress`.
+- **Chưa kiểm thử live E2E với Google thật:** Cần cấu hình `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` trên môi trường thật và kiểm thử trực quan trên trình duyệt (bao gồm hủy OAuth trên màn hình đồng ý của Google và đăng nhập thành công).
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-01 – Completed – Awaiting Review`.

@@ -2069,3 +2069,24 @@
   - Chưa kiểm thử trực quan trên trình duyệt live trong hộp thoại chọn Platform Voucher và Freeship Voucher tại `/checkout`.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-VOUCHER-13.5 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-AUTH-GOOGLE-01 – IMPLEMENT GOOGLE LOGIN
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Triển khai chức năng **Đăng nhập bằng Google** (OAuth 2.0 Authorization Code Flow + OIDC) tại `/login`, cấp JWT đồng nhất với hệ thống SmartShop hiện tại.
+- **Tài liệu chi tiết:** [GOOGLE-LOGIN.md](docs/logingoogle/GOOGLE-LOGIN.md)
+- **Thay đổi chính:**
+  - Migration `V23__add_google_sub_to_users.sql` thêm `google_sub` (nullable, unique `uk_users_google_sub`) trên `users`.
+  - Backend: `GoogleOAuthProperties`, `GoogleOAuthClient`, `DefaultGoogleOAuthClient` (đổi `code` và xác minh RS256 `id_token` qua Google JWKS + `nonce` + `aud` + `iss`), `GoogleAuthService`, `AuthController` (`GET /api/v1/auth/google/url`, `POST /api/v1/auth/google/callback`), `JwtService` (OAuth `state` token), `SecurityConfig`.
+  - Frontend: nút `"Đăng nhập bằng Google"` trên `LoginPage.jsx`, trang `GoogleCallbackPage.jsx` (`/auth/google/callback`), `authApi.js`, `AppRouter.jsx`.
+- **Kết quả kiểm thử:**
+  - Backend (`GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`): **`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`, `@MockitoBean GoogleOAuthClient` cho Google OAuth).
+  - Frontend lint (`oxlint`): exit code `0`, `0 errors`, `5 warnings` (pre-existing).
+  - Frontend build (`vite build`): exit code `0` (`2.58s`, 3403 modules).
+  - `git diff --check`: exit code `0`.
+- **Phần chưa kiểm thử:** Kiểm thử E2E trực tiếp với Google Cloud Console thật trên trình duyệt (cần cấu hình biến môi trường `GOOGLE_OAUTH_ENABLED`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`).
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-01 – Completed – Awaiting Review`.
