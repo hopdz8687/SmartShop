@@ -271,24 +271,26 @@ Admin UI (Confirm + Reason)
 3. **Short Video (`VideoService.getPublicFeed`):**
    - Keyset cursor pagination thuần thời gian: `ORDER BY v.createdAt DESC, v.id DESC`.
 
-### 8.2. Phân tích & Đề xuất cơ chế ưu tiên có kiểm soát
-- **Nên dùng Priority Rank (`priority_score` / `priority_rank`) hay Pin/Featured (`is_pinned`)?**
-  - `[Đề xuất thiết kế]` Khuyên dùng **kết hợp nhẹ: `priority_level` (số nguyên `INT`, mặc định `0`, ví dụ `0..100` hoặc `0..1000`) + `priority_until` (`DATETIME(3)`, nullable)**.
-  - Lý do: Nếu chỉ dùng `is_pinned` (boolean), Admin không thể sắp xếp thứ tự giữa nhiều bài/sản phẩm/video cùng được ghim (ví dụ muốn sản phẩm A đứng trước sản phẩm B). Với `priority_level > 0`, Admin vừa có thể ghim (bất kỳ giá trị `> 0`), vừa kiểm soát được thứ tự tương đối (`priority_level DESC`), và khôi phục mặc định cực dễ bằng cách đặt về `0`.
-- **Thời hạn ưu tiên (`priority_until`):**
-  - `[Đề xuất thiết kế]` Nên hỗ trợ `priority_until` (tùy chọn, nullable = vô thời hạn cho đến khi Admin tắt). Khi truy vấn feed/search, chỉ tính hiệu lực khi `priority_level > 0 AND (priority_until IS NULL OR priority_until > :now)`. Không cần cron job xóa ngay lập tức vẫn đảm bảo hết hạn tự động rơi về thứ tự mặc định.
-- **Xử lý khi nhiều nội dung cùng mức ưu tiên (Tie-breaker):**
-  - `[Đề xuất thiết kế]` Sắp xếp theo: `(effective_priority DESC)` -> thuật toán sắp xếp mặc định của từng module (`score DESC` hoặc `createdAt DESC`) -> `id DESC`.
-  - Bổ sung `priority_updated_at` nếu muốn item mới được ưu tiên gần nhất đứng trước trong cùng mức `priority_level`.
-- **Tương tác với sort mặc định & các bộ lọc khác:**
-  - `[Cần Project Owner phê duyệt]`
-    - **Social Feed (`RANKED` & `LATEST`):** Áp dụng `effective_priority DESC` lên đầu danh sách ở trang đầu tiên (trừ khi người dùng xem profile cá nhân `authorUserId` hoặc chọn tắt ưu tiên). Lưu ý: trên feed `RANKED`, các bài được ưu tiên có thể vượt qua cửa sổ `rankedWindowDays = 30` nếu Admin chủ động ghim.
-    - **Product (`newest`):** Áp dụng `effective_priority DESC` lên đầu. **Khuyến nghị quan trọng:** Khi người dùng chủ động chọn `price_asc`, `price_desc` hoặc `best_selling`, **không** nên để `priority_level` phá vỡ thứ tự giá tăng/giảm (tránh gây hiểu nhầm cho khách hàng lọc theo giá); chỉ áp dụng `effective_priority DESC` cho sort mặc định (`newest` / `featured`).
-    - **Short Video (Keyset Cursor `createdAt|id`):** `[Đã xác minh từ source code]` Hiện tại `VideoRepository` dùng cursor `createdAt|id` nên nếu chèn `effective_priority DESC` vào keyset pagination, **cursor format bắt buộc phải nâng cấp** thành `effectivePriority|createdAt|id` (hoặc tách phần pinned/priority ra trang đầu) để không bị trùng hoặc sót item khi phân trang!
-- **Khôi phục thứ tự mặc định:**
-  - `[Đề xuất thiết kế]` Endpoint reset đặt `priority_level = 0`, `priority_until = NULL`, `priority_updated_by = adminId`, `priority_updated_at = now` và ghi audit log.
-- **Lưu lịch sử & Validation:**
-  - `[Đề xuất thiết kế]` Lưu `priority_updated_by`, `priority_updated_at` trên thực thể (hoặc trong bảng Audit Log chung), giới hạn `priority_level` trong khoảng hợp lệ (ví dụ `0 <= priorityLevel <= 1000`), chỉ `ROLE_ADMIN` được thao tác, yêu cầu `priorityUntil > now` nếu có truyền thời hạn.
+### 8.2. Cơ chế kết hợp Ghim (Pin) và Mức ưu tiên (Priority)
+- `[PO ĐÃ CHỐT – ADMIN SOCIAL]` **Quyết định đã được PO chốt:** sử dụng kết hợp hai cơ chế độc lập:
+  1. **Ghim (`is_pinned`):** cờ Boolean để đưa bài viết vào nhóm ghim, đứng trước toàn bộ bài không ghim khi cơ chế ưu tiên được áp dụng.
+  2. **Mức ưu tiên (`priority_level`):** số nguyên từ `0..1000`; giá trị càng cao thì thứ tự càng cao trong cùng nhóm ghim/không ghim. Giá trị `0` là mức mặc định, không có điểm ưu tiên bổ sung.
+- **Quy tắc sắp xếp đề xuất cho Social:**
+  - `[Đề xuất thiết kế]` Khóa sắp xếp: `effective_pinned DESC` -> `effective_priority_level DESC` -> thuật toán sắp xếp hiện tại của Feed (`score DESC` đối với `RANKED`, `createdAt DESC` đối với `LATEST`) -> `id DESC`.
+  - `effective_pinned = true` chỉ khi `is_pinned = true` và chưa hết hạn; bài hết hạn ghim tự động trở về nhóm không ghim.
+  - `effective_priority_level = priority_level` chỉ khi thời hạn ưu tiên còn hiệu lực; nếu hết hạn thì coi như `0`. Như vậy ghim và điểm ưu tiên có thể được đặt/tắt độc lập.
+  - Khi nhiều bài cùng trạng thái ghim và cùng mức ưu tiên, giữ tie-breaker của thuật toán Feed hiện tại; không dùng thời điểm Admin chỉnh sửa để âm thầm đảo thứ tự.
+- **Thời hạn:**
+  - `[Đề xuất thiết kế]` Dùng `priority_until DATETIME(3) NULL` làm thời hạn chung cho cả ghim và mức ưu tiên của bài viết. `NULL` nghĩa là vô thời hạn cho đến khi Admin chủ động bỏ ghim/đặt điểm về 0; thời điểm hết hạn được đánh giá khi truy vấn, không cần cron job để reset dữ liệu.
+  - Yêu cầu `priority_until > now` khi tạo/cập nhật thời hạn. Nếu hết hạn, hệ thống chỉ vô hiệu hóa hiệu lực sắp xếp, không tự xóa lịch sử thao tác.
+- **Validation và audit:**
+  - `[Đề xuất thiết kế]` Chỉ `ROLE_ADMIN` được thay đổi `is_pinned`, `priority_level`, `priority_until`; validate `0 <= priority_level <= 1000`.
+  - Lưu `priority_updated_by`, `priority_updated_at` và audit log trước/sau (bao gồm trạng thái ghim, mức điểm, thời hạn, lý do nếu có).
+  - Reset ưu tiên đặt `is_pinned = false`, `priority_level = 0`, `priority_until = NULL`, đồng thời ghi audit log.
+- **Phạm vi đã chốt và phạm vi chưa chốt:**
+  - `[Cần Project Owner phê duyệt]` PO đã chốt **mô hình kết hợp Pin + Priority cho Admin Social**, chưa đồng nghĩa đã phê duyệt áp dụng thuật toán này lên mọi chế độ Feed. Phạm vi áp dụng cụ thể trên `RANKED`, `LATEST`, profile cá nhân và phân trang cần được thiết kế/kiểm thử trước khi triển khai.
+  - `[Đề xuất thiết kế]` Với Product, giữ khuyến nghị chỉ áp dụng priority trên sort mặc định (`newest` / `featured`), không phá vỡ `price_asc`, `price_desc`, `best_selling`; quyết định này chưa được PO chốt cho Product.
+  - `[Đề xuất thiết kế]` Với Short Video, nếu áp dụng Pin/Priority vào keyset cursor hiện tại `createdAt|id`, phải nâng cấp cursor tương ứng (ví dụ `effectivePinned|effectivePriority|createdAt|id`) hoặc thiết kế nhóm pinned riêng để tránh trùng/sót khi phân trang; chưa nằm trong quyết định PO dành cho Social.
 
 ---
 
@@ -335,12 +337,14 @@ Tất cả đều nằm dưới `/api/v1/admin/...` và gắn `@PreAuthorize("ha
 ### 10.1. Entity & Schema (chỉ đề xuất cho các giai đoạn sau, cần migration `V24+`)
 - `[Đề xuất thiết kế]` **Bảng mới đề xuất `admin_content_audit_logs`** (hoặc bổ sung log riêng từng module): lưu `id`, `domain` (`SOCIAL`, `PRODUCT`, `REVIEW`, `VIDEO`), `targetType`, `targetId`, `actorUserId`, `action` (`DELETE`, `STATUS_CHANGE`, `PRIORITY_UPDATE`, `PRIORITY_RESET`), `beforeState` (JSON/text ngắn), `afterState`, `reason`, `createdAt`.
   - *Lý do:* Product và Video hiện chưa có bảng audit log; gộp chung hoặc tách giúp truy vết thống nhất thao tác xóa và chỉnh ưu tiên.
-- `[Đề xuất thiết kế]` **Cột ưu tiên trên `social_posts`, `products`, `videos`:**
-  - `priority_level INT NOT NULL DEFAULT 0`
-  - `priority_until DATETIME(3) NULL`
+- `[Đề xuất thiết kế – Admin Social đã được PO chốt về mô hình]` **Cột ưu tiên dự kiến trên `social_posts`:**
+  - `is_pinned BOOLEAN NOT NULL DEFAULT FALSE`
+  - `priority_level INT NOT NULL DEFAULT 0` (validate `0..1000`)
+  - `priority_until DATETIME(3) NULL` (thời hạn chung cho ghim và điểm ưu tiên)
   - `priority_updated_at DATETIME(3) NULL`
   - `priority_updated_by BIGINT NULL`
-  - Index gợi ý: `(status, deleted_at, priority_level DESC, created_at DESC)` (hoặc tương ứng trên `videos`).
+  - Index cần được thiết kế theo truy vấn thực tế; ví dụ có thể cân nhắc `(status, deleted_at, is_pinned, priority_level, created_at, id)` sau khi đánh giá execution plan.
+- `[Đề xuất thiết kế – chưa được PO chốt cho Product/Video]` Không tự động thêm các cột này vào `products` hoặc `videos`; cần quyết định và khảo sát riêng theo từng feed/query.
 - `[Cần Project Owner phê duyệt]` **Trạng thái Soft Delete trên `videos` và `video_comments`** (nếu chọn Phương án A ở mục 6.2): `status`, `deleted_at`.
 - `[Cần Project Owner phê duyệt]` **Trạng thái `DELETED` trong `ReviewStatus`** (nếu chọn Phương án A ở mục 5.2).
 
@@ -420,7 +424,7 @@ Trong nhóm `<ProtectedRoute allowedRoles={['ADMIN']} />` và nhóm menu `admin`
 
 ## 16. Các quyết định cần Project Owner phê duyệt
 
-Trước khi bắt đầu viết code ở các task tiếp theo, Project Owner cần chốt 6 điểm sau (`[Cần Project Owner phê duyệt]`):
+Trước khi bắt đầu các task liên quan, Project Owner cần chốt các quyết định còn mở dưới đây (`[Cần Project Owner phê duyệt]`). Mục 16.4 đã được chốt một phần cho Admin Social; các quyết định về phạm vi áp dụng Feed và chính sách module khác vẫn còn mở:
 
 1. **Chính sách xóa Short Video (`videos` & `video_comments`):**
    - *Lựa chọn A (Khuyên dùng):* Thêm `status` (`ACTIVE`/`HIDDEN`/`DELETED`) + `deletedAt` qua migration mới để Soft Delete & hỗ trợ `HIDE`/`RESTORE` + giữ audit log.
@@ -430,9 +434,11 @@ Trước khi bắt đầu viết code ở các task tiếp theo, Project Owner c
    - *Lựa chọn B:* Hard Delete giống Customer hiện tại.
 3. **Chính sách Media khi Admin xóa Sản phẩm (Soft Delete):**
    - Khi Admin xóa sản phẩm, có detach `MediaLink` (`PRODUCT`) ngay để `MediaDeleteOutbox` dọn các ảnh **chưa từng nằm trong đơn hàng** hay giữ nguyên `MediaLink` (chỉ ẩn sản phẩm)?
-4. **Thiết kế Thứ tự ưu tiên (`priority_level` + `priority_until`):**
-   - Chốt dùng `priority_level` (`0..1000`) + `priority_until` (nullable) hay chỉ dùng cờ `is_pinned` (boolean)?
-   - Chốt phạm vi áp dụng: có áp dụng lên `RANKED` & `LATEST` (Social), `newest` (Product - bỏ qua khi sort giá), và `Video Feed` (nâng cấp cursor) không?
+4. **Thiết kế Thứ tự ưu tiên:**
+   - `[PO ĐÃ CHỐT – ADMIN SOCIAL]` Dùng kết hợp `is_pinned` (Boolean) + `priority_level` (số nguyên `0..1000`) + `priority_until` (nullable, thời hạn chung). Ghim là nhóm đứng trước; trong mỗi nhóm, điểm ưu tiên cao đứng trước; khi bằng nhau giữ thuật toán/tie-breaker hiện tại.
+   - `[PO ĐÃ CHỐT – ADMIN SOCIAL]` Reset đặt `is_pinned = false`, `priority_level = 0`, `priority_until = NULL`; mọi thay đổi phải có audit trail.
+   - `[CẦN PO DUYỆT TIẾP]` Phạm vi áp dụng lên `RANKED`, `LATEST`, profile cá nhân và pagination của Social. Quyết định Pin + Priority không tự động phê duyệt thay đổi thuật toán Feed.
+   - `[CHƯA ĐƯỢC PO CHỐT]` Không suy rộng quyết định này sang Product hoặc Short Video; hai module cần quyết định riêng.
 5. **Audit Log quản trị:**
    - Tạo 1 bảng dùng chung `admin_content_audit_logs` cho Product, Video, Priority (giữ nguyên `social_moderation_logs` & `review_moderation_logs` hiện có), hay tạo bảng log riêng cho từng module?
 6. **Xử lý `SocialModerationAction` khi Admin xóa bài/bình luận Social:**
@@ -475,7 +481,7 @@ Mỗi task triển khai sau này phải có tài liệu task riêng trong `docs/
 ## 19. Progress Checklist
 
 - [x] `ADMIN-CONTENT-01` – Audit & Master Design (`AWAITING PO REVIEW`)
-- [ ] PO phê duyệt 6 quyết định tại Mục 16
+- [ ] PO phê duyệt các quyết định còn mở tại Mục 16 (mô hình Pin + Priority cho Admin Social đã được chốt; phạm vi Feed và các quyết định khác vẫn còn mở)
 - [x] `ADMIN-SOCIAL-01A` – Admin Social Backend Read APIs (`AWAITING PO REVIEW`)
 - [ ] `ADMIN-SOCIAL-01B` – Admin Social Backend Write APIs (delete, priority - chờ PO duyệt)
 - [x] `ADMIN-SOCIAL-02` – Admin Social Frontend (Read-only Posts Management – `AWAITING PO REVIEW`)
