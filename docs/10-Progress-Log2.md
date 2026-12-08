@@ -2129,3 +2129,20 @@
 - **Kết quả kiểm tra:** `git diff --check` exit code `0`; không sửa code Backend/Frontend/Database.
 - **Xác nhận Git:** Không commit, không push.
 - **Trạng thái:** `SHOP-AUTH-GOOGLE-03 – Completed – Awaiting Review`.
+
+
+---
+
+### TASK SHOP-AUTH-GOOGLE-04 – FINAL DOCUMENTATION CONSISTENCY
+
+- **Ngày thực hiện:** 2026-12-08
+- **Mục tiêu:** Rà soát và đồng bộ nhất quán lần cuối cho `docs/logingoogle/GOOGLE-LOGIN.md` (Section 8, 10, 11).
+- **Files thay đổi:**
+  - `docs/logingoogle/GOOGLE-LOGIN.md`
+  - `docs/10-Progress-Log2.md`
+- **Nội dung cập nhật:**
+  - Section 8: ghi chú rõ kết quả `16 tests` là baseline của `SHOP-AUTH-GOOGLE-01` (kết quả mới nhất `23 tests` ở Section 11), đồng thời phân biệt rõ `403 GOOGLE_EMAIL_NOT_VERIFIED` (email Google chưa xác minh) và `409 ACCOUNT_EMAIL_NOT_VERIFIED` (tài khoản SmartShop chưa xác minh email).
+  - Section 10: làm rõ phần code và tài liệu đã hoàn thành, còn live E2E với Google thật vẫn chưa được kiểm thử.
+- **Kết quả kiểm tra:** `git diff --check` exit code `0`.
+- **Xác nhận Git:** Không commit, không push.
+- **Trạng thái:** `SHOP-AUTH-GOOGLE-04 – Completed – Awaiting Review`.

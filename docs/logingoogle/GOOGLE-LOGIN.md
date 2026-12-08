@@ -80,13 +80,13 @@
   - `docs/10-Progress-Log2.md`
 
 ## 8. Test case và kết quả kiểm thử
-- **Backend integration tests (`GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`):**
+- **Backend integration tests (kết quả baseline của `SHOP-AUTH-GOOGLE-01` – `GoogleAuthIntegrationTest`, `AuthControllerIntegrationTest`, `PasswordResetIntegrationTest`; kết quả mới nhất `23 tests` được ghi tại Mục 11):**
   - Lệnh: `backend\mvnw.cmd -f backend/pom.xml -o "-Daether.syncContext.named.factory=noop" test "-Dtest=GoogleAuthIntegrationTest,AuthControllerIntegrationTest,PasswordResetIntegrationTest"`
-  - Kết quả: **`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
+  - Kết quả baseline (`SHOP-AUTH-GOOGLE-01`): **`Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`** (`BUILD SUCCESS`).
   - Đã kiểm thử tự động (với `@MockitoBean GoogleOAuthClient`):
     - Tạo tài khoản `CUSTOMER` mới qua Google, cấp JWT hợp lệ dùng được trên `/api/v1/users/me` và `/api/v1/auth/logout`, đăng nhập lại bằng cùng `googleSub`.
-    - Liên kết an toàn với tài khoản email/mật khẩu đã tồn tại (không ghi đè `passwordHash`, `fullName`, `roles`), đăng nhập email/mật khẩu truyền thống vẫn hoạt động.
-    - Từ chối email chưa xác minh (`403 GOOGLE_EMAIL_NOT_VERIFIED`), `state` sai/giả mạo (`401 GOOGLE_OAUTH_STATE_INVALID`), token/code sai (`401 GOOGLE_TOKEN_INVALID`), tài khoản bị khóa/xóa mềm (`403 ACCOUNT_NOT_ACTIVE`), và xung đột `googleSub` (`409 GOOGLE_ACCOUNT_MISMATCH`).
+    - Liên kết an toàn với tài khoản email/mật khẩu đã tồn tại và đã xác minh email (không ghi đè `passwordHash`, `fullName`, `roles`), đăng nhập email/mật khẩu truyền thống vẫn hoạt động.
+    - Từ chối email Google chưa xác minh (`403 GOOGLE_EMAIL_NOT_VERIFIED`), từ chối liên kết tài khoản SmartShop chưa xác minh email (`409 ACCOUNT_EMAIL_NOT_VERIFIED`, bổ sung tại `SHOP-AUTH-GOOGLE-02` ở Mục 11), `state` sai/giả mạo (`401 GOOGLE_OAUTH_STATE_INVALID`), token/code sai (`401 GOOGLE_TOKEN_INVALID`), tài khoản bị khóa/xóa mềm (`403 ACCOUNT_NOT_ACTIVE`), và xung đột `googleSub` (`409 GOOGLE_ACCOUNT_MISMATCH`).
 - **Frontend lint:** `npm.cmd --prefix frontend run lint` (`oxlint`) → exit code `0`, `0 errors`, `5 warnings` (cảnh báo pre-existing ngoài phạm vi).
 - **Frontend build:** `npm.cmd --prefix frontend run build` (`vite build`) → exit code `0` (`2.58s`, 3403 modules).
 - **Whitespace check:** `git diff --check` → exit code `0`.
@@ -106,8 +106,8 @@
 5. Copy **Client ID** và **Client Secret** vào file `.env` ở backend (không commit `.env` lên Git), sau đó khởi động lại Backend.
 
 ## 10. Lỗi còn tồn tại và trạng thái hoàn thành
-- **Chưa kiểm thử live E2E với Google thật:** Cần cấu hình `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` trên môi trường thật và kiểm thử trực quan trên trình duyệt (bao gồm hủy OAuth trên màn hình đồng ý của Google và đăng nhập thành công).
-- **Trạng thái:** `SHOP-AUTH-GOOGLE-01 – Completed – Awaiting Review`.
+- **Chưa kiểm thử live E2E với Google thật:** Phần code (Backend, Frontend, Migration `V23`, Unit/Integration tests) và tài liệu đã hoàn thành; tuy nhiên luồng E2E trực tiếp với Google Cloud Console thật trên trình duyệt vẫn chưa được kiểm thử (cần cấu hình `GOOGLE_OAUTH_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` trên môi trường thật).
+- **Trạng thái tổng thể:** Code và tài liệu đã hoàn thành (`SHOP-AUTH-GOOGLE-01` → `SHOP-AUTH-GOOGLE-04` – `Completed – Awaiting Review`); chờ kiểm thử live E2E với Google thật.
 
 
 ---
