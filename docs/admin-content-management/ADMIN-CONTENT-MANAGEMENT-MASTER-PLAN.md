@@ -272,7 +272,7 @@ Admin UI (Confirm + Reason)
    - Keyset cursor pagination thuần thời gian: `ORDER BY v.createdAt DESC, v.id DESC`.
 
 ### 8.2. Cơ chế kết hợp Ghim (Pin) và Mức ưu tiên (Priority)
-- `[Cần Project Owner phê duyệt]` **Quyết định đã được PO chốt cho Admin Social:** sử dụng kết hợp hai cơ chế độc lập:
+- `[PO ĐÃ CHỐT – ADMIN SOCIAL]` **Quyết định đã được PO chốt:** sử dụng kết hợp hai cơ chế độc lập:
   1. **Ghim (`is_pinned`):** cờ Boolean để đưa bài viết vào nhóm ghim, đứng trước toàn bộ bài không ghim khi cơ chế ưu tiên được áp dụng.
   2. **Mức ưu tiên (`priority_level`):** số nguyên từ `0..1000`; giá trị càng cao thì thứ tự càng cao trong cùng nhóm ghim/không ghim. Giá trị `0` là mức mặc định, không có điểm ưu tiên bổ sung.
 - **Quy tắc sắp xếp đề xuất cho Social:**
@@ -424,7 +424,7 @@ Trong nhóm `<ProtectedRoute allowedRoles={['ADMIN']} />` và nhóm menu `admin`
 
 ## 16. Các quyết định cần Project Owner phê duyệt
 
-Trước khi bắt đầu viết code ở các task tiếp theo, Project Owner cần chốt 6 điểm sau (`[Cần Project Owner phê duyệt]`):
+Trước khi bắt đầu các task liên quan, Project Owner cần chốt các quyết định còn mở dưới đây (`[Cần Project Owner phê duyệt]`). Mục 16.4 đã được chốt một phần cho Admin Social; các quyết định về phạm vi áp dụng Feed và chính sách module khác vẫn còn mở:
 
 1. **Chính sách xóa Short Video (`videos` & `video_comments`):**
    - *Lựa chọn A (Khuyên dùng):* Thêm `status` (`ACTIVE`/`HIDDEN`/`DELETED`) + `deletedAt` qua migration mới để Soft Delete & hỗ trợ `HIDE`/`RESTORE` + giữ audit log.
