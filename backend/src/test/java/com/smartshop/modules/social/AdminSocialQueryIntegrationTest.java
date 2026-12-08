@@ -191,10 +191,21 @@ class AdminSocialQueryIntegrationTest {
     }
 
     private MediaFile createAndAttachMedia(User owner, MediaEntityType entityType, Long entityId, MediaPurpose purpose) {
+        return createAndAttachMedia(owner, entityType, entityId, purpose, MediaVisibility.PUBLIC, MediaStatus.ATTACHED);
+    }
+
+    private MediaFile createAndAttachMedia(
+        User owner,
+        MediaEntityType entityType,
+        Long entityId,
+        MediaPurpose purpose,
+        MediaVisibility visibility,
+        MediaStatus status
+    ) {
         MediaFile media = mediaFileRepository.saveAndFlush(MediaFile.builder()
             .owner(owner)
             .storageProvider(StorageProviderType.CLOUDFLARE_R2)
-            .visibility(MediaVisibility.PUBLIC)
+            .visibility(visibility)
             .purpose(purpose)
             .mediaType(MediaType.IMAGE)
             .storageKey("public/" + UUID.randomUUID() + ".jpg")
@@ -202,7 +213,7 @@ class AdminSocialQueryIntegrationTest {
             .mimeType("image/jpeg")
             .sizeBytes(1024L)
             .snapshotProtected(false)
-            .status(MediaStatus.ATTACHED)
+            .status(status)
             .uploadToken("secret-upload-token-" + UUID.randomUUID())
             .build());
         createdMediaIds.add(media.getId());
@@ -490,5 +501,85 @@ class AdminSocialQueryIntegrationTest {
             .andExpect(jsonPath("$.data.content[0].actorName").value("Moderator Name"))
             .andExpect(jsonPath("$.data.content[0].targetAuthorUserId").value(author.getId()))
             .andExpect(jsonPath("$.data.content[0].targetAuthorName").value("Target Author Name"));
+    }
+
+    @Test
+    void hasMediaFilterIsConsistentWithMediaCountAndDetailWhenMediaIsNotValid() throws Exception {
+        User admin = createUser("ADMIN", "Admin Media Consistency");
+        User author = createUser("CUSTOMER", "Author Media Consistency");
+
+        SocialPost validMediaPost = createPost(author, "Valid media post", SocialPostStatus.PUBLISHED);
+        createAndAttachMedia(
+            author,
+            MediaEntityType.SOCIAL_POST,
+            validMediaPost.getId(),
+            MediaPurpose.SOCIAL_POST,
+            MediaVisibility.PUBLIC,
+            MediaStatus.ATTACHED
+        );
+
+        SocialPost pendingDeletePost = createPost(author, "Pending delete media post", SocialPostStatus.PUBLISHED);
+        createAndAttachMedia(
+            author,
+            MediaEntityType.SOCIAL_POST,
+            pendingDeletePost.getId(),
+            MediaPurpose.SOCIAL_POST,
+            MediaVisibility.PUBLIC,
+            MediaStatus.PENDING_DELETE
+        );
+
+        SocialPost privateMediaPost = createPost(author, "Private media post", SocialPostStatus.PUBLISHED);
+        createAndAttachMedia(
+            author,
+            MediaEntityType.SOCIAL_POST,
+            privateMediaPost.getId(),
+            MediaPurpose.SOCIAL_POST,
+            MediaVisibility.PRIVATE,
+            MediaStatus.ATTACHED
+        );
+
+        SocialPost wrongPurposePost = createPost(author, "Wrong purpose media post", SocialPostStatus.PUBLISHED);
+        createAndAttachMedia(
+            author,
+            MediaEntityType.SOCIAL_POST,
+            wrongPurposePost.getId(),
+            MediaPurpose.PRODUCT_IMAGE,
+            MediaVisibility.PUBLIC,
+            MediaStatus.ATTACHED
+        );
+
+        String adminToken = tokenFor(admin, "ROLE_ADMIN");
+
+        // hasMedia=true must only return validMediaPost
+        mockMvc.perform(get("/api/v1/admin/social/posts")
+                .param("authorUserId", author.getId().toString())
+                .param("hasMedia", "true")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(validMediaPost.getId()))
+            .andExpect(jsonPath("$.data.content[0].mediaCount").value(1));
+
+        // hasMedia=false must return the 3 posts with non-eligible MediaLinks, each with mediaCount=0
+        mockMvc.perform(get("/api/v1/admin/social/posts")
+                .param("authorUserId", author.getId().toString())
+                .param("hasMedia", "false")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(3))
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(pendingDeletePost.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(privateMediaPost.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[*].id", hasItem(wrongPurposePost.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[0].mediaCount").value(0))
+            .andExpect(jsonPath("$.data.content[1].mediaCount").value(0))
+            .andExpect(jsonPath("$.data.content[2].mediaCount").value(0));
+
+        // Detail endpoint for each non-eligible post must also return empty media list
+        for (SocialPost nonEligiblePost : List.of(pendingDeletePost, privateMediaPost, wrongPurposePost)) {
+            mockMvc.perform(get("/api/v1/admin/social/posts/" + nonEligiblePost.getId())
+                    .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.media.length()").value(0));
+        }
     }
 }

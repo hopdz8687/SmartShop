@@ -38,11 +38,17 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
                    SELECT 1 FROM MediaLink ml
                    WHERE ml.entityType = com.smartshop.modules.media.entity.MediaEntityType.SOCIAL_POST
                      AND ml.entityId = sp.id
+                     AND ml.media.visibility = com.smartshop.modules.media.entity.MediaVisibility.PUBLIC
+                     AND ml.media.purpose = com.smartshop.modules.media.entity.MediaPurpose.SOCIAL_POST
+                     AND ml.media.status = com.smartshop.modules.media.entity.MediaStatus.ATTACHED
                ))
                OR (:hasMedia = false AND NOT EXISTS (
                    SELECT 1 FROM MediaLink ml
                    WHERE ml.entityType = com.smartshop.modules.media.entity.MediaEntityType.SOCIAL_POST
                      AND ml.entityId = sp.id
+                     AND ml.media.visibility = com.smartshop.modules.media.entity.MediaVisibility.PUBLIC
+                     AND ml.media.purpose = com.smartshop.modules.media.entity.MediaPurpose.SOCIAL_POST
+                     AND ml.media.status = com.smartshop.modules.media.entity.MediaStatus.ATTACHED
                )))
         """)
     Page<SocialPost> findAllForAdmin(

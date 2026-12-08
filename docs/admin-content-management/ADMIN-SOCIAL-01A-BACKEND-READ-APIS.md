@@ -102,6 +102,11 @@ Tất cả endpoint đặt tại `AdminSocialModerationController` (`/api/v1/adm
    - `getModerationLogs` batch-load `User` qua `userRepository.findAllById(...)`.
 3. **Không làm thay đổi trạng thái/dữ liệu:** Toàn bộ API mới chỉ đọc (`readOnly = true`), không sửa `commentCount`, không đổi `status`, không đụng `MediaDeleteOutbox`.
 
+### 7.4. Follow-up: Nhất quán điều kiện Media hợp lệ (`hasMedia`, `mediaCount`, Detail)
+- **Invariant Media hợp lệ của Social Post:** `ml.entityType = SOCIAL_POST` AND `ml.media.visibility = PUBLIC` AND `ml.media.purpose = SOCIAL_POST` AND `ml.media.status = ATTACHED`.
+- **Nguyên nhân sai lệch ban đầu:** `MediaLinkService.attachMedia` kiểm tra `purpose` tương thích (`SOCIAL_POST`) và đặt `status = ATTACHED`, nhưng không chặn `visibility = PRIVATE`; đồng thời dữ liệu bất thường/legacy có thể tồn tại `MediaLink` trỏ tới `MediaFile` không ở trạng thái `ATTACHED`. Trước follow-up, `SocialPostRepository.findAllForAdmin` chỉ kiểm tra tồn tại `MediaLink` (`entityType = SOCIAL_POST`), trong khi `mediaCount` và `media` (chi tiết) dùng `MediaLinkRepository.countEntityMediaLinksByEntityIds` / `findEntityMediaLinksByEntityIds` có lọc đủ `PUBLIC + SOCIAL_POST + ATTACHED`.
+- **Khắc phục:** Đồng bộ `EXISTS` / `NOT EXISTS` trong `SocialPostRepository.findAllForAdmin` dùng cùng điều kiện `PUBLIC + SOCIAL_POST + ATTACHED`.
+
 ---
 
 ## 8. Test cases và kết quả thực tế
@@ -116,7 +121,7 @@ File test mới: `AdminSocialQueryIntegrationTest.java` (6 test methods bao ph�
 
 Kết quả chạy thực tế:
 - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=AdminSocialQueryIntegrationTest,SocialModerationIntegrationTest"`: **11/11 pass** (`BUILD SUCCESS`).
-- `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=*Social*IntegrationTest"`: **63/63 pass** (`BUILD SUCCESS`, bao gồm `SocialUpgradeFoundationIntegrationTest`, `AdminSocialQueryIntegrationTest`, `SocialCommentIntegrationTest`, `SocialCommentReactionIntegrationTest`, `SocialModerationIntegrationTest`, `SocialPostIntegrationTest`, `SocialPostMediaIntegrationTest`, `SocialProductTaggingIntegrationTest`, `SocialRankedFeedIntegrationTest`, `SocialReactionIntegrationTest`, `SocialShareIntegrationTest`).
+- `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=*Social*IntegrationTest"`: **64/64 pass** (`BUILD SUCCESS`, bao gồm `SocialUpgradeFoundationIntegrationTest`, `AdminSocialQueryIntegrationTest` (7/7), `SocialCommentIntegrationTest`, `SocialCommentReactionIntegrationTest`, `SocialModerationIntegrationTest`, `SocialPostIntegrationTest`, `SocialPostMediaIntegrationTest`, `SocialProductTaggingIntegrationTest`, `SocialRankedFeedIntegrationTest`, `SocialReactionIntegrationTest`, `SocialShareIntegrationTest`).
 
 ---
 

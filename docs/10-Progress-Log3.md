@@ -258,3 +258,13 @@
   - Cập nhật `SocialModerationLogResponse` và `SocialModerationService.getModerationLogs` bổ sung `actorName` và `targetAuthorName` bằng batch-loading `User`.
   - Tạo [AdminSocialQueryIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialQueryIntegrationTest.java) (6 test cases).
 - **Tài liệu:** [ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md)
+
+
+## 2026-12-08 – FOLLOW-UP – ADMIN-SOCIAL-01A – VERIFY HAS-MEDIA CONSISTENCY
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Đối chiếu `MediaLinkService`, `MediaLinkRepository`, `AdminSocialQueryService` và `SocialPostRepository`: xác định điều kiện Media hợp lệ của `SOCIAL_POST` là `visibility = PUBLIC`, `purpose = SOCIAL_POST`, `status = ATTACHED`.
+  - Đồng bộ subquery `hasMedia` trong [SocialPostRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/repository/SocialPostRepository.java) khớp với `mediaCount` và danh sách Media chi tiết.
+  - Bổ sung test `hasMediaFilterIsConsistentWithMediaCountAndDetailWhenMediaIsNotValid` trong [AdminSocialQueryIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialQueryIntegrationTest.java) cho 3 trường hợp không hợp lệ (`PENDING_DELETE`, `PRIVATE`, `PRODUCT_IMAGE`).
+  - Cập nhật [ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-01A-BACKEND-READ-APIS.md).
