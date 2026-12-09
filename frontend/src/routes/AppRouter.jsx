@@ -34,6 +34,7 @@ import { VideoFeedPage } from '@/features/video/pages/VideoFeedPage'
 import { VideoDetailPage } from '@/features/video/pages/VideoDetailPage'
 import { MyVideosPage } from '@/features/video/pages/MyVideosPage'
 import { VideoCreatePage } from '@/features/video/pages/VideoCreatePage'
+import { AdminVideosPage } from '@/features/video/pages/AdminVideosPage'
 import { SocialFeedPage } from '@/features/social/pages/SocialFeedPage'
 import { SocialPostDetailPage } from '@/features/social/pages/SocialPostDetailPage'
 import { MySocialPostsPage } from '@/features/social/pages/MySocialPostsPage'
@@ -132,6 +133,7 @@ export function AppRouter() {
           <Route path="/admin/returns/:id" element={<AdminReturnDetailPage />} />
           <Route path="/admin/reviews" element={<AdminReviewModerationPage />} />
           <Route path="/admin/social" element={<AdminSocialModerationPage />} />
+          <Route path="/admin/videos" element={<AdminVideosPage />} />
           <Route path="/admin/media-storage" element={<AdminMediaStoragePage />} />
           <Route
             path="/admin/seller-applications"

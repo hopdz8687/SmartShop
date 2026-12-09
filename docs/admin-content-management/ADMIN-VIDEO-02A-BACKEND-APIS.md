@@ -1,6 +1,6 @@
 # ADMIN-VIDEO-02A – Backend Read/Write APIs, V25 Migration & Cursor V2
 
-- **Trạng thái:** `AWAITING PO REVIEW`
+- **Trạng thái:** `DONE` (Đã cập nhật làm rõ mục 5.4 theo review của PO)
 - **Branch:** `main`
 - **Phạm vi:** Backend only (`V25`, Admin Video Read/Write APIs, `video_moderation_logs`, Public Video Feed Pin/Priority & Cursor V2, Integration Tests). Không sửa Frontend, không commit/push Git.
 
@@ -105,7 +105,10 @@ Controller: [AdminVideoController.java](file:///c:/Projects/SmartShop/backend/sr
 
 ### 5.4. Hành vi & giới hạn khi thứ tự Public Feed thay đổi giữa các trang (Mutable Ordering)
 - **Đảm bảo đạt được với Keyset Cursor V2:**
-  - **Thêm video mới** (mặc định `pinned=false, priority=0`) giữa trang 1 và trang 2: không làm lệch trang, không gây trùng lặp hay bỏ sót các video cũ hơn ở trang sau (khác với `OFFSET/LIMIT`).
+  - **Thêm video mới** (mặc định `pinned=false, priority=0`) giữa trang 1 và trang 2:
+    - Nếu cursor đang ở nhóm Pin/Priority (`(1, P)` hoặc `(0, P)` với `P > 0`), video mới mặc định `(0, 0)` nằm phía sau cursor nên có thể xuất hiện ở các trang tiếp theo.
+    - Nếu cursor đã ở nhóm `(0, 0)`, video mới có `createdAt` mới hơn cursor nằm phía trước vị trí cursor nên **không xuất hiện trong phiên cuộn hiện tại** (missing items trong phiên cuộn, chỉ thấy khi refresh trang 1). Do đó không thể khẳng định tuyệt đối rằng thêm video mới luôn không gây missing items.
+    - Các video cũ hơn đứng sau cursor không bị dịch chuyển offset như `OFFSET/LIMIT` và không bị trùng lặp.
   - **Xóa video** (kể cả xóa video ở biên trang 1 hoặc ở trang 2) giữa hai lần tải: Cursor V2 mang sẵn `(effectivePinned, effectivePriority, createdAt, id)` nên không phụ thuộc row tại cursor còn tồn tại, trả HTTP 200 và không làm sót các video còn lại.
   - Thứ tự mỗi trang luôn phản ánh trạng thái Pin/Priority/Expiry mới nhất tại thời điểm truy vấn.
 - **Giới hạn cố hữu của live keyset pagination (chưa có snapshot isolation):**

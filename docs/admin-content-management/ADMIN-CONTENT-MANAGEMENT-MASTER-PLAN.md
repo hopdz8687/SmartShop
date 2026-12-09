@@ -459,8 +459,8 @@ ADMIN-CONTENT-01 (Audit & Master Design)  [HOÀN THÀNH TÀI LIỆU]
    ├──> ADMIN-PRODUCT-01 (Admin Product & Review Backend: search/detail/delete/priority/all-reviews/logs)
    │       └──> ADMIN-PRODUCT-02 (Admin Product & Review Frontend: /admin/products + mở rộng /admin/reviews)
    ├──> ADMIN-VIDEO-01 (Audit & Design Admin Video Management) [ĐÃ HOÀN THÀNH TÀI LIỆU - AWAITING PO REVIEW]
-   │       └──> ADMIN-VIDEO-02A (Admin Video Backend Read/Write + V25 + Cursor v2) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
-   │               └──> ADMIN-VIDEO-02B (Admin Video Frontend /admin/videos) [CHƯA TRIỂN KHAI]
+   │       └──> ADMIN-VIDEO-02A (Admin Video Backend Read/Write + V25 + Cursor v2) [ĐÃ HOÀN THÀNH]
+   │               └──> ADMIN-VIDEO-02B (Admin Video Frontend /admin/videos) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
    │                       └──> ADMIN-VIDEO-03 (Video Integration, Media Cleanup & Browser/E2E) [CHƯA TRIỂN KHAI]
    └──> ADMIN-CONTENT-FINAL (Cross-module Integration, Security, R2 Safety & E2E Acceptance)
 ```
@@ -497,7 +497,7 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - [ ] `ADMIN-PRODUCT-01` – Admin Product & Review Backend
 - [ ] `ADMIN-PRODUCT-02` – Admin Product & Review Frontend (`/admin/products`, `/admin/reviews`)
 - [x] `ADMIN-VIDEO-01` – Audit & Design Admin Video Management (`AWAITING PO REVIEW`)
-- [x] `ADMIN-VIDEO-02A` – Admin Video Backend (Read/Write APIs, `V25`, Cursor v2, `video_moderation_logs`) (`AWAITING PO REVIEW`)
-- [ ] `ADMIN-VIDEO-02B` – Admin Video Frontend (`/admin/videos`)
+- [x] `ADMIN-VIDEO-02A` – Admin Video Backend (Read/Write APIs, `V25`, Cursor v2, `video_moderation_logs`) (`DONE`)
+- [x] `ADMIN-VIDEO-02B` – Admin Video Frontend (`/admin/videos`) (`AWAITING PO REVIEW`)
 - [ ] `ADMIN-VIDEO-03` – Admin Video Integration, Media Cleanup & Browser/E2E Verification
 - [ ] `ADMIN-CONTENT-FINAL` – Cross-module Integration & Acceptance

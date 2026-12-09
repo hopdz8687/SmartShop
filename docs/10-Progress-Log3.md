@@ -384,3 +384,22 @@
     - `mutableOrderingBetweenPagesShowsLiveKeysetBehaviorAndLimitations` (tạo video mới, xóa video biên/trang 2, Pin/Unpin, đổi `priorityLevel`, hết hạn `priorityUntil` giữa trang 1 và trang 2).
   - Cập nhật tài liệu [ADMIN-VIDEO-02A-BACKEND-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02A-BACKEND-APIS.md) ghi rõ hành vi và giới hạn live keyset pagination khi thứ tự thay đổi giữa các trang.
 - **Kiểm thử:** `*Video*IntegrationTest` (`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`), `mvnw.cmd package -DskipTests` (`BUILD SUCCESS`). Không sửa Frontend, không commit/push Git.
+
+
+## 2026-12-09 – HOÀN TẤT TÀI LIỆU ADMIN-VIDEO-02A (PHẦN 1 CỦA ADMIN-VIDEO-02B)
+
+- **Trạng thái `ADMIN-VIDEO-02A`:** `DONE`
+- **Nội dung cập nhật:**
+  - Làm rõ mục 5.4 trong [ADMIN-VIDEO-02A-BACKEND-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02A-BACKEND-APIS.md) về hành vi khi tạo video mới giữa hai trang: video mới `(0, 0)` có thể xuất hiện phía sau cursor nếu cursor đang ở nhóm Pin/Priority, hoặc nằm phía trước cursor và không xuất hiện trong phiên cuộn hiện tại nếu cursor đã ở nhóm `(0, 0)` (không khẳng định tuyệt đối không có missing items).
+  - Đồng bộ trạng thái `ADMIN-VIDEO-02A` -> `DONE` trong [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
+
+
+## 2026-12-09 – TASK ADMIN-VIDEO-02B – FRONTEND ADMIN VIDEO MANAGEMENT (`/admin/videos`)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Tạo [adminVideoApi.js](file:///c:/Projects/SmartShop/frontend/src/features/video/api/adminVideoApi.js), [adminVideoFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/video/utils/adminVideoFormatters.js), [useAdminVideos.js](file:///c:/Projects/SmartShop/frontend/src/features/video/hooks/useAdminVideos.js).
+  - Xây dựng [AdminVideosPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/video/pages/AdminVideosPage.jsx) cùng các component: `AdminVideoFilters`, `AdminVideoCard`, `AdminVideoDetailDialog`, `AdminVideoCommentsTree`, `AdminVideoPinPriorityDialog`, `AdminVideoDeleteDialog`, `AdminVideoModerationLogsSection`, `AdminVideoPagination`.
+  - Tích hợp route `/admin/videos` (`ROLE_ADMIN`) trong [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx) và menu `Quản lý Video` trong [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js).
+  - Tạo tài liệu [ADMIN-VIDEO-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02B-FRONTEND.md) và cập nhật [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 3.82s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
