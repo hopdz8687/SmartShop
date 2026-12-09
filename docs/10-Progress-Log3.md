@@ -414,3 +414,14 @@
   - Mở rộng [adminVideoApi.js](file:///c:/Projects/SmartShop/frontend/src/features/video/api/adminVideoApi.js), [useAdminVideos.js](file:///c:/Projects/SmartShop/frontend/src/features/video/hooks/useAdminVideos.js) và [AdminVideoCommentsTree.jsx](file:///c:/Projects/SmartShop/frontend/src/features/video/components/AdminVideoCommentsTree.jsx): tải đầy đủ replies phân trang qua `useAdminVideoCommentRepliesInfiniteQuery`, hiển thị đúng `replyCount`, deduplicate theo `id`, giữ replies khi thu gọn/mở lại, phân biệt `Bình luận gốc` / `Phản hồi`, render media bình luận theo đúng `IMAGE`/`VIDEO`/`OTHER`, và invalidate `commentRepliesGroup` sau khi xóa comment/video.
   - Cập nhật [ADMIN-VIDEO-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02B-FRONTEND.md).
 - **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.07s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
+
+
+## 2026-12-10 – FOLLOW-UP – ADMIN-VIDEO-02B – FIX API RESPONSE ENVELOPE
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Nguyên nhân thực tế:** `apiClient` trả về raw Axios response (`res.data` là envelope `{ success, message, data }`). Toàn bộ các hàm trong `adminVideoApi.js` trước đây chỉ `return res.data`, khiến UI đọc `pageData.content` và `pageData.totalElements` ở cấp ngoài cùng bị `undefined` (hiển thị 0 video dù Backend trả về 9 video).
+- **Công việc đã làm:**
+  - Bổ sung helper `unwrapApiResponse(res)` trong [adminVideoApi.js](file:///c:/Projects/SmartShop/frontend/src/features/video/api/adminVideoApi.js) và áp dụng nhất quán cho cả 9 phương thức (`getVideos`, `getVideoDetail`, `getVideoComments`, `getCommentReplies`, `getModerationLogs`, `deleteVideo`, `deleteComment`, `updateVideoPriority`, `resetVideoPriority`) để unwrap đúng trường `data` của envelope `{ success, message, data }`.
+  - Cập nhật `mapAdminVideoErrorMessage` trong [adminVideoFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/video/utils/adminVideoFormatters.js) đọc thêm `err.errorCode` từ `normalizeApiError`.
+  - Cập nhật [ADMIN-VIDEO-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02B-FRONTEND.md).
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`), `git diff --check` (exit 0). Không sửa Backend, không commit/push Git.

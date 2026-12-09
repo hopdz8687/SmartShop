@@ -31,7 +31,7 @@ Tuân thủ kiến trúc feature-based hiện tại của SmartShop (`frontend/s
 
 ## 2. API đã tích hợp
 
-Tất cả qua `apiClient` (unwrap `res.data` một lần theo convention dự án):
+Tất cả qua `apiClient` (Axios trả về `res.data` là envelope `{ success, message, data }`; `adminVideoApi.js` dùng helper `unwrapApiResponse(res)` để unwrap đúng `res.data.data` một lần):
 - `GET /api/v1/admin/videos` (`keyword`, `userId`, `productId`, `pinnedOnly`, `page`, `size <= 50`, `sort`: `newest` | `oldest` | `priority`)
 - `GET /api/v1/admin/videos/{videoId}`
 - `GET /api/v1/admin/videos/{videoId}/comments` (`page`, `size`)
@@ -96,6 +96,7 @@ Tất cả qua `apiClient` (unwrap `res.data` một lần theo convention dự �
 - **Kiểm tra đã chạy:**
   - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 5 warnings có sẵn từ các file cũ (`StoreStatusBadge.jsx`, `button.jsx`, `SellerProductFormPage.jsx`, `ReviewReportDialog.jsx`, `AdminUserBadges.jsx`).
   - `npm.cmd --prefix frontend run build` (`vite build`): **`✓ built in 2.07s`**, exit code `0`.
+  - Đã sửa lỗi API Response Envelope (`unwrapApiResponse(res)` trong `adminVideoApi.js`): trước đây trả `res.data` (envelope `{ success, message, data }`) thay vì `res.data.data`, khiến `AdminVideosPage` đọc `pageData.content` / `pageData.totalElements` bị `undefined` và hiển thị 0 video dù Backend trả 9 video.
   - `git diff --check`: exit code `0`.
 - **Chưa kiểm tra:**
   - TypeScript check (`tsc`): project dùng JS/JSX thuần, không có cấu hình TypeScript trong `package.json`.

@@ -35,7 +35,11 @@ export function mapAdminVideoErrorMessage(err, fallback = 'Đã xảy ra lỗi. 
   if (status === 403) {
     return ADMIN_VIDEO_ERROR_MESSAGES.ACCESS_DENIED
   }
-  const code = err.code ?? err.response?.data?.code
+  const code =
+    err.errorCode ??
+    err.code ??
+    err.response?.data?.errorCode ??
+    err.response?.data?.code
   if (code && ADMIN_VIDEO_ERROR_MESSAGES[code]) {
     return ADMIN_VIDEO_ERROR_MESSAGES[code]
   }

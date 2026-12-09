@@ -1,5 +1,18 @@
 import { apiClient } from '@/services/apiClient'
 
+export function unwrapApiResponse(res) {
+  const envelope = res?.data
+  if (
+    envelope &&
+    typeof envelope === 'object' &&
+    'data' in envelope &&
+    ('success' in envelope || 'message' in envelope)
+  ) {
+    return envelope.data
+  }
+  return envelope
+}
+
 export const adminVideoApi = {
   async getVideos({
     keyword,
@@ -31,12 +44,12 @@ export const adminVideoApi = {
     }
 
     const res = await apiClient.get('/admin/videos', { params })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async getVideoDetail(videoId) {
     const res = await apiClient.get(`/admin/videos/${videoId}`)
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async getVideoComments(videoId, { page = 0, size = 20 } = {}) {
@@ -45,7 +58,7 @@ export const adminVideoApi = {
       size: Math.min(50, Math.max(1, Number(size) || 20)),
     }
     const res = await apiClient.get(`/admin/videos/${videoId}/comments`, { params })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async getCommentReplies(videoId, commentId, { page = 0, size = 20 } = {}) {
@@ -54,7 +67,7 @@ export const adminVideoApi = {
       size: Math.min(50, Math.max(1, Number(size) || 20)),
     }
     const res = await apiClient.get(`/videos/${videoId}/comments/${commentId}/replies`, { params })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async getModerationLogs({
@@ -83,7 +96,7 @@ export const adminVideoApi = {
     }
 
     const res = await apiClient.get('/admin/videos/moderation-logs', { params })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async deleteVideo(videoId, { reason } = {}) {
@@ -94,7 +107,7 @@ export const adminVideoApi = {
     const res = await apiClient.delete(`/admin/videos/${videoId}`, {
       data: payload,
     })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async deleteComment(videoId, commentId, { reason } = {}) {
@@ -105,7 +118,7 @@ export const adminVideoApi = {
     const res = await apiClient.delete(`/admin/videos/${videoId}/comments/${commentId}`, {
       data: payload,
     })
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async updateVideoPriority(
@@ -129,7 +142,7 @@ export const adminVideoApi = {
       payload.reason = String(reason).trim()
     }
     const res = await apiClient.put(`/admin/videos/${videoId}/priority`, payload)
-    return res.data
+    return unwrapApiResponse(res)
   },
 
   async resetVideoPriority(videoId, { reason } = {}) {
@@ -138,6 +151,6 @@ export const adminVideoApi = {
       payload.reason = String(reason).trim()
     }
     const res = await apiClient.post(`/admin/videos/${videoId}/priority/reset`, payload)
-    return res.data
+    return unwrapApiResponse(res)
   },
 }
