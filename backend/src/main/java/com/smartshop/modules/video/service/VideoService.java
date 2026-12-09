@@ -46,6 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +56,8 @@ import java.util.Set;
 
 @Service
 public class VideoService {
+
+    private static final ZoneId APP_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final int DEFAULT_FEED_SIZE = 10;
     private static final int MAX_FEED_SIZE = 20;
@@ -138,12 +141,20 @@ public class VideoService {
         int effectiveSize = resolveBoundedSize(size, DEFAULT_FEED_SIZE, MAX_FEED_SIZE);
         Pageable fetchLimit = PageRequest.of(0, effectiveSize + 1);
 
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
         List<Video> rows;
         if (cursor == null || cursor.isBlank()) {
-            rows = videoRepository.findFeedFirstPage(fetchLimit);
+            rows = videoRepository.findFeedFirstPage(now, fetchLimit);
         } else {
             DecodedCursor decoded = decodeCursor(cursor);
-            rows = videoRepository.findFeedAfterCursor(decoded.createdAt(), decoded.id(), fetchLimit);
+            rows = videoRepository.findFeedAfterCursorV2(
+                decoded.effectivePinned(),
+                decoded.effectivePriority(),
+                decoded.createdAt(),
+                decoded.id(),
+                now,
+                fetchLimit
+            );
         }
 
         boolean hasNext = rows.size() > effectiveSize;
@@ -152,7 +163,7 @@ public class VideoService {
         String nextCursor = null;
         if (hasNext && !slice.isEmpty()) {
             Video last = slice.get(slice.size() - 1);
-            nextCursor = encodeCursor(last.getCreatedAt(), last.getId());
+            nextCursor = encodeCursorV2(last, now);
         }
 
         List<VideoResponse> items = hydrateVideos(slice, viewerUserId);
@@ -398,26 +409,44 @@ public class VideoService {
         return trimmed;
     }
 
-    private String encodeCursor(LocalDateTime createdAt, Long id) {
-        String raw = createdAt.toString() + "|" + id;
+    private String encodeCursorV2(Video video, LocalDateTime now) {
+        boolean activeWindow = video.getPriorityUntil() == null || video.getPriorityUntil().isAfter(now);
+        int effectivePinned = (video.isPinned() && activeWindow) ? 1 : 0;
+        int effectivePriority = (video.getPriorityLevel() > 0 && activeWindow) ? video.getPriorityLevel() : 0;
+        String raw = "v2|" + effectivePinned + "|" + effectivePriority + "|" + video.getCreatedAt() + "|" + video.getId();
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     private DecodedCursor decodeCursor(String cursor) {
         try {
             String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+            if (decoded.startsWith("v2|")) {
+                String[] parts = decoded.split("\\|");
+                if (parts.length != 5) {
+                    throw new IllegalArgumentException("Invalid v2 cursor format");
+                }
+                int pinned = Integer.parseInt(parts[1]);
+                int priority = Integer.parseInt(parts[2]);
+                if ((pinned != 0 && pinned != 1) || priority < 0 || priority > 1000) {
+                    throw new IllegalArgumentException("Invalid v2 cursor values");
+                }
+                LocalDateTime createdAt = LocalDateTime.parse(parts[3]);
+                Long id = Long.parseLong(parts[4]);
+                return new DecodedCursor(pinned, priority, createdAt, id);
+            }
+            // Backward-compatible V1 cursor: <createdAt>|<id> -> treat as unpinned (0, 0)
             int sep = decoded.indexOf('|');
             if (sep <= 0 || sep == decoded.length() - 1) {
                 throw new IllegalArgumentException("Missing separator");
             }
             LocalDateTime createdAt = LocalDateTime.parse(decoded.substring(0, sep));
             Long id = Long.parseLong(decoded.substring(sep + 1));
-            return new DecodedCursor(createdAt, id);
+            return new DecodedCursor(0, 0, createdAt, id);
         } catch (RuntimeException ex) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "Invalid feed cursor");
         }
     }
 
-    private record DecodedCursor(LocalDateTime createdAt, Long id) {
+    private record DecodedCursor(int effectivePinned, int effectivePriority, LocalDateTime createdAt, Long id) {
     }
 }

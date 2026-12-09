@@ -73,6 +73,9 @@ public interface VideoCommentRepository extends JpaRepository<VideoComment, Long
     @Query("SELECT vc.id FROM VideoComment vc WHERE vc.video.id = :videoId ORDER BY vc.id ASC")
     List<Long> findIdsByVideoIdOrderByIdAsc(@Param("videoId") Long videoId);
 
+    @Query(value = "SELECT id FROM video_comments WHERE video_id = :videoId ORDER BY id ASC FOR UPDATE", nativeQuery = true)
+    List<Long> lockIdsByVideoIdOrderByIdAsc(@Param("videoId") Long videoId);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM VideoComment vc WHERE vc.video.id = :videoId AND vc.parentCommentId IS NOT NULL")
     int deleteRepliesByVideoId(@Param("videoId") Long videoId);
