@@ -403,3 +403,14 @@
   - Tích hợp route `/admin/videos` (`ROLE_ADMIN`) trong [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx) và menu `Quản lý Video` trong [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js).
   - Tạo tài liệu [ADMIN-VIDEO-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02B-FRONTEND.md) và cập nhật [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
 - **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 3.82s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.
+
+
+## 2026-12-09 – FOLLOW-UP – ADMIN-VIDEO-02B – FIX MEDIA DTO MAPPING & COMPLETE COMMENT REPLIES
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Đối chiếu trực tiếp Backend DTO (`VideoMediaSummary`, `VideoCommentMediaSummary`, `VideoProductSummary`) và `VideoController.getReplies` (`GET /api/v1/videos/{videoId}/comments/{commentId}/replies`): xác nhận không cần sửa Backend.
+  - Cập nhật [adminVideoFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/video/utils/adminVideoFormatters.js), [AdminVideoCard.jsx](file:///c:/Projects/SmartShop/frontend/src/features/video/components/AdminVideoCard.jsx), [AdminVideoDetailDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/video/components/AdminVideoDetailDialog.jsx) để map đúng `media.url`, `media.mediaId`, `media.mimeType`, `media.sizeBytes`, `product.primaryImageUrl`, bỏ các field không tồn tại (`mediaUrl`, `mediaFileId`, `durationMs`, `width`, `height`, `thumbnailUrl`, `storeName`) và phân biệt hiển thị theo `mediaType`/`mimeType`.
+  - Mở rộng [adminVideoApi.js](file:///c:/Projects/SmartShop/frontend/src/features/video/api/adminVideoApi.js), [useAdminVideos.js](file:///c:/Projects/SmartShop/frontend/src/features/video/hooks/useAdminVideos.js) và [AdminVideoCommentsTree.jsx](file:///c:/Projects/SmartShop/frontend/src/features/video/components/AdminVideoCommentsTree.jsx): tải đầy đủ replies phân trang qua `useAdminVideoCommentRepliesInfiniteQuery`, hiển thị đúng `replyCount`, deduplicate theo `id`, giữ replies khi thu gọn/mở lại, phân biệt `Bình luận gốc` / `Phản hồi`, render media bình luận theo đúng `IMAGE`/`VIDEO`/`OTHER`, và invalidate `commentRepliesGroup` sau khi xóa comment/video.
+  - Cập nhật [ADMIN-VIDEO-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02B-FRONTEND.md).
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 2.07s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.

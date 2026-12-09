@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   Clock,
   Eye,
+  FileText,
   Film,
   Heart,
   MessageCircle,
@@ -15,8 +16,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   formatAdminVideoDateTime,
-  formatVideoDuration,
   isVideoPriorityExpired,
+  resolveMediaKind,
 } from '@/features/video/utils/adminVideoFormatters'
 import { formatCompactCount, formatVideoPrice } from '@/features/video/utils/videoFormatters'
 
@@ -27,8 +28,8 @@ export function AdminVideoCard({
   onDelete,
 }) {
   const [mediaFailed, setMediaFailed] = useState(false)
-  const mediaUrl = video?.media?.mediaUrl || null
-  const durationLabel = formatVideoDuration(video?.media?.durationMs)
+  const mediaUrl = video?.media?.url || null
+  const mediaKind = resolveMediaKind(video?.media)
   const expired = isVideoPriorityExpired(video)
   const productPrice = formatVideoPrice(video?.product?.minPrice)
 
@@ -43,7 +44,7 @@ export function AdminVideoCard({
             className="group relative flex aspect-video w-full shrink-0 cursor-pointer items-center justify-center overflow-hidden bg-muted/70 sm:aspect-[4/5] sm:w-44"
             aria-label={`Xem chi tiết video #${video.id}`}
           >
-            {mediaUrl && !mediaFailed ? (
+            {mediaUrl && !mediaFailed && mediaKind === 'VIDEO' ? (
               <video
                 src={mediaUrl}
                 muted
@@ -52,11 +53,26 @@ export function AdminVideoCard({
                 onError={() => setMediaFailed(true)}
                 className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
               />
+            ) : mediaUrl && !mediaFailed && mediaKind === 'IMAGE' ? (
+              <img
+                src={mediaUrl}
+                alt={video.captionPreview || `Video #${video.id}`}
+                onError={() => setMediaFailed(true)}
+                className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+              />
             ) : (
               <div className="flex flex-col items-center justify-center gap-1.5 px-3 text-center text-muted-foreground">
-                <Film className="size-7 opacity-60" aria-hidden="true" />
+                {mediaKind === 'OTHER' && mediaUrl ? (
+                  <FileText className="size-7 opacity-60" aria-hidden="true" />
+                ) : (
+                  <Film className="size-7 opacity-60" aria-hidden="true" />
+                )}
                 <span className="text-[11px] font-medium">
-                  {mediaUrl ? 'Không tải được video' : 'Chưa có media'}
+                  {mediaFailed
+                    ? 'Không tải được media'
+                    : mediaUrl
+                      ? video?.media?.mimeType || 'Tệp media'
+                      : 'Chưa có media'}
                 </span>
               </div>
             )}
@@ -64,12 +80,6 @@ export function AdminVideoCard({
             <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums">
               #{video.id}
             </span>
-
-            {durationLabel && (
-              <span className="absolute right-2 bottom-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums">
-                {durationLabel}
-              </span>
-            )}
           </button>
 
           {/* Content & metadata */}

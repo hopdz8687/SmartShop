@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   AlertCircle,
   Clock,
+  FileText,
   Film,
   Heart,
   MessageCircle,
@@ -19,9 +20,10 @@ import { AdminVideoCommentsTree } from '@/features/video/components/AdminVideoCo
 import { useAdminVideoDetailQuery } from '@/features/video/hooks/useAdminVideos'
 import {
   formatAdminVideoDateTime,
-  formatVideoDuration,
+  formatMediaSize,
   isVideoPriorityExpired,
   mapAdminVideoErrorMessage,
+  resolveMediaKind,
 } from '@/features/video/utils/adminVideoFormatters'
 import { formatVideoPrice } from '@/features/video/utils/videoFormatters'
 
@@ -32,7 +34,7 @@ export function AdminVideoDetailDialog({
   onDeleteVideo,
   onDeleteComment,
 }) {
-  const [mediaFailed, setMediaFailed] = useState(false)
+  const [failedMediaUrl, setFailedMediaUrl] = useState(null)
   const detailQuery = useAdminVideoDetailQuery(videoId, {
     enabled: Boolean(videoId),
   })
@@ -40,8 +42,10 @@ export function AdminVideoDetailDialog({
   if (!videoId) return null
 
   const detail = detailQuery.data
-  const mediaUrl = detail?.media?.mediaUrl || null
-  const durationLabel = formatVideoDuration(detail?.media?.durationMs)
+  const mediaUrl = detail?.media?.url || null
+  const mediaKind = resolveMediaKind(detail?.media)
+  const mediaFailed = Boolean(mediaUrl && failedMediaUrl === mediaUrl)
+  const mediaSizeLabel = formatMediaSize(detail?.media?.sizeBytes)
   const expired = isVideoPriorityExpired(detail)
   const productPrice = formatVideoPrice(detail?.product?.minPrice)
 
@@ -77,39 +81,47 @@ export function AdminVideoDetailDialog({
       ) : detail ? (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-            {/* Video player */}
+            {/* Video / Media player */}
             <div className="md:col-span-5">
               <div className="relative flex aspect-[9/12] max-h-96 w-full items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-black/90">
-                {mediaUrl && !mediaFailed ? (
+                {mediaUrl && !mediaFailed && mediaKind === 'VIDEO' ? (
                   <video
                     key={mediaUrl}
                     src={mediaUrl}
                     controls
                     playsInline
                     preload="metadata"
-                    onError={() => setMediaFailed(true)}
+                    onError={() => setFailedMediaUrl(mediaUrl)}
+                    className="h-full w-full object-contain"
+                  />
+                ) : mediaUrl && !mediaFailed && mediaKind === 'IMAGE' ? (
+                  <img
+                    src={mediaUrl}
+                    alt={detail.caption || `Video #${detail.id}`}
+                    onError={() => setFailedMediaUrl(mediaUrl)}
                     className="h-full w-full object-contain"
                   />
                 ) : (
                   <div className="flex flex-col items-center gap-2 px-4 text-center text-muted-foreground">
-                    <Film className="size-8 opacity-60" aria-hidden="true" />
+                    {mediaKind === 'OTHER' && mediaUrl ? (
+                      <FileText className="size-8 opacity-60" aria-hidden="true" />
+                    ) : (
+                      <Film className="size-8 opacity-60" aria-hidden="true" />
+                    )}
                     <span className="text-xs">
-                      {mediaUrl ? 'Không thể phát video' : 'Video chưa có tệp media'}
+                      {mediaFailed
+                        ? 'Không thể tải tệp media'
+                        : mediaUrl
+                          ? `Loại tệp không hỗ trợ phát trực tiếp (${detail.media?.mimeType || 'unknown'})`
+                          : 'Video chưa có tệp media'}
                     </span>
                   </div>
-                )}
-                {durationLabel && (
-                  <span className="pointer-events-none absolute top-2 right-2 rounded-md bg-black/70 px-2 py-0.5 text-[11px] font-medium text-white tabular-nums">
-                    {durationLabel}
-                  </span>
                 )}
               </div>
               {detail.media && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Media #{detail.media.mediaFileId} · {detail.media.mimeType || 'video'}
-                  {detail.media.width && detail.media.height
-                    ? ` · ${detail.media.width}×${detail.media.height}`
-                    : ''}
+                  Media #{detail.media.mediaId} · {detail.media.mimeType || 'media'}
+                  {mediaSizeLabel ? ` · ${mediaSizeLabel}` : ''}
                 </p>
               )}
             </div>
@@ -233,9 +245,9 @@ export function AdminVideoDetailDialog({
 
               {detail.product && (
                 <div className="flex items-center gap-3 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs">
-                  {detail.product.thumbnailUrl ? (
+                  {detail.product.primaryImageUrl ? (
                     <img
-                      src={detail.product.thumbnailUrl}
+                      src={detail.product.primaryImageUrl}
                       alt={detail.product.name}
                       className="size-12 shrink-0 rounded-md border border-border/70 object-cover"
                     />
@@ -250,7 +262,7 @@ export function AdminVideoDetailDialog({
                     </p>
                     <p className="text-muted-foreground">
                       Product #{detail.product.id}
-                      {detail.product.storeName ? ` · ${detail.product.storeName}` : ''}
+                      {detail.product.slug ? ` · ${detail.product.slug}` : ''}
                     </p>
                     {productPrice && (
                       <p className="font-semibold text-primary tabular-nums">{productPrice}</p>
@@ -263,6 +275,7 @@ export function AdminVideoDetailDialog({
 
           <div className="border-t border-border/80 pt-4">
             <AdminVideoCommentsTree
+              key={detail.id}
               videoId={detail.id}
               onDeleteComment={(comment) => onDeleteComment?.(detail.id, comment)}
             />

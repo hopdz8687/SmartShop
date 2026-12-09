@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -64,6 +65,15 @@ export const adminVideoKeys = {
     'comments',
     normalizePositiveId(videoId) || '',
     Math.max(0, Number(page) || 0),
+    Math.min(50, Math.max(1, Number(size) || 20)),
+  ],
+  commentRepliesGroup: () => ['admin', 'videos', 'comment-replies'],
+  commentReplies: (videoId, commentId, size = 20) => [
+    'admin',
+    'videos',
+    'comment-replies',
+    normalizePositiveId(videoId) || '',
+    normalizePositiveId(commentId) || '',
     Math.min(50, Math.max(1, Number(size) || 20)),
   ],
   logsGroup: () => ['admin', 'videos', 'moderation-logs'],
@@ -171,6 +181,37 @@ export function useAdminVideoCommentsQuery(
   })
 }
 
+export function useAdminVideoCommentRepliesInfiniteQuery(
+  videoId,
+  commentId,
+  { size = 20, enabled = false } = {},
+) {
+  const normalizedVideoId = normalizePositiveId(videoId)
+  const normalizedCommentId = normalizePositiveId(commentId)
+  const effectiveSize = Math.min(50, Math.max(1, Number(size) || 20))
+
+  return useInfiniteQuery({
+    queryKey: adminVideoKeys.commentReplies(normalizedVideoId, normalizedCommentId, effectiveSize),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      adminVideoApi.getCommentReplies(normalizedVideoId, normalizedCommentId, {
+        page: pageParam,
+        size: effectiveSize,
+      }),
+    getNextPageParam: (lastPage) => {
+      if (!lastPage) return undefined
+      const currentPage = Number(lastPage.number ?? 0)
+      const totalPages = Number(lastPage.totalPages ?? 0)
+      if (lastPage.last === true || currentPage + 1 >= totalPages) {
+        return undefined
+      }
+      return currentPage + 1
+    },
+    enabled: Boolean(enabled && normalizedVideoId && normalizedCommentId),
+    retry: shouldRetryAdminVideoQuery,
+  })
+}
+
 export function useAdminVideoModerationLogsQuery({
   targetType = '',
   targetId = '',
@@ -223,6 +264,9 @@ export function useDeleteAdminVideoMutation() {
         queryClient.removeQueries({
           queryKey: [...adminVideoKeys.commentsGroup(), String(variables.videoId)],
         })
+        queryClient.removeQueries({
+          queryKey: [...adminVideoKeys.commentRepliesGroup(), String(variables.videoId)],
+        })
       }
       queryClient.invalidateQueries({ queryKey: videoKeys.all })
     },
@@ -236,6 +280,7 @@ export function useDeleteAdminVideoCommentMutation() {
       adminVideoApi.deleteComment(videoId, commentId, { reason }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: adminVideoKeys.commentsGroup() })
+      queryClient.invalidateQueries({ queryKey: adminVideoKeys.commentRepliesGroup() })
       queryClient.invalidateQueries({ queryKey: adminVideoKeys.listGroup() })
       queryClient.invalidateQueries({ queryKey: adminVideoKeys.logsGroup() })
       if (variables?.videoId) {

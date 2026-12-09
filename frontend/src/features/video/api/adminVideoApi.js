@@ -48,6 +48,15 @@ export const adminVideoApi = {
     return res.data
   },
 
+  async getCommentReplies(videoId, commentId, { page = 0, size = 20 } = {}) {
+    const params = {
+      page,
+      size: Math.min(50, Math.max(1, Number(size) || 20)),
+    }
+    const res = await apiClient.get(`/videos/${videoId}/comments/${commentId}/replies`, { params })
+    return res.data
+  },
+
   async getModerationLogs({
     targetType,
     targetId,
