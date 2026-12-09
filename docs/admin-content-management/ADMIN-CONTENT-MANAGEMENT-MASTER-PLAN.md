@@ -427,8 +427,8 @@ Trong nhóm `<ProtectedRoute allowedRoles={['ADMIN']} />` và nhóm menu `admin`
 Trước khi bắt đầu các task liên quan, Project Owner cần chốt các quyết định còn mở dưới đây (`[Cần Project Owner phê duyệt]`). Mục 16.4 đã được chốt một phần cho Admin Social; các quyết định về phạm vi áp dụng Feed và chính sách module khác vẫn còn mở:
 
 1. **Chính sách xóa Short Video (`videos` & `video_comments`):**
-   - *Lựa chọn A (Khuyên dùng):* Thêm `status` (`ACTIVE`/`HIDDEN`/`DELETED`) + `deletedAt` qua migration mới để Soft Delete & hỗ trợ `HIDE`/`RESTORE` + giữ audit log.
-   - *Lựa chọn B:* Giữ nguyên schema hiện tại, Admin thực hiện Hard Delete (nhưng vẫn phải lưu audit log bên ngoài bảng `videos`).
+   - `[PO ĐÃ CHỐT – ADMIN VIDEO]` Admin sử dụng **Hard Delete** cho Video và Comment subtree (xóa `video_likes`, `video_comment_likes`, replies, root comments, `videos`), ghi audit log vào bảng `video_moderation_logs` riêng trước/cùng transaction khi xóa, và dọn Media qua `MediaLinkService.detachAllMediaForCascadeCleanup` + `MediaDeleteOutbox`.
+   - `[CẦN PO DUYỆT TIẾP]` Chi tiết thiết kế schema `V25`, API `/api/v1/admin/videos/**` và nâng cấp Keyset Cursor v2 trong [ADMIN-VIDEO-01-AUDIT-DESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-01-AUDIT-DESIGN.md).
 2. **Chính sách xóa Đánh giá (`ProductReview` / `StoreReview`) bởi Admin:**
    - *Lựa chọn A (Khuyên dùng):* Thêm `ReviewStatus.DELETED` để ẩn vĩnh viễn khỏi public & rating nhưng vẫn giữ dữ liệu đối chiếu báo cáo/audit.
    - *Lựa chọn B:* Hard Delete giống Customer hiện tại.
@@ -458,7 +458,10 @@ ADMIN-CONTENT-01 (Audit & Master Design)  [HOÀN THÀNH TÀI LIỆU]
    │               └──> ADMIN-SOCIAL-03 (Social Integration, Browser/E2E & Media Cleanup Verification) [CHƯA TRIỂN KHAI]
    ├──> ADMIN-PRODUCT-01 (Admin Product & Review Backend: search/detail/delete/priority/all-reviews/logs)
    │       └──> ADMIN-PRODUCT-02 (Admin Product & Review Frontend: /admin/products + mở rộng /admin/reviews)
-   ├──> ADMIN-VIDEO-01 (Admin Video Backend + Frontend: /api/v1/admin/videos/** + /admin/videos)
+   ├──> ADMIN-VIDEO-01 (Audit & Design Admin Video Management) [ĐÃ HOÀN THÀNH TÀI LIỆU - AWAITING PO REVIEW]
+   │       └──> ADMIN-VIDEO-02A (Admin Video Backend Read/Write + V25 + Cursor v2) [CHƯA TRIỂN KHAI]
+   │               └──> ADMIN-VIDEO-02B (Admin Video Frontend /admin/videos) [CHƯA TRIỂN KHAI]
+   │                       └──> ADMIN-VIDEO-03 (Video Integration, Media Cleanup & Browser/E2E) [CHƯA TRIỂN KHAI]
    └──> ADMIN-CONTENT-FINAL (Cross-module Integration, Security, R2 Safety & E2E Acceptance)
 ```
 
@@ -475,7 +478,8 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - **`ADMIN-SOCIAL-02`:** Mở rộng `/admin/social` thành 3 tab (*Bài viết* mặc định, *Báo cáo*, *Nhật ký kiểm duyệt*) với giao diện **Read-only Posts Management** (tìm kiếm, lọc, phân trang server-side, modal chi tiết + cây bình luận đa tầng); không có chức năng Delete/Priority; giữ nguyên hoạt động tab Báo cáo & Nhật ký; `oxlint` & `vite build` pass.
 - **`ADMIN-SOCIAL-03`:** Kiểm thử tích hợp toàn diện Social + Media Cleanup (kể cả concurrency và R2 safety) và kiểm thử trình duyệt/E2E cho `/admin/social`.
 - **`ADMIN-PRODUCT-01` & `02`:** Admin tìm kiếm/xem chi tiết/xóa mềm sản phẩm (không ảnh hưởng `order_items`), chỉnh ưu tiên sản phẩm, xem toàn bộ review/log & xóa review theo policy đã duyệt; có route `/admin/products` + menu `Quản lý Sản phẩm`; test đầy đủ.
-- **`ADMIN-VIDEO-01`:** Admin xem danh sách/chi tiết/bình luận/xóa video & bình luận (dùng `detachAllMediaForCascadeCleanup`), chỉnh ưu tiên video; có route `/admin/videos` + menu `Quản lý Video`; test đầy đủ.
+- **`ADMIN-VIDEO-01`:** Hoàn thành Audit & Design [ADMIN-VIDEO-01-AUDIT-DESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-01-AUDIT-DESIGN.md) (bao gồm Hard Delete, Pin/Priority, Cursor v2, `video_moderation_logs`, Media/R2 Safety), không sửa source code.
+- **`ADMIN-VIDEO-02A`, `02B`, `03`:** Triển khai Backend (`V25`, `/api/v1/admin/videos/**`, Cursor v2, `video_moderation_logs`), Frontend (`/admin/videos`), và kiểm thử tích hợp/Media Cleanup/Browser cho Video.
 - **`ADMIN-CONTENT-FINAL`:** Kiểm thử chéo toàn bộ 4 khu vực (`/admin/social`, `/admin/products`, `/admin/reviews`, `/admin/videos`, `/admin/media-storage`), xác nhận Pre-Delete Verification Gate hoạt động đúng, bảo mật `ROLE_ADMIN` 100%, cập nhật đồng bộ tài liệu & Progress Log.
 
 ---
@@ -492,5 +496,8 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - [ ] `ADMIN-SOCIAL-03` – Admin Social Integration & Verification
 - [ ] `ADMIN-PRODUCT-01` – Admin Product & Review Backend
 - [ ] `ADMIN-PRODUCT-02` – Admin Product & Review Frontend (`/admin/products`, `/admin/reviews`)
-- [ ] `ADMIN-VIDEO-01` – Admin Short Video Backend & Frontend (`/admin/videos`)
+- [x] `ADMIN-VIDEO-01` – Audit & Design Admin Video Management (`AWAITING PO REVIEW`)
+- [ ] `ADMIN-VIDEO-02A` – Admin Video Backend (Read/Write APIs, `V25`, Cursor v2, `video_moderation_logs`)
+- [ ] `ADMIN-VIDEO-02B` – Admin Video Frontend (`/admin/videos`)
+- [ ] `ADMIN-VIDEO-03` – Admin Video Integration, Media Cleanup & Browser/E2E Verification
 - [ ] `ADMIN-CONTENT-FINAL` – Cross-module Integration & Acceptance

@@ -350,3 +350,13 @@
     - Disable toàn bộ input chỉnh Pin/Priority/Thời hạn và ẩn nút `Lưu thay đổi` (kèm guard trong `handleSubmit`).
     - Chỉ hiển thị nút `Reset Priority` khi bài viết `HIDDEN` có cấu hình Pin/Priority cũ (`hasExistingPriority`).
   - Cập nhật [ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-02B-FRONTEND-WRITE-CONTROLS.md).
+
+
+## 2026-12-09 – TASK ADMIN-VIDEO-01 – AUDIT & DESIGN ADMIN VIDEO MANAGEMENT
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Audit trực tiếp source code Video (`VideoController`, `VideoService`, `VideoInteractionService`, `VideoRepository`, `VideoCommentRepository`, `Video`, `VideoComment`, `V9`, `V15`, `videoApi.js`, `useVideos.js`) và Media Storage (`MediaLinkService`, `MediaDeleteOutboxService`, `MediaReferenceSafetyService`).
+  - Tạo tài liệu thiết kế [ADMIN-VIDEO-01-AUDIT-DESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-01-AUDIT-DESIGN.md) gồm 20 mục: Hard Delete Video/Comment, Pin/Priority + nâng cấp Keyset Cursor v2 (`v2|pinned|priority|createdAt|id`), bảng `video_moderation_logs`, Media Cleanup/R2 Safety, API `/api/v1/admin/videos/**`, UI `/admin/videos`, migration `V25` dự kiến, Test Matrix và Roadmap `ADMIN-VIDEO-02A`/`02B`/`03`.
+  - Cập nhật [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md) phản ánh các quyết định PO đã chốt cho Video và roadmap mới.
+- **Phạm vi:** Audit & Design only; không sửa Java, React, SQL, migration hay chạy lệnh lên DB; không commit/push Git.
