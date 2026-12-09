@@ -146,7 +146,7 @@ public class VideoService {
         if (cursor == null || cursor.isBlank()) {
             rows = videoRepository.findFeedFirstPage(now, fetchLimit);
         } else {
-            DecodedCursor decoded = decodeCursor(cursor);
+            DecodedCursor decoded = decodeCursor(cursor, now);
             rows = videoRepository.findFeedAfterCursorV2(
                 decoded.effectivePinned(),
                 decoded.effectivePriority(),
@@ -409,15 +409,24 @@ public class VideoService {
         return trimmed;
     }
 
-    private String encodeCursorV2(Video video, LocalDateTime now) {
+    private int resolveEffectivePinned(Video video, LocalDateTime now) {
         boolean activeWindow = video.getPriorityUntil() == null || video.getPriorityUntil().isAfter(now);
-        int effectivePinned = (video.isPinned() && activeWindow) ? 1 : 0;
-        int effectivePriority = (video.getPriorityLevel() > 0 && activeWindow) ? video.getPriorityLevel() : 0;
+        return (video.isPinned() && activeWindow) ? 1 : 0;
+    }
+
+    private int resolveEffectivePriority(Video video, LocalDateTime now) {
+        boolean activeWindow = video.getPriorityUntil() == null || video.getPriorityUntil().isAfter(now);
+        return (video.getPriorityLevel() > 0 && activeWindow) ? video.getPriorityLevel() : 0;
+    }
+
+    private String encodeCursorV2(Video video, LocalDateTime now) {
+        int effectivePinned = resolveEffectivePinned(video, now);
+        int effectivePriority = resolveEffectivePriority(video, now);
         String raw = "v2|" + effectivePinned + "|" + effectivePriority + "|" + video.getCreatedAt() + "|" + video.getId();
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
-    private DecodedCursor decodeCursor(String cursor) {
+    private DecodedCursor decodeCursor(String cursor, LocalDateTime now) {
         try {
             String decoded = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
             if (decoded.startsWith("v2|")) {
@@ -434,14 +443,21 @@ public class VideoService {
                 Long id = Long.parseLong(parts[4]);
                 return new DecodedCursor(pinned, priority, createdAt, id);
             }
-            // Backward-compatible V1 cursor: <createdAt>|<id> -> treat as unpinned (0, 0)
+            // Backward-compatible V1 cursor: <createdAt>|<id> -> resolve actual effective Pin/Priority at query time
             int sep = decoded.indexOf('|');
             if (sep <= 0 || sep == decoded.length() - 1) {
                 throw new IllegalArgumentException("Missing separator");
             }
             LocalDateTime createdAt = LocalDateTime.parse(decoded.substring(0, sep));
             Long id = Long.parseLong(decoded.substring(sep + 1));
-            return new DecodedCursor(0, 0, createdAt, id);
+            return videoRepository.findById(id)
+                .map(video -> new DecodedCursor(
+                    resolveEffectivePinned(video, now),
+                    resolveEffectivePriority(video, now),
+                    createdAt,
+                    id
+                ))
+                .orElseGet(() -> new DecodedCursor(0, 0, createdAt, id));
         } catch (RuntimeException ex) {
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_CURSOR", "Invalid feed cursor");
         }

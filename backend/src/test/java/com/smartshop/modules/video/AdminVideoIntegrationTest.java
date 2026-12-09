@@ -52,6 +52,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -528,5 +529,237 @@ class AdminVideoIntegrationTest {
             .andExpect(jsonPath("$.data.pinned").value(false))
             .andExpect(jsonPath("$.data.priorityLevel").value(0))
             .andExpect(jsonPath("$.data.priorityUntil").isEmpty());
+    }
+
+    @Test
+    void v1CursorCompatibilityResolvesActualVideoPriorityExpiryAndDeletedFallback() throws Exception {
+        User publisher = createUser("CUSTOMER", "V1 Publisher");
+        User admin = createUser("ADMIN", "V1 Admin");
+        String adminToken = tokenFor(admin, "ADMIN");
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+        Video vPinnedHigh = createVideo(publisher, "Pinned High", now.minusMinutes(10));
+        vPinnedHigh.setPinned(true);
+        vPinnedHigh.setPriorityLevel(100);
+        videoRepository.saveAndFlush(vPinnedHigh);
+
+        Video vPinnedLow = createVideo(publisher, "Pinned Low", now.minusMinutes(9));
+        vPinnedLow.setPinned(true);
+        vPinnedLow.setPriorityLevel(20);
+        videoRepository.saveAndFlush(vPinnedLow);
+
+        Video vUnpinnedPrioHigh = createVideo(publisher, "Unpinned Prio High", now.minusMinutes(8));
+        vUnpinnedPrioHigh.setPinned(false);
+        vUnpinnedPrioHigh.setPriorityLevel(50);
+        videoRepository.saveAndFlush(vUnpinnedPrioHigh);
+
+        Video vUnpinnedPrioLow = createVideo(publisher, "Unpinned Prio Low", now.minusMinutes(7));
+        vUnpinnedPrioLow.setPinned(false);
+        vUnpinnedPrioLow.setPriorityLevel(10);
+        videoRepository.saveAndFlush(vUnpinnedPrioLow);
+
+        Video vNormalNewer = createVideo(publisher, "Normal Newer", now.minusMinutes(1));
+        Video vExpired = createVideo(publisher, "Expired Pin", now.minusMinutes(2));
+        vExpired.setPinned(true);
+        vExpired.setPriorityLevel(99);
+        vExpired.setPriorityUntil(now.minusSeconds(5));
+        videoRepository.saveAndFlush(vExpired);
+
+        Video vNormalOlder = createVideo(publisher, "Normal Older", now.minusMinutes(3));
+        Video vToDelete = createVideo(publisher, "To Delete", now.minusMinutes(4));
+        vToDelete.setPinned(true);
+        vToDelete.setPriorityLevel(80);
+        videoRepository.saveAndFlush(vToDelete);
+        Video vOlderThanDeleted = createVideo(publisher, "Older Than Deleted", now.minusMinutes(5));
+
+        // 1. V1 cursor pointing to a currently pinned video must continue into lower pinned, unpinned priority, and normal videos
+        List<Long> afterPinnedHigh = collectRemainingFeedIds(encodeV1Cursor(vPinnedHigh));
+        assertThat(afterPinnedHigh).doesNotContain(vPinnedHigh.getId());
+        assertThat(afterPinnedHigh).contains(
+            vPinnedLow.getId(),
+            vUnpinnedPrioHigh.getId(),
+            vUnpinnedPrioLow.getId(),
+            vNormalNewer.getId(),
+            vExpired.getId(),
+            vNormalOlder.getId()
+        );
+        assertThat(afterPinnedHigh.indexOf(vPinnedLow.getId())).isLessThan(afterPinnedHigh.indexOf(vUnpinnedPrioHigh.getId()));
+        assertThat(afterPinnedHigh.indexOf(vUnpinnedPrioHigh.getId())).isLessThan(afterPinnedHigh.indexOf(vUnpinnedPrioLow.getId()));
+        assertThat(afterPinnedHigh.indexOf(vUnpinnedPrioLow.getId())).isLessThan(afterPinnedHigh.indexOf(vNormalNewer.getId()));
+
+        // 2. V1 cursor pointing to an unpinned video with priorityLevel > 0
+        List<Long> afterUnpinnedPrioHigh = collectRemainingFeedIds(encodeV1Cursor(vUnpinnedPrioHigh));
+        assertThat(afterUnpinnedPrioHigh).doesNotContain(vPinnedHigh.getId(), vPinnedLow.getId(), vUnpinnedPrioHigh.getId());
+        assertThat(afterUnpinnedPrioHigh).contains(vUnpinnedPrioLow.getId(), vNormalNewer.getId(), vExpired.getId(), vNormalOlder.getId());
+        assertThat(afterUnpinnedPrioHigh.indexOf(vUnpinnedPrioLow.getId())).isLessThan(afterUnpinnedPrioHigh.indexOf(vNormalNewer.getId()));
+
+        // 3. V1 cursor pointing to a normal video (pinned=false, priority=0)
+        List<Long> afterNormalNewer = collectRemainingFeedIds(encodeV1Cursor(vNormalNewer));
+        assertThat(afterNormalNewer).doesNotContain(
+            vPinnedHigh.getId(),
+            vPinnedLow.getId(),
+            vUnpinnedPrioHigh.getId(),
+            vUnpinnedPrioLow.getId(),
+            vNormalNewer.getId()
+        );
+        assertThat(afterNormalNewer).contains(vExpired.getId(), vNormalOlder.getId());
+        assertThat(afterNormalNewer.indexOf(vExpired.getId())).isLessThan(afterNormalNewer.indexOf(vNormalOlder.getId()));
+
+        // 4. V1 cursor pointing to an expired-priority video evaluates as (0, 0) at query time
+        List<Long> afterExpired = collectRemainingFeedIds(encodeV1Cursor(vExpired));
+        assertThat(afterExpired).doesNotContain(
+            vPinnedHigh.getId(),
+            vPinnedLow.getId(),
+            vUnpinnedPrioHigh.getId(),
+            vUnpinnedPrioLow.getId(),
+            vNormalNewer.getId(),
+            vExpired.getId()
+        );
+        assertThat(afterExpired).contains(vNormalOlder.getId(), vOlderThanDeleted.getId());
+
+        // 5. V1 cursor pointing to a deleted video falls back cleanly to (0, 0, createdAt, id)
+        String deletedV1Cursor = encodeV1Cursor(vToDelete);
+        mockMvc.perform(delete("/api/v1/admin/videos/" + vToDelete.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+        createdVideoIds.remove(vToDelete.getId());
+
+        List<Long> afterDeleted = collectRemainingFeedIds(deletedV1Cursor);
+        assertThat(afterDeleted).doesNotContain(vToDelete.getId(), vNormalNewer.getId(), vNormalOlder.getId());
+        assertThat(afterDeleted).contains(vOlderThanDeleted.getId());
+    }
+
+    @Test
+    void mutableOrderingBetweenPagesShowsLiveKeysetBehaviorAndLimitations() throws Exception {
+        User publisher = createUser("CUSTOMER", "Mutable Publisher");
+        User admin = createUser("ADMIN", "Mutable Admin");
+        String adminToken = tokenFor(admin, "ADMIN");
+        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+        // Sub-scenario A: Create new normal video & delete Page-1 boundary / Page-2 video between Page 1 and Page 2
+        Video vPin1 = createVideo(publisher, "Pin 1", now.minusMinutes(20));
+        vPin1.setPinned(true);
+        vPin1.setPriorityLevel(100);
+        videoRepository.saveAndFlush(vPin1);
+
+        Video vPin2 = createVideo(publisher, "Pin 2", now.minusMinutes(19));
+        vPin2.setPinned(true);
+        vPin2.setPriorityLevel(50);
+        videoRepository.saveAndFlush(vPin2);
+
+        Video vNorm1 = createVideo(publisher, "Norm 1", now.minusMinutes(5));
+        Video vNorm2 = createVideo(publisher, "Norm 2", now.minusMinutes(6));
+        Video vNorm3 = createVideo(publisher, "Norm 3", now.minusMinutes(7));
+
+        // Load Page 1 (size=2) -> [vPin1, vPin2]
+        MvcResult p1Res = mockMvc.perform(get("/api/v1/videos/feed").param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+        var p1Data = objectMapper.readTree(p1Res.getResponse().getContentAsString()).path("data");
+        List<Long> p1Ids = new ArrayList<>();
+        p1Data.path("items").forEach(item -> p1Ids.add(item.path("id").asLong()));
+        assertThat(p1Ids).containsExactly(vPin1.getId(), vPin2.getId());
+        String p1Cursor = p1Data.path("nextCursor").asText();
+
+        // Create a brand new unpinned video + delete vPin2 (cursor boundary) + delete vNorm2 (Page-2 candidate)
+        Video vNewNormal = createVideo(publisher, "Brand New Normal", now);
+        mockMvc.perform(delete("/api/v1/admin/videos/" + vPin2.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+        createdVideoIds.remove(vPin2.getId());
+
+        mockMvc.perform(delete("/api/v1/admin/videos/" + vNorm2.getId())
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+        createdVideoIds.remove(vNorm2.getId());
+
+        // Paginate forward from p1Cursor: V2 cursor works even though vPin2 is deleted, skips vNewNormal (newer than norm group? Wait: vPin2 was pinned(1,50), so vNewNormal IS in (0,0)!)
+        // Specifically: vPin2 was in (1, 50), so any (0, 0) video including vNewNormal comes AFTER (1, 50), while vNorm1 & vNorm3 are preserved without vPin2/vNorm2.
+        List<Long> afterP1 = collectRemainingFeedIds(p1Cursor);
+        assertThat(afterP1).doesNotContain(vPin1.getId(), vPin2.getId(), vNorm2.getId());
+        assertThat(afterP1).contains(vNewNormal.getId(), vNorm1.getId(), vNorm3.getId());
+
+        // Sub-scenario B: Unpin vPin1 & expire vPinExpiring after Page 1 -> both move to (0, 0) and appear when scrolling into (0, 0)
+        Video vPinExpiring = createVideo(publisher, "Expiring Pin", now.minusMinutes(8));
+        vPinExpiring.setPinned(true);
+        vPinExpiring.setPriorityLevel(90);
+        vPinExpiring.setPriorityUntil(now.plusMinutes(5));
+        videoRepository.saveAndFlush(vPinExpiring);
+
+        // Page 1 at size=2 now sees [vPin1, vPinExpiring]
+        MvcResult p1ExpiringRes = mockMvc.perform(get("/api/v1/videos/feed").param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+        var p1ExpiringData = objectMapper.readTree(p1ExpiringRes.getResponse().getContentAsString()).path("data");
+        List<Long> p1ExpiringIds = new ArrayList<>();
+        p1ExpiringData.path("items").forEach(item -> p1ExpiringIds.add(item.path("id").asLong()));
+        assertThat(p1ExpiringIds).containsExactly(vPin1.getId(), vPinExpiring.getId());
+        String p1ExpiringCursor = p1ExpiringData.path("nextCursor").asText();
+
+        // Between Page 1 and Page 2: Unpin vPin1 AND expire vPinExpiring
+        mockMvc.perform(put("/api/v1/admin/videos/" + vPin1.getId() + "/priority")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pinned\":false,\"priorityLevel\":0,\"reason\":\"Unpin mid-scroll\"}")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+        jdbcTemplate.update(
+            "UPDATE videos SET priority_until = ? WHERE id = ?",
+            now.minusSeconds(2),
+            vPinExpiring.getId()
+        );
+
+        // Scrolling forward from p1ExpiringCursor (1, 90) sees vPin1 and vPinExpiring re-appear in (0, 0) (live keyset duplicate limitation)
+        List<Long> afterUnpinAndExpiry = collectRemainingFeedIds(p1ExpiringCursor);
+        assertThat(afterUnpinAndExpiry).contains(vPin1.getId(), vPinExpiring.getId());
+
+        // Sub-scenario C: Pin vNorm3 & boost vNorm1 priority after Page 1 is already in (0, 0) -> moved ahead of cursor (missing from Page 2)
+        // First get a cursor in (0, 0) pointing at vNewNormal
+        String normCursor = encodeV1Cursor(vNewNormal);
+        mockMvc.perform(put("/api/v1/admin/videos/" + vNorm3.getId() + "/priority")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pinned\":true,\"priorityLevel\":10,\"reason\":\"Pin mid-scroll\"}")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/admin/videos/" + vNorm1.getId() + "/priority")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pinned\":false,\"priorityLevel\":80,\"reason\":\"Boost priority mid-scroll\"}")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk());
+
+        List<Long> afterBoostAndPin = collectRemainingFeedIds(normCursor);
+        assertThat(afterBoostAndPin).doesNotContain(vNorm3.getId(), vNorm1.getId());
+
+        // Refreshing Page 1 reflects the latest live order: vNorm3 (pinned) then vNorm1 (priority=80)
+        MvcResult refreshRes = mockMvc.perform(get("/api/v1/videos/feed").param("size", "2"))
+            .andExpect(status().isOk())
+            .andReturn();
+        List<Long> refreshedTopIds = new ArrayList<>();
+        objectMapper.readTree(refreshRes.getResponse().getContentAsString()).path("data").path("items")
+            .forEach(item -> refreshedTopIds.add(item.path("id").asLong()));
+        assertThat(refreshedTopIds).containsExactly(vNorm3.getId(), vNorm1.getId());
+    }
+
+    private String encodeV1Cursor(Video video) {
+        String raw = video.getCreatedAt().toString() + "|" + video.getId();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private List<Long> collectRemainingFeedIds(String initialCursor) throws Exception {
+        List<Long> ids = new ArrayList<>();
+        String cursor = initialCursor;
+        int guard = 0;
+        do {
+            MvcResult res = mockMvc.perform(get("/api/v1/videos/feed")
+                    .param("size", "20")
+                    .param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andReturn();
+            var data = objectMapper.readTree(res.getResponse().getContentAsString()).path("data");
+            data.path("items").forEach(item -> ids.add(item.path("id").asLong()));
+            boolean hasNext = data.path("hasNext").asBoolean();
+            cursor = hasNext ? data.path("nextCursor").asText() : null;
+            guard++;
+        } while (cursor != null && guard < 100);
+        return ids;
     }
 }

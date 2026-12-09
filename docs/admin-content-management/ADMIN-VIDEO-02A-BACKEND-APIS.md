@@ -99,7 +99,20 @@ Controller: [AdminVideoController.java](file:///c:/Projects/SmartShop/backend/sr
   - Áp dụng Pin/Priority **chỉ cho Public Video Feed** (`getFeed`), không áp dụng cho `getMyVideos` hay `getPublicUserVideos`.
   - Thứ tự: `effectivePinned DESC`, `effectivePriority DESC`, `createdAt DESC`, `id DESC` (đánh giá `priorityUntil` theo thời gian thực `APP_ZONE = Asia/Ho_Chi_Minh`).
   - Cursor V2 format (Base64URL): `v2|<effectivePinned>|<effectivePriority>|<createdAt>|<id>`.
-  - Tương thích ngược Cursor V1 (`<createdAt>|<id>`): decode thành `(0, 0, createdAt, id)` để client cũ tiếp tục phân trang an toàn.
+  - Tương thích ngược Cursor V1 (`<createdAt>|<id>`):
+    - `decodeCursor(cursor, now)` dùng `id` từ Cursor V1 để truy xuất `Video` hiện tại qua `videoRepository.findById(id)` và tính `effectivePinned`, `effectivePriority` theo **cùng quy tắc và cùng `now`** (`Asia/Ho_Chi_Minh`) với Public Feed trước khi truyền vào `findFeedAfterCursorV2(...)`.
+    - Nếu video trong Cursor V1 không còn tồn tại (đã bị xóa), fallback an toàn về `(0, 0, createdAt, id)` để tránh lỗi và tiếp tục phân trang nhóm mặc định từ mốc `(createdAt, id)`. (Lưu ý: nếu video bị xóa từng được ghim/ưu tiên, V1 cursor không mang sẵn tuple `(pinned, priority)` nên fallback sẽ tiếp tục từ vị trí `(0, 0, createdAt, id)`).
+
+### 5.4. Hành vi & giới hạn khi thứ tự Public Feed thay đổi giữa các trang (Mutable Ordering)
+- **Đảm bảo đạt được với Keyset Cursor V2:**
+  - **Thêm video mới** (mặc định `pinned=false, priority=0`) giữa trang 1 và trang 2: không làm lệch trang, không gây trùng lặp hay bỏ sót các video cũ hơn ở trang sau (khác với `OFFSET/LIMIT`).
+  - **Xóa video** (kể cả xóa video ở biên trang 1 hoặc ở trang 2) giữa hai lần tải: Cursor V2 mang sẵn `(effectivePinned, effectivePriority, createdAt, id)` nên không phụ thuộc row tại cursor còn tồn tại, trả HTTP 200 và không làm sót các video còn lại.
+  - Thứ tự mỗi trang luôn phản ánh trạng thái Pin/Priority/Expiry mới nhất tại thời điểm truy vấn.
+- **Giới hạn cố hữu của live keyset pagination (chưa có snapshot isolation):**
+  - **Pin hoặc tăng `priorityLevel`** cho một video đang ở trang 2+ sau khi trang 1 đã tải (và cursor đã ở nhóm thấp hơn): video đó nhảy lên trước vị trí cursor hiện tại nên **không xuất hiện ở trang 2** (bị bỏ sót trong phiên cuộn hiện tại; thấy lại khi refresh trang 1).
+  - **Unpin, giảm `priorityLevel`, hoặc `priorityUntil` hết hạn** đối với video đã hiển thị ở trang 1: video rơi xuống nhóm `(0, 0)` phía sau cursor hiện tại nên **có thể xuất hiện lại ở trang sau** (duplicate trong phiên cuộn).
+  - Deduplicate ở Frontend chỉ ẩn được phần tử trùng, không giải quyết được phần tử bị nhảy lên trước cursor (missing items).
+- **Đánh đổi kiến trúc:** Giữ stateless Keyset Cursor V2 thay vì xây dựng Redis feed snapshot (`snapshotToken` + TTL) để tránh tăng độ phức tạp hạ tầng ngoài phạm vi MVP; nếu sau này cần strict snapshot consistency giữa các trang, có thể bổ sung snapshot cache theo session/feed-version.
 
 ---
 
@@ -107,16 +120,18 @@ Controller: [AdminVideoController.java](file:///c:/Projects/SmartShop/backend/sr
 
 ### 6.1. Integration Tests (`AdminVideoIntegrationTest`)
 File: [AdminVideoIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/video/AdminVideoIntegrationTest.java)
-5 test cases đã triển khai và pass:
+7 test cases đã triển khai và pass:
 1. `customerAndSellerCannotAccessAdminVideoEndpoints` – xác nhận `CUSTOMER` và `SELLER` bị chặn (`403`) trên các endpoint `/api/v1/admin/videos/**`.
 2. `adminReadApisFilterSortDetailCommentsAndHideSensitiveMediaFields` – xác nhận list/filter/sort/detail/comments và không lộ trường nhạy cảm.
 3. `adminHardDeleteVideoCleansDependenciesMediaViaOutboxAndPreservesAuditLog` – xác nhận Hard Delete Video xóa sạch likes/comments, đưa Media vào `MediaDeleteOutbox`, và giữ nguyên bản ghi `video_moderation_logs`.
 4. `adminHardDeleteCommentCascadesRepliesHandlesConcurrencyAndPreservesLog` – xác nhận xóa root comment cascade toàn bộ replies, xóa lại trả `404`, giữ log.
 5. `pinPriorityValidationResetAndCursorV2WithV1CompatibilityWorkAcrossAllPages` – xác nhận validation (`0..1000`, `priorityUntil` quá khứ), reset, thứ tự Public Feed qua tất cả các trang (không trùng/không sót), giữ nguyên User Profile Videos, và tương thích ngược Cursor V1.
+6. `v1CursorCompatibilityResolvesActualVideoPriorityExpiryAndDeletedFallback` – kiểm tra Cursor V1 trỏ đến video đang `pinned`, video `priorityLevel > 0`, video thường `(0,0)`, video đã hết hạn `priorityUntil`, và video đã bị xóa.
+7. `mutableOrderingBetweenPagesShowsLiveKeysetBehaviorAndLimitations` – mô phỏng tạo video mới, xóa video biên/trang 2, Pin/Unpin, đổi `priorityLevel`, và hết hạn `priorityUntil` giữa trang 1 và trang 2.
 
 ### 6.2. Kết quả lệnh đã chạy
 - `.\mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=*Video*IntegrationTest"` (chạy tại `c:\Projects\SmartShop\backend`):
-  - **Tests run: 19, Failures: 0, Errors: 0, Skipped: 0** (`BUILD SUCCESS`).
+  - **Tests run: 21, Failures: 0, Errors: 0, Skipped: 0** (`BUILD SUCCESS`).
   - Bao gồm: `PublicUserVideosIntegrationTest`, `VideoCommentLikeIntegrationTest`, `VideoCommentUpgradeIntegrationTest`, `VideoPersistenceIntegrationTest`, `VideoShoppingIntegrationTest`, `AdminVideoIntegrationTest`.
 - `.\mvnw.cmd package -DskipTests -o "-Daether.syncContext.named.factory=noop"`:
   - **`BUILD SUCCESS`**.

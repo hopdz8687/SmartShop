@@ -372,3 +372,15 @@
   - Tích hợp Pin/Priority vào Public Video Feed ([VideoRepository.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/video/repository/VideoRepository.java), [VideoService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/video/service/VideoService.java)) với Keyset Cursor V2 (`v2|<effectivePinned>|<effectivePriority>|<createdAt>|<id>`) và tương thích ngược Cursor V1; giữ nguyên thứ tự My Videos / User Profile Videos.
   - Tạo [AdminVideoIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/video/AdminVideoIntegrationTest.java) (5 test cases) và tài liệu [ADMIN-VIDEO-02A-BACKEND-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02A-BACKEND-APIS.md); cập nhật [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
 - **Kiểm thử:** `*Video*IntegrationTest` (`Tests run: 19, Failures: 0, Errors: 0, Skipped: 0`), `mvnw.cmd package -DskipTests` (`BUILD SUCCESS`). Không sửa Frontend, không commit/push Git.
+
+
+## 2026-12-09 – FOLLOW-UP – ADMIN-VIDEO-02A – FIX V1 CURSOR COMPATIBILITY & MUTABLE FEED PAGINATION
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Tóm tắt công việc đã làm:**
+  - Cập nhật [VideoService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/video/service/VideoService.java): `decodeCursor(cursor, now)` khi nhận Cursor V1 (`<createdAt>|<id>`) sẽ truy xuất `Video` theo `id` và tính `effectivePinned`, `effectivePriority` theo cùng `now` (`Asia/Ho_Chi_Minh`) với Public Feed; fallback về `(0, 0, createdAt, id)` nếu video đã bị xóa.
+  - Bổ sung 2 integration tests trong [AdminVideoIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/video/AdminVideoIntegrationTest.java):
+    - `v1CursorCompatibilityResolvesActualVideoPriorityExpiryAndDeletedFallback` (5 tình huống Cursor V1: pinned, unpinned priority > 0, normal, expired, deleted).
+    - `mutableOrderingBetweenPagesShowsLiveKeysetBehaviorAndLimitations` (tạo video mới, xóa video biên/trang 2, Pin/Unpin, đổi `priorityLevel`, hết hạn `priorityUntil` giữa trang 1 và trang 2).
+  - Cập nhật tài liệu [ADMIN-VIDEO-02A-BACKEND-APIS.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-VIDEO-02A-BACKEND-APIS.md) ghi rõ hành vi và giới hạn live keyset pagination khi thứ tự thay đổi giữa các trang.
+- **Kiểm thử:** `*Video*IntegrationTest` (`Tests run: 21, Failures: 0, Errors: 0, Skipped: 0`), `mvnw.cmd package -DskipTests` (`BUILD SUCCESS`). Không sửa Frontend, không commit/push Git.
