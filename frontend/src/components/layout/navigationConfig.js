@@ -100,6 +100,7 @@ export function buildNavigationGroups({ isAuthenticated, isCustomer, isSeller, i
       items: [
         { to: '/admin/users', label: 'Tài khoản', icon: Users },
         { to: '/admin/categories', label: 'Danh mục', icon: FolderTree },
+        { to: '/admin/products', label: 'Quản lý Sản phẩm', icon: Package },
         { to: '/admin/seller-applications', label: 'Duyệt Seller', icon: ClipboardCheck },
         { to: '/admin/shipments', label: 'Giao hàng', icon: Truck },
         { to: '/admin/payments', label: 'Thu COD', icon: Banknote, end: true },

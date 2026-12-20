@@ -456,8 +456,9 @@ ADMIN-CONTENT-01 (Audit & Master Design)  [HOÀN THÀNH TÀI LIỆU]
    │       ├──> ADMIN-SOCIAL-02 (Admin Social Frontend: Read-only Posts Management) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
    │       └──> ADMIN-SOCIAL-01B (Admin Social Backend Write APIs: Delete & Pin/Priority - chờ PO duyệt đầy đủ) [CHƯA TRIỂN KHAI]
    │               └──> ADMIN-SOCIAL-03 (Social Integration, Browser/E2E & Media Cleanup Verification) [CHƯA TRIỂN KHAI]
-   ├──> ADMIN-PRODUCT-01 (Admin Product & Review Backend: search/detail/delete/priority/all-reviews/logs)
-   │       └──> ADMIN-PRODUCT-02 (Admin Product & Review Frontend: /admin/products + mở rộng /admin/reviews)
+   ├──> ADMIN-PRODUCT-01 (Admin Product & Review Backend Audit & Design) [DONE]
+   │       └──> ADMIN-PRODUCT-02A (Admin Product & Review Backend + V26) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
+   │               └──> ADMIN-PRODUCT-02B (Admin Product Frontend /admin/products) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
    ├──> ADMIN-VIDEO-01 (Audit & Design Admin Video Management) [ĐÃ HOÀN THÀNH TÀI LIỆU - AWAITING PO REVIEW]
    │       └──> ADMIN-VIDEO-02A (Admin Video Backend Read/Write + V25 + Cursor v2) [ĐÃ HOÀN THÀNH]
    │               └──> ADMIN-VIDEO-02B (Admin Video Frontend /admin/videos) [ĐÃ TRIỂN KHAI - AWAITING PO REVIEW]
@@ -494,8 +495,10 @@ Mỗi task triển khai phải có tài liệu task riêng trong `docs/admin-con
 - [x] `ADMIN-SOCIAL-02` – Admin Social Frontend (Read-only Posts Management – `AWAITING PO REVIEW`)
 - [x] `ADMIN-SOCIAL-02B` – Admin Social Frontend Write Controls (Delete & Pin/Priority – `AWAITING PO REVIEW`)
 - [ ] `ADMIN-SOCIAL-03` – Admin Social Integration & Verification
-- [ ] `ADMIN-PRODUCT-01` – Admin Product & Review Backend
-- [ ] `ADMIN-PRODUCT-02` – Admin Product & Review Frontend (`/admin/products`, `/admin/reviews`)
+- [x] `ADMIN-PRODUCT-01` – Admin Product & Review Backend Audit & Design (`DONE`)
+- [x] `ADMIN-PRODUCT-02A` – Admin Product & Review Backend + `V26` (`AWAITING PO REVIEW`)
+- [x] `ADMIN-PRODUCT-02B` – Admin Product Frontend (`/admin/products`) (`AWAITING PO REVIEW`)
+- [ ] `ADMIN-PRODUCT-02C` – Admin Review Frontend mở rộng (`/admin/reviews`)
 - [x] `ADMIN-VIDEO-01` – Audit & Design Admin Video Management (`AWAITING PO REVIEW`)
 - [x] `ADMIN-VIDEO-02A` – Admin Video Backend (Read/Write APIs, `V25`, Cursor v2, `video_moderation_logs`) (`DONE`)
 - [x] `ADMIN-VIDEO-02B` – Admin Video Frontend (`/admin/videos`) (`AWAITING PO REVIEW`)

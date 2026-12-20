@@ -2189,3 +2189,14 @@
   - `AdminProductIntegrationTest,AdminReviewIntegrationTest,CatalogIntegrationTest,ProductMetricsIntegrationTest,SellerProductMediaIntegrationTest,AdminReviewModerationControllerIntegrationTest,ReviewModerationServiceIntegrationTest,PublicReviewQueryServiceIntegrationTest`: **36/36 pass** (`BUILD SUCCESS`).
   - Chưa chạy regression riêng cho module Checkout/Order/MediaWorker trong lần này.
   - Không sửa Frontend, không commit/push Git.
+
+
+## 2026-12-20 – TASK ADMIN-PRODUCT-02B – FRONTEND ADMIN PRODUCT MANAGEMENT (`/admin/products`)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Công việc đã làm:**
+  - Tạo [adminProductApi.js](file:///c:/Projects/SmartShop/frontend/src/features/catalog/api/adminProductApi.js) (có `unwrapApiResponse`), [adminProductFormatters.js](file:///c:/Projects/SmartShop/frontend/src/features/catalog/utils/adminProductFormatters.js), [useAdminProducts.js](file:///c:/Projects/SmartShop/frontend/src/features/catalog/hooks/useAdminProducts.js).
+  - Xây dựng [AdminProductsPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/catalog/pages/AdminProductsPage.jsx) cùng các component: `AdminProductFilters`, `AdminProductDetailDialog`, `AdminProductStatusDialog`, `AdminProductPinPriorityDialog`, `AdminProductDeleteDialog`, `AdminProductModerationLogsSection`, `AdminProductPagination`.
+  - Tích hợp route `/admin/products` (`ROLE_ADMIN`) trong [AppRouter.jsx](file:///c:/Projects/SmartShop/frontend/src/routes/AppRouter.jsx) và menu `Quản lý Sản phẩm` trong [navigationConfig.js](file:///c:/Projects/SmartShop/frontend/src/components/layout/navigationConfig.js).
+  - Tạo [ADMIN-PRODUCT-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-PRODUCT-02B-FRONTEND.md) và cập nhật [ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-CONTENT-MANAGEMENT-MASTER-PLAN.md).
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (`oxlint`: 0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`vite build`: `✓ built in 3.94s`), `git diff --check` (exit 0). Chưa chạy kiểm thử trình duyệt/E2E runtime.

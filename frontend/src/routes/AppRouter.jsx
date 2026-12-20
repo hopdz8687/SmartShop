@@ -13,6 +13,7 @@ import { MessagesPage } from '@/features/chat/pages/MessagesPage'
 import { ProfilePage } from '@/features/profile/pages/ProfilePage'
 import { CartPage } from '@/features/cart/pages/CartPage'
 import { AdminCategoriesPage } from '@/features/catalog/pages/AdminCategoriesPage'
+import { AdminProductsPage } from '@/features/catalog/pages/AdminProductsPage'
 import { ProductDetailPage } from '@/features/catalog/pages/ProductDetailPage'
 import { ProductsPage } from '@/features/catalog/pages/ProductsPage'
 import { SellerProductFormPage } from '@/features/catalog/pages/SellerProductFormPage'
@@ -124,6 +125,7 @@ export function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/categories" element={<AdminCategoriesPage />} />
+          <Route path="/admin/products" element={<AdminProductsPage />} />
           <Route path="/admin/shipments" element={<AdminShipmentsPage />} />
           <Route path="/admin/payments" element={<AdminCodPaymentsPage />} />
           <Route path="/admin/payments/reconciliation" element={<AdminReconciliationPage />} />
