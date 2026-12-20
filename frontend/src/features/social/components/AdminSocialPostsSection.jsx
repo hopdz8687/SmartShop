@@ -1,5 +1,15 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, CheckCircle2, Inbox, RefreshCw, X } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  ClipboardList,
+  FileText,
+  Flag,
+  Inbox,
+  Pin,
+  RefreshCw,
+  X,
+} from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -112,6 +122,8 @@ export function AdminSocialPostsSection() {
   const posts = pageData?.content || []
   const totalElements = pageData?.totalElements ?? 0
   const totalPages = pageData?.totalPages ?? 0
+  const activePriorityOnPage = posts.filter((p) => p.priorityActive).length
+  const reportedOnPage = posts.filter((p) => Number(p.pendingReportCount ?? 0) > 0).length
 
   const hasActiveFilters = Boolean(
     keywordInput.trim() ||
@@ -236,7 +248,78 @@ export function AdminSocialPostsSection() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* KPI cards from real API data */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card className="border-border/80">
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                {hasActiveFilters ? 'Bài viết khớp bộ lọc' : 'Tổng bài viết'}
+              </p>
+              <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+                {postsQuery.isLoading ? '—' : totalElements.toLocaleString('vi-VN')}
+              </p>
+            </div>
+            <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <FileText className="size-5" aria-hidden="true" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/80">
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Đang ưu tiên (trang này)
+              </p>
+              <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+                {postsQuery.isLoading ? '—' : activePriorityOnPage}
+              </p>
+            </div>
+            <div className="flex size-10 items-center justify-center rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-300">
+              <Pin className="size-5" aria-hidden="true" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/80">
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Có báo cáo chờ (trang này)
+              </p>
+              <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+                {postsQuery.isLoading ? '—' : reportedOnPage}
+              </p>
+            </div>
+            <div className="flex size-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+              <Flag className="size-5" aria-hidden="true" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/80">
+          <CardContent className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">
+                Phân trang hiện tại
+              </p>
+              <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">
+                {postsQuery.isLoading
+                  ? '—'
+                  : totalPages > 0
+                    ? `${page + 1} / ${totalPages}`
+                    : '0 / 0'}
+              </p>
+            </div>
+            <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <ClipboardList className="size-5" aria-hidden="true" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
       <AdminSocialPostFilters
         keywordInput={keywordInput}
         status={status}

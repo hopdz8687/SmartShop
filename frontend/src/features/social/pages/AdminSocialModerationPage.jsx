@@ -182,7 +182,7 @@ export function AdminSocialModerationPage() {
 
   return (
     <AppShell>
-      <div className="mx-auto max-w-5xl space-y-6 pb-10">
+      <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 pb-10 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -190,10 +190,10 @@ export function AdminSocialModerationPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-                Kiểm duyệt Social
+                Quản lý & Kiểm duyệt Social
               </h1>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Quản lý báo cáo vi phạm bài viết, bình luận và theo dõi nhật ký kiểm duyệt cộng đồng.
+                Quản lý toàn bộ bài viết cộng đồng, điều phối Pin / Priority, xử lý báo cáo vi phạm và theo dõi nhật ký kiểm duyệt.
               </p>
             </div>
           </div>

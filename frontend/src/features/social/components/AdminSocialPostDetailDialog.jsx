@@ -379,7 +379,7 @@ export function AdminSocialPostDetailDialog({
       open={open && Boolean(postId)}
       title={postId ? `Chi tiết bài viết #${postId}` : 'Chi tiết bài viết'}
       description="Xem nội dung, media, sản phẩm gắn thẻ, trạng thái ưu tiên và cây bình luận."
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-5xl"
       onClose={onClose}
     >
       {postId ? (

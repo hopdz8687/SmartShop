@@ -2211,3 +2211,16 @@
   - Bổ sung assertions cho `deletedOnly=true`, `status=ACTIVE`, `status=INACTIVE`, default all và kết hợp `keyword` trong [AdminProductIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/catalog/AdminProductIntegrationTest.java).
   - Cập nhật [ADMIN-PRODUCT-02B-FRONTEND.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-PRODUCT-02B-FRONTEND.md).
 - **Kiểm thử:** `AdminProductIntegrationTest` (4/4 pass, `BUILD SUCCESS`), `npm.cmd --prefix frontend run lint` (0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`✓ built in 2.71s`). Không commit/push Git.
+
+
+## 2026-12-21 – TASK ADMIN-SOCIAL-UI-REDESIGN – REDESIGN GIAO DIỆN QUẢN LÝ BÀI VIẾT (`/admin/social`)
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Công việc đã làm:**
+  - Mở rộng layout [AdminSocialModerationPage.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/pages/AdminSocialModerationPage.jsx) lên `max-w-7xl` đồng bộ `/admin/products` và `/admin/videos`.
+  - Bổ sung 4 KPI cards dùng dữ liệu thật từ API trong [AdminSocialPostsSection.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostsSection.jsx).
+  - Sắp xếp lại [AdminSocialPostFilters.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostFilters.jsx) (đưa tabs trạng thái, số bản ghi/trang, Reset/Refresh lên hàng đầu).
+  - Redesign [AdminSocialPostCard.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostCard.jsx) theo dạng horizontal Post Management Card 2 cột (cột trái: badges, tác giả, nội dung, chỉ báo media & thời hạn; cột phải: lưới thống kê 2×2 & nhóm thao tác).
+  - Mở rộng [AdminSocialPostDetailDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostDetailDialog.jsx) lên `max-w-5xl`.
+  - Tạo [ADMIN-SOCIAL-UI-REDESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-UI-REDESIGN.md).
+- **Kiểm thử:** `npm.cmd --prefix frontend run lint` (0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`✓ built in 2.22s`), `git diff --check` (exit 0). Chưa kiểm thử trình duyệt/E2E runtime. Không sửa Backend, không commit/push Git.

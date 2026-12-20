@@ -56,6 +56,79 @@ export function AdminSocialPostFilters({
   return (
     <Card className="border-border/80 bg-card">
       <CardContent className="space-y-4 p-4 sm:p-5">
+        <div className="flex flex-col gap-3 border-b border-border/60 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            role="group"
+            aria-label="Lọc bài viết theo trạng thái"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {POST_STATUS_OPTIONS.map((option) => {
+              const isSelected = status === option.value
+              return (
+                <Button
+                  key={option.value || 'ALL'}
+                  type="button"
+                  variant={isSelected ? 'default' : 'outline'}
+                  size="sm"
+                  aria-pressed={isSelected}
+                  onClick={() => onStatusChange(option.value)}
+                  className="cursor-pointer rounded-full"
+                >
+                  {option.label}
+                </Button>
+              )
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <Label htmlFor={sizeId} className="text-xs text-muted-foreground">
+                Hiển thị
+              </Label>
+              <select
+                id={sizeId}
+                value={size}
+                onChange={(event) => onSizeChange(Number(event.target.value))}
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                {SIZE_OPTIONS.map((num) => (
+                  <option key={num} value={num}>
+                    {num}/trang
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {hasActiveFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onResetFilters}
+                className="cursor-pointer gap-1.5 text-muted-foreground"
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                Xóa bộ lọc
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              onClick={onRefresh}
+              className="cursor-pointer gap-1.5"
+            >
+              <RefreshCw
+                className={cn('size-3.5', isFetching && 'animate-spin')}
+                aria-hidden="true"
+              />
+              Làm mới
+            </Button>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="space-y-1.5 md:col-span-5">
             <Label htmlFor={keywordId} className="text-xs font-medium text-muted-foreground">
@@ -126,79 +199,6 @@ export function AdminSocialPostFilters({
                 </option>
               ))}
             </select>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-3 border-t border-border/60 pt-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="group"
-            aria-label="Lọc bài viết theo trạng thái"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {POST_STATUS_OPTIONS.map((option) => {
-              const isSelected = status === option.value
-              return (
-                <Button
-                  key={option.value || 'ALL'}
-                  type="button"
-                  variant={isSelected ? 'default' : 'outline'}
-                  size="sm"
-                  aria-pressed={isSelected}
-                  onClick={() => onStatusChange(option.value)}
-                  className="cursor-pointer rounded-full"
-                >
-                  {option.label}
-                </Button>
-              )
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5">
-              <Label htmlFor={sizeId} className="text-xs text-muted-foreground">
-                Hiển thị
-              </Label>
-              <select
-                id={sizeId}
-                value={size}
-                onChange={(event) => onSizeChange(Number(event.target.value))}
-                className="h-8 rounded-md border border-input bg-background px-2 text-xs shadow-xs focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                {SIZE_OPTIONS.map((num) => (
-                  <option key={num} value={num}>
-                    {num}/trang
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {hasActiveFilters && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={onResetFilters}
-                className="cursor-pointer gap-1.5 text-muted-foreground"
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                Xóa bộ lọc
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isFetching}
-              onClick={onRefresh}
-              className="cursor-pointer gap-1.5"
-            >
-              <RefreshCw
-                className={cn('size-3.5', isFetching && 'animate-spin')}
-                aria-hidden="true"
-              />
-              Làm mới
-            </Button>
           </div>
         </div>
       </CardContent>
