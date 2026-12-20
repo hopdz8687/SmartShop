@@ -582,4 +582,86 @@ class AdminSocialQueryIntegrationTest {
                 .andExpect(jsonPath("$.data.media.length()").value(0));
         }
     }
+
+    @Test
+    void listPostsReturnsOrderedMediaPreviewsCappedAtFourWithTrueMediaCount() throws Exception {
+        User admin = createUser("ADMIN", "Preview Admin");
+        User author = createUser("CUSTOMER", "Preview Author");
+
+        SocialPost noMediaPost = createPost(author, "Post without media", SocialPostStatus.PUBLISHED);
+        SocialPost fiveMediaPost = createPost(author, "Post with five media", SocialPostStatus.PUBLISHED);
+
+        List<Long> expectedOrder = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            MediaType mType = (i == 1) ? MediaType.VIDEO : MediaType.IMAGE;
+            String mime = (i == 1) ? "video/mp4" : "image/jpeg";
+            String ext = (i == 1) ? ".mp4" : ".jpg";
+            MediaFile media = mediaFileRepository.saveAndFlush(MediaFile.builder()
+                .owner(author)
+                .storageProvider(StorageProviderType.CLOUDFLARE_R2)
+                .visibility(MediaVisibility.PUBLIC)
+                .purpose(MediaPurpose.SOCIAL_POST)
+                .mediaType(mType)
+                .storageKey("public/preview-" + i + "-" + UUID.randomUUID() + ext)
+                .originalFilename("file-" + i + ext)
+                .mimeType(mime)
+                .sizeBytes(1024L)
+                .snapshotProtected(false)
+                .status(MediaStatus.ATTACHED)
+                .uploadToken("secret-upload-" + UUID.randomUUID())
+                .build());
+            createdMediaIds.add(media.getId());
+            mediaLinkRepository.saveAndFlush(MediaLink.builder()
+                .media(media)
+                .entityType(MediaEntityType.SOCIAL_POST)
+                .entityId(fiveMediaPost.getId())
+                .displayOrder(i)
+                .build());
+            if (i < 4) {
+                expectedOrder.add(media.getId());
+            }
+        }
+
+        String adminToken = tokenFor(admin, "ROLE_ADMIN");
+
+        String responseBody = mockMvc.perform(get("/api/v1/admin/social/posts")
+                .param("authorUserId", author.getId().toString())
+                .param("size", "10")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.content[?(@.id == " + noMediaPost.getId() + ")].mediaCount", hasItem(0)))
+            .andExpect(jsonPath("$.data.content[?(@.id == " + fiveMediaPost.getId() + ")].mediaCount", hasItem(5)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+        assertThat(responseBody).doesNotContain("uploadToken", "secret-upload-", "storageKey", "claimToken");
+
+        JsonNode content = objectMapper.readTree(responseBody).path("data").path("content");
+        JsonNode fiveNode = null;
+        JsonNode zeroNode = null;
+        for (JsonNode node : content) {
+            if (node.path("id").asLong() == fiveMediaPost.getId()) {
+                fiveNode = node;
+            } else if (node.path("id").asLong() == noMediaPost.getId()) {
+                zeroNode = node;
+            }
+        }
+        assertThat(zeroNode).isNotNull();
+        assertThat(zeroNode.path("mediaPreviews")).isEmpty();
+
+        assertThat(fiveNode).isNotNull();
+        JsonNode previews = fiveNode.path("mediaPreviews");
+        assertThat(previews).hasSize(4);
+        assertThat(previews.get(0).path("mediaId").asLong()).isEqualTo(expectedOrder.get(0));
+        assertThat(previews.get(0).path("displayOrder").asInt()).isEqualTo(0);
+        assertThat(previews.get(0).path("mediaType").asText()).isEqualTo("IMAGE");
+        assertThat(previews.get(0).path("url").asText()).isNotBlank();
+        assertThat(previews.get(1).path("mediaId").asLong()).isEqualTo(expectedOrder.get(1));
+        assertThat(previews.get(1).path("mediaType").asText()).isEqualTo("VIDEO");
+        assertThat(previews.get(1).path("mimeType").asText()).isEqualTo("video/mp4");
+        assertThat(previews.get(2).path("mediaId").asLong()).isEqualTo(expectedOrder.get(2));
+        assertThat(previews.get(3).path("mediaId").asLong()).isEqualTo(expectedOrder.get(3));
+    }
 }

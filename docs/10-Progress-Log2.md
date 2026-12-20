@@ -2224,3 +2224,14 @@
   - Mở rộng [AdminSocialPostDetailDialog.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostDetailDialog.jsx) lên `max-w-5xl`.
   - Tạo [ADMIN-SOCIAL-UI-REDESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-UI-REDESIGN.md).
 - **Kiểm thử:** `npm.cmd --prefix frontend run lint` (0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`✓ built in 2.22s`), `git diff --check` (exit 0). Chưa kiểm thử trình duyệt/E2E runtime. Không sửa Backend, không commit/push Git.
+
+
+## 2026-12-21 – TASK ADMIN-SOCIAL-MEDIA-PREVIEW – HIỂN THỊ ẢNH/VIDEO TRONG POST CARD
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Công việc đã làm:**
+  - Backend: bổ sung `mediaPreviews` (tối đa 4 phần tử `SocialPostMediaItem`, sắp xếp `displayOrder ASC, id ASC`) vào [AdminSocialPostSummaryResponse.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/dto/AdminSocialPostSummaryResponse.java) và batch fetch 1 query duy nhất bằng `mediaLinkRepository.findEntityMediaLinksByEntityIds(...)` trong [AdminSocialQueryService.java](file:///c:/Projects/SmartShop/backend/src/main/java/com/smartshop/modules/social/service/AdminSocialQueryService.java) (giữ `mediaCount` thực tế, tránh N+1, không lộ token/storageKey).
+  - Frontend: nâng cấp [AdminSocialPostCard.jsx](file:///c:/Projects/SmartShop/frontend/src/features/social/components/AdminSocialPostCard.jsx) hiển thị lưới thumbnail vuông (1/2/3/4 và `+N` khi > 4), ảnh `loading="lazy"`, video `preload="metadata"` không autoplay kèm nút Play & nhãn `VIDEO`, click mở dialog chi tiết, có fallback khi thiếu/lỗi media.
+  - Bổ sung test `listPostsReturnsOrderedMediaPreviewsCappedAtFourWithTrueMediaCount` trong [AdminSocialQueryIntegrationTest.java](file:///c:/Projects/SmartShop/backend/src/test/java/com/smartshop/modules/social/AdminSocialQueryIntegrationTest.java).
+  - Tạo [ADMIN-SOCIAL-MEDIA-PREVIEW.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-SOCIAL-MEDIA-PREVIEW.md).
+- **Kiểm thử:** `AdminSocialQueryIntegrationTest` (8/8 pass, `BUILD SUCCESS`), `npm.cmd --prefix frontend run lint` (0 errors, 5 pre-existing warnings), `npm.cmd --prefix frontend run build` (`✓ built in 3.12s`). Chưa kiểm thử trình duyệt/E2E runtime. Không commit/push Git.

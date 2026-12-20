@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @AllArgsConstructor
@@ -27,6 +28,8 @@ public class AdminSocialPostSummaryResponse {
     private final LocalDateTime priorityUntil;
     private final boolean priorityActive;
     private final long mediaCount;
+    @Builder.Default
+    private final List<SocialPostMediaItem> mediaPreviews = List.of();
     private final long pendingReportCount;
     private final LocalDateTime editedAt;
     private final LocalDateTime createdAt;
@@ -37,6 +40,15 @@ public class AdminSocialPostSummaryResponse {
         SocialPost post,
         long mediaCount,
         long pendingReportCount
+    ) {
+        return from(post, mediaCount, pendingReportCount, List.of());
+    }
+
+    public static AdminSocialPostSummaryResponse from(
+        SocialPost post,
+        long mediaCount,
+        long pendingReportCount,
+        List<SocialPostMediaItem> mediaPreviews
     ) {
         LocalDateTime now = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         boolean isActive = post.getStatus() == SocialPostStatus.PUBLISHED
@@ -57,6 +69,7 @@ public class AdminSocialPostSummaryResponse {
             .priorityUntil(post.getPriorityUntil())
             .priorityActive(isActive)
             .mediaCount(Math.max(0L, mediaCount))
+            .mediaPreviews(mediaPreviews != null ? mediaPreviews : List.of())
             .pendingReportCount(Math.max(0L, pendingReportCount))
             .editedAt(post.getEditedAt())
             .createdAt(post.getCreatedAt())

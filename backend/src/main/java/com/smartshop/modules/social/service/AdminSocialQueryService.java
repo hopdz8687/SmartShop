@@ -63,6 +63,7 @@ public class AdminSocialQueryService {
 
     private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 50;
+    private static final int MEDIA_PREVIEW_LIMIT = 4;
 
     private final SocialPostRepository socialPostRepository;
     private final SocialCommentRepository socialCommentRepository;
@@ -132,13 +133,36 @@ public class AdminSocialQueryService {
         }
 
         List<Long> postIds = postPage.getContent().stream().map(SocialPost::getId).toList();
-        Map<Long, Long> mediaCounts = loadMediaCounts(MediaEntityType.SOCIAL_POST, MediaPurpose.SOCIAL_POST, postIds);
+        Map<Long, List<SocialPostMediaItem>> mediaPreviewsByPost = new HashMap<>();
+        Map<Long, Long> mediaCounts = new HashMap<>();
+        List<MediaLink> postMediaLinks = mediaLinkRepository.findEntityMediaLinksByEntityIds(
+            MediaEntityType.SOCIAL_POST,
+            postIds,
+            MediaVisibility.PUBLIC,
+            MediaPurpose.SOCIAL_POST,
+            MediaStatus.ATTACHED
+        );
+        for (MediaLink link : postMediaLinks) {
+            Long postId = link.getEntityId();
+            mediaCounts.merge(postId, 1L, Long::sum);
+            List<SocialPostMediaItem> previews = mediaPreviewsByPost.computeIfAbsent(postId, ignored -> new ArrayList<>());
+            if (previews.size() < MEDIA_PREVIEW_LIMIT) {
+                previews.add(SocialPostMediaItem.builder()
+                    .mediaId(link.getMedia().getId())
+                    .mediaType(link.getMedia().getMediaType())
+                    .mimeType(link.getMedia().getMimeType())
+                    .url(storageProvider.buildPublicUrl(link.getMedia().getStorageKey()))
+                    .displayOrder(link.getDisplayOrder())
+                    .build());
+            }
+        }
         Map<Long, Long> pendingReportCounts = loadPendingReportCounts(SocialTargetType.POST, postIds);
 
         return postPage.map(post -> AdminSocialPostSummaryResponse.from(
             post,
             mediaCounts.getOrDefault(post.getId(), 0L),
-            pendingReportCounts.getOrDefault(post.getId(), 0L)
+            pendingReportCounts.getOrDefault(post.getId(), 0L),
+            mediaPreviewsByPost.getOrDefault(post.getId(), List.of())
         ));
     }
 
