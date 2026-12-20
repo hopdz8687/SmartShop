@@ -153,6 +153,30 @@ function PostCardMediaGallery({ postId, mediaPreviews, mediaCount, onOpenDetail 
   )
 }
 
+function AuthorAvatar({ author }) {
+  const [failedUrl, setFailedUrl] = useState(null)
+  const avatarUrl = typeof author?.avatarUrl === 'string' ? author.avatarUrl.trim() : ''
+  const fullName = author?.fullName || `Người dùng #${author?.id ?? '?'}`
+
+  if (avatarUrl && failedUrl !== avatarUrl) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={fullName}
+        loading="lazy"
+        onError={() => setFailedUrl(avatarUrl)}
+        className="size-7 shrink-0 rounded-full border border-border/60 object-cover"
+      />
+    )
+  }
+
+  return (
+    <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+      {getInitials(author?.fullName)}
+    </div>
+  )
+}
+
 export function AdminSocialPostCard({
   post,
   onSelectPost,
@@ -235,9 +259,7 @@ export function AdminSocialPostCard({
             {/* Author & timestamps */}
             <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
               <div className="flex items-center gap-2 text-foreground">
-                <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
-                  {getInitials(post.author?.fullName)}
-                </div>
+                <AuthorAvatar author={post.author} />
                 <div className="flex flex-wrap items-center gap-1.5">
                   <strong className="text-sm font-medium">
                     {post.author?.fullName || `Người dùng #${post.author?.id ?? '?'}`}
