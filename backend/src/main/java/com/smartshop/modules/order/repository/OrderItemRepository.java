@@ -66,4 +66,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
         WHERE oi.productImage IN :urls
         """)
     List<String> findReferencedProductImages(@Param("urls") Collection<String> urls);
+
+    @Query("SELECT COUNT(oi) FROM OrderItem oi WHERE oi.variant.product.id = :productId")
+    long countByProductId(@Param("productId") Long productId);
 }

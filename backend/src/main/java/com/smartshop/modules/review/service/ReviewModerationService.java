@@ -2,11 +2,24 @@ package com.smartshop.modules.review.service;
 
 import com.smartshop.common.exception.BusinessException;
 import com.smartshop.common.exception.ResourceNotFoundException;
+import com.smartshop.modules.media.entity.MediaEntityType;
+import com.smartshop.modules.media.entity.MediaFile;
+import com.smartshop.modules.media.entity.MediaLink;
+import com.smartshop.modules.media.entity.MediaPurpose;
+import com.smartshop.modules.media.entity.MediaStatus;
+import com.smartshop.modules.media.entity.MediaVisibility;
+import com.smartshop.modules.media.repository.MediaLinkRepository;
+import com.smartshop.modules.media.service.MediaLinkService;
+import com.smartshop.modules.media.storage.StorageProvider;
+import com.smartshop.modules.review.dto.AdminReviewItemResponse;
+import com.smartshop.modules.review.dto.ReviewMediaResponse;
 import com.smartshop.modules.review.dto.ReviewModerationLogResponse;
+import com.smartshop.modules.review.dto.ReviewReplyResponse;
 import com.smartshop.modules.review.dto.ReviewReportResponse;
 import com.smartshop.modules.review.entity.ProductReview;
 import com.smartshop.modules.review.entity.ReviewModerationAction;
 import com.smartshop.modules.review.entity.ReviewModerationLog;
+import com.smartshop.modules.review.entity.ReviewReply;
 import com.smartshop.modules.review.entity.ReviewReport;
 import com.smartshop.modules.review.entity.ReviewReportStatus;
 import com.smartshop.modules.review.entity.ReviewStatus;
@@ -15,6 +28,7 @@ import com.smartshop.modules.review.entity.StoreReview;
 import com.smartshop.modules.review.mapper.ReviewMapper;
 import com.smartshop.modules.review.repository.ProductReviewRepository;
 import com.smartshop.modules.review.repository.ReviewModerationLogRepository;
+import com.smartshop.modules.review.repository.ReviewReplyRepository;
 import com.smartshop.modules.review.repository.ReviewReportRepository;
 import com.smartshop.modules.review.repository.StoreReviewRepository;
 import com.smartshop.modules.user.entity.User;
@@ -29,6 +43,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ReviewModerationService {
@@ -41,6 +59,10 @@ public class ReviewModerationService {
     private final StoreReviewRepository storeReviewRepository;
     private final ReviewReportRepository reviewReportRepository;
     private final ReviewModerationLogRepository reviewModerationLogRepository;
+    private final ReviewReplyRepository reviewReplyRepository;
+    private final MediaLinkRepository mediaLinkRepository;
+    private final MediaLinkService mediaLinkService;
+    private final StorageProvider storageProvider;
     private final UserRepository userRepository;
     private final UserRoleRepository userRoleRepository;
     private final ReviewMapper reviewMapper;
@@ -50,6 +72,10 @@ public class ReviewModerationService {
         StoreReviewRepository storeReviewRepository,
         ReviewReportRepository reviewReportRepository,
         ReviewModerationLogRepository reviewModerationLogRepository,
+        ReviewReplyRepository reviewReplyRepository,
+        MediaLinkRepository mediaLinkRepository,
+        MediaLinkService mediaLinkService,
+        StorageProvider storageProvider,
         UserRepository userRepository,
         UserRoleRepository userRoleRepository,
         ReviewMapper reviewMapper
@@ -58,6 +84,10 @@ public class ReviewModerationService {
         this.storeReviewRepository = storeReviewRepository;
         this.reviewReportRepository = reviewReportRepository;
         this.reviewModerationLogRepository = reviewModerationLogRepository;
+        this.reviewReplyRepository = reviewReplyRepository;
+        this.mediaLinkRepository = mediaLinkRepository;
+        this.mediaLinkService = mediaLinkService;
+        this.storageProvider = storageProvider;
         this.userRepository = userRepository;
         this.userRoleRepository = userRoleRepository;
         this.reviewMapper = reviewMapper;
@@ -124,6 +154,13 @@ public class ReviewModerationService {
         String normalizedReason = validateAndTrimReason(reason);
 
         LockedReview target = lockReviewTarget(reviewType, reviewId);
+        if (target.status() == ReviewStatus.DELETED) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_ALREADY_DELETED",
+                "Cannot hide a deleted review"
+            );
+        }
         if (target.status() != ReviewStatus.VISIBLE) {
             return null;
         }
@@ -165,6 +202,13 @@ public class ReviewModerationService {
         String normalizedReason = validateAndTrimReason(reason);
 
         LockedReview target = lockReviewTarget(reviewType, reviewId);
+        if (target.status() == ReviewStatus.DELETED) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_ALREADY_DELETED",
+                "Cannot unhide a deleted review"
+            );
+        }
         if (target.status() != ReviewStatus.HIDDEN) {
             return null;
         }
@@ -220,6 +264,13 @@ public class ReviewModerationService {
 
         String reviewStatusBefore = null;
         String reviewStatusAfter = null;
+        if (target.status() == ReviewStatus.DELETED) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_ALREADY_DELETED",
+                "Cannot resolve report as hide for a deleted review"
+            );
+        }
         if (target.status() == ReviewStatus.VISIBLE) {
             target.updateStatus(ReviewStatus.HIDDEN);
             saveReviewTarget(target);
@@ -300,6 +351,271 @@ public class ReviewModerationService {
             .build());
 
         return reviewMapper.toReportResponse(savedReport);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AdminReviewItemResponse> getReviewsForAdmin(
+        Long adminUserId,
+        ReviewType reviewType,
+        ReviewStatus status,
+        Long targetId,
+        Long userId,
+        Integer rating,
+        String keyword,
+        Integer page,
+        Integer size
+    ) {
+        requireAdmin(adminUserId);
+        ReviewType effectiveType = reviewType == null ? ReviewType.PRODUCT : reviewType;
+        if (rating != null && (rating < 1 || rating > 5)) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_RATING", "Rating must be between 1 and 5");
+        }
+        Pageable pageable = buildAdminPageable(page, size);
+        String cleanKeyword = validateKeyword(keyword);
+
+        if (effectiveType == ReviewType.PRODUCT) {
+            Page<ProductReview> reviewPage = productReviewRepository.findAllForAdmin(
+                status,
+                targetId,
+                userId,
+                rating,
+                cleanKeyword,
+                pageable
+            );
+            List<ProductReview> reviews = reviewPage.getContent();
+            if (reviews.isEmpty()) {
+                return Page.empty(reviewPage.getPageable());
+            }
+            List<Long> ids = reviews.stream().map(ProductReview::getId).toList();
+            Map<Long, List<ReviewMediaResponse>> mediaMap = loadReviewMediaMap(MediaEntityType.PRODUCT_REVIEW, MediaPurpose.PRODUCT_REVIEW, ids);
+            Map<Long, ReviewReplyResponse> replyMap = loadReplyMap(ReviewType.PRODUCT, ids);
+            Map<Long, Long> pendingMap = loadPendingReportCountMap(ReviewType.PRODUCT, ids);
+
+            return reviewPage.map(pr -> AdminReviewItemResponse.builder()
+                .reviewType(ReviewType.PRODUCT)
+                .id(pr.getId())
+                .targetId(pr.getProduct() != null ? pr.getProduct().getId() : null)
+                .targetName(pr.getProduct() != null ? pr.getProduct().getName() : null)
+                .storeId(pr.getProduct() != null && pr.getProduct().getStore() != null ? pr.getProduct().getStore().getId() : null)
+                .storeName(pr.getProduct() != null && pr.getProduct().getStore() != null ? pr.getProduct().getStore().getStoreName() : null)
+                .authorUserId(pr.getUser() != null ? pr.getUser().getId() : null)
+                .authorName(pr.getUser() != null ? pr.getUser().getFullName() : null)
+                .authorAvatarUrl(pr.getUser() != null ? pr.getUser().getAvatarUrl() : null)
+                .rating(pr.getRating())
+                .comment(pr.getComment())
+                .status(pr.getStatus())
+                .editedAt(pr.getEditedAt())
+                .createdAt(pr.getCreatedAt())
+                .media(mediaMap.getOrDefault(pr.getId(), List.of()))
+                .sellerReply(replyMap.get(pr.getId()))
+                .pendingReportCount(pendingMap.getOrDefault(pr.getId(), 0L))
+                .build());
+        }
+
+        Page<StoreReview> reviewPage = storeReviewRepository.findAllForAdmin(
+            status,
+            targetId,
+            userId,
+            rating,
+            cleanKeyword,
+            pageable
+        );
+        List<StoreReview> reviews = reviewPage.getContent();
+        if (reviews.isEmpty()) {
+            return Page.empty(reviewPage.getPageable());
+        }
+        List<Long> ids = reviews.stream().map(StoreReview::getId).toList();
+        Map<Long, List<ReviewMediaResponse>> mediaMap = loadReviewMediaMap(MediaEntityType.STORE_REVIEW, MediaPurpose.STORE_REVIEW, ids);
+        Map<Long, ReviewReplyResponse> replyMap = loadReplyMap(ReviewType.STORE, ids);
+        Map<Long, Long> pendingMap = loadPendingReportCountMap(ReviewType.STORE, ids);
+
+        return reviewPage.map(sr -> AdminReviewItemResponse.builder()
+            .reviewType(ReviewType.STORE)
+            .id(sr.getId())
+            .targetId(sr.getStore() != null ? sr.getStore().getId() : null)
+            .targetName(sr.getStore() != null ? sr.getStore().getStoreName() : null)
+            .storeId(sr.getStore() != null ? sr.getStore().getId() : null)
+            .storeName(sr.getStore() != null ? sr.getStore().getStoreName() : null)
+            .authorUserId(sr.getUser() != null ? sr.getUser().getId() : null)
+            .authorName(sr.getUser() != null ? sr.getUser().getFullName() : null)
+            .authorAvatarUrl(sr.getUser() != null ? sr.getUser().getAvatarUrl() : null)
+            .rating(sr.getRating())
+            .comment(sr.getComment())
+            .status(sr.getStatus())
+            .editedAt(sr.getEditedAt())
+            .createdAt(sr.getCreatedAt())
+            .media(mediaMap.getOrDefault(sr.getId(), List.of()))
+            .sellerReply(replyMap.get(sr.getId()))
+            .pendingReportCount(pendingMap.getOrDefault(sr.getId(), 0L))
+            .build());
+    }
+
+    @Transactional
+    public ReviewModerationLogResponse deleteReviewByAdmin(
+        Long adminUserId,
+        ReviewType reviewType,
+        Long reviewId,
+        String reason
+    ) {
+        User adminUser = requireAdmin(adminUserId);
+        if (reviewType == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "REVIEW_TYPE_REQUIRED", "Review type is required");
+        }
+        if (reviewId == null) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "REVIEW_ID_REQUIRED", "Review ID is required");
+        }
+        String normalizedReason = validateAndTrimReason(reason);
+
+        // Lock parent Review BEFORE ReviewReports to prevent AB-BA deadlocks
+        LockedReview target = lockReviewTarget(reviewType, reviewId);
+        if (target.status() == ReviewStatus.DELETED) {
+            throw new BusinessException(
+                HttpStatus.CONFLICT,
+                "REVIEW_ALREADY_DELETED",
+                "Review has already been deleted"
+            );
+        }
+
+        List<ReviewReport> pendingReports = reviewReportRepository.lockPendingByTargetOrderByIdAsc(
+            reviewType.name(),
+            reviewId
+        );
+
+        String statusBefore = target.status().name();
+        target.updateStatus(ReviewStatus.DELETED);
+        saveReviewTarget(target);
+
+        LocalDateTime now = LocalDateTime.now(APP_ZONE);
+        String autoCloseNote = normalizedReason != null
+            ? normalizedReason
+            : "Closed automatically due to admin review deletion";
+        for (ReviewReport report : pendingReports) {
+            report.setStatus(ReviewReportStatus.RESOLVED_HIDDEN);
+            report.setHandledByUser(adminUser);
+            report.setResolutionNote(autoCloseNote);
+            report.setHandledAt(now);
+        }
+        if (!pendingReports.isEmpty()) {
+            reviewReportRepository.saveAllAndFlush(pendingReports);
+        }
+
+        // Keep ReviewReply in DB for audit; detach MediaLinks into async Outbox cleanup
+        MediaEntityType mediaEntityType = reviewType == ReviewType.PRODUCT
+            ? MediaEntityType.PRODUCT_REVIEW
+            : MediaEntityType.STORE_REVIEW;
+        mediaLinkService.detachAllMediaForCascadeCleanup(mediaEntityType, List.of(reviewId));
+
+        ReviewModerationLog log = reviewModerationLogRepository.saveAndFlush(ReviewModerationLog.builder()
+            .reviewType(reviewType)
+            .reviewId(reviewId)
+            .targetAuthorUser(target.author())
+            .report(pendingReports.isEmpty() ? null : pendingReports.get(0))
+            .actorUser(adminUser)
+            .action(ReviewModerationAction.ADMIN_DELETE)
+            .reviewStatusBefore(statusBefore)
+            .reviewStatusAfter(ReviewStatus.DELETED.name())
+            .reportStatusBefore(pendingReports.isEmpty() ? null : ReviewReportStatus.PENDING.name())
+            .reportStatusAfter(pendingReports.isEmpty() ? null : ReviewReportStatus.RESOLVED_HIDDEN.name())
+            .reason(normalizedReason)
+            .build());
+
+        return reviewMapper.toModerationLogResponse(log);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ReviewModerationLogResponse> getModerationLogsForAdmin(
+        Long adminUserId,
+        ReviewType reviewType,
+        Long reviewId,
+        Long actorUserId,
+        Long targetAuthorUserId,
+        ReviewModerationAction action,
+        Integer page,
+        Integer size
+    ) {
+        requireAdmin(adminUserId);
+        Pageable pageable = buildAdminPageable(page, size);
+        return reviewModerationLogRepository.findForAdmin(
+            reviewType,
+            reviewId,
+            actorUserId,
+            targetAuthorUserId,
+            action,
+            pageable
+        ).map(reviewMapper::toModerationLogResponse);
+    }
+
+    private Pageable buildAdminPageable(Integer page, Integer size) {
+        int effectivePage = page == null ? DEFAULT_PAGE : page;
+        if (effectivePage < 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE", "Page index must be >= 0");
+        }
+        int effectiveSize = size == null ? DEFAULT_SIZE : size;
+        if (effectiveSize <= 0) {
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_PAGE_SIZE", "Page size must be > 0");
+        }
+        return PageRequest.of(effectivePage, Math.min(effectiveSize, MAX_SIZE));
+    }
+
+    private Map<Long, List<ReviewMediaResponse>> loadReviewMediaMap(
+        MediaEntityType entityType,
+        MediaPurpose expectedPurpose,
+        List<Long> reviewIds
+    ) {
+        Map<Long, List<ReviewMediaResponse>> map = new HashMap<>();
+        List<MediaLink> links = mediaLinkRepository.findEntityMediaLinksByEntityIds(
+            entityType,
+            reviewIds,
+            MediaVisibility.PUBLIC,
+            expectedPurpose,
+            MediaStatus.ATTACHED
+        );
+        for (MediaLink link : links) {
+            MediaFile media = link.getMedia();
+            String url = safeBuildPublicUrl(media.getStorageKey());
+            map.computeIfAbsent(link.getEntityId(), ignored -> new ArrayList<>())
+                .add(reviewMapper.toMediaResponse(link, url));
+        }
+        return map;
+    }
+
+    private Map<Long, ReviewReplyResponse> loadReplyMap(ReviewType reviewType, List<Long> reviewIds) {
+        Map<Long, ReviewReplyResponse> map = new HashMap<>();
+        for (ReviewReply reply : reviewReplyRepository.findWithStoreByReviewTypeAndReviewIdIn(reviewType, reviewIds)) {
+            map.put(reply.getReviewId(), reviewMapper.toReplyResponse(reply));
+        }
+        return map;
+    }
+
+    private Map<Long, Long> loadPendingReportCountMap(ReviewType reviewType, List<Long> reviewIds) {
+        Map<Long, Long> map = new HashMap<>();
+        for (Object[] row : reviewReportRepository.countByTargetIdsAndStatus(
+            reviewType,
+            reviewIds,
+            ReviewReportStatus.PENDING
+        )) {
+            map.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        return map;
+    }
+
+    private String safeBuildPublicUrl(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            return null;
+        }
+        try {
+            return storageProvider.buildPublicUrl(storageKey);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private String validateKeyword(String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String trimmed = keyword.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private User requireAdmin(Long adminUserId) {

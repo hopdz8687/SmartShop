@@ -142,11 +142,13 @@ public class ReviewMapper {
             return null;
         }
         User actor = log.getActorUser();
+        User targetAuthor = log.getTargetAuthorUser();
         return ReviewModerationLogResponse.builder()
             .id(log.getId())
             .reviewType(log.getReviewType())
             .reviewId(log.getReviewId())
-            .targetAuthorUserId(log.getTargetAuthorUser() != null ? log.getTargetAuthorUser().getId() : null)
+            .targetAuthorUserId(targetAuthor != null ? targetAuthor.getId() : null)
+            .targetAuthorName(targetAuthor != null ? targetAuthor.getFullName() : null)
             .reportId(log.getReport() != null ? log.getReport().getId() : null)
             .actorUserId(actor != null ? actor.getId() : null)
             .actorName(actor != null ? actor.getFullName() : null)

@@ -37,6 +37,28 @@ public interface StoreReviewRepository extends JpaRepository<StoreReview, Long> 
     })
     Optional<StoreReview> findWithDetailsById(Long id);
 
+    @EntityGraph(attributePaths = {"user", "store"})
+    @Query("""
+        SELECT sr FROM StoreReview sr
+        WHERE (:status IS NULL OR sr.status = :status)
+          AND (:storeId IS NULL OR sr.store.id = :storeId)
+          AND (:userId IS NULL OR sr.user.id = :userId)
+          AND (:rating IS NULL OR sr.rating = :rating)
+          AND (:keyword IS NULL
+               OR LOWER(COALESCE(sr.comment, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(sr.user.fullName, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(sr.store.storeName, '')) LIKE LOWER(CONCAT('%', :keyword, '%')))
+        ORDER BY sr.createdAt DESC, sr.id DESC
+        """)
+    Page<StoreReview> findAllForAdmin(
+        @Param("status") ReviewStatus status,
+        @Param("storeId") Long storeId,
+        @Param("userId") Long userId,
+        @Param("rating") Integer rating,
+        @Param("keyword") String keyword,
+        Pageable pageable
+    );
+
     @EntityGraph(attributePaths = {"user"})
     @Query("""
         SELECT sr FROM StoreReview sr

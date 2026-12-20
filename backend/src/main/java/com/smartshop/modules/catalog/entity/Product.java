@@ -1,6 +1,7 @@
 package com.smartshop.modules.catalog.entity;
 
 import com.smartshop.modules.store.entity.Store;
+import com.smartshop.modules.user.entity.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -80,6 +81,27 @@ public class Product {
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default
     private ProductStatus status = ProductStatus.DRAFT;
+
+    @Column(name = "is_pinned", nullable = false)
+    @Builder.Default
+    private boolean pinned = false;
+
+    @Column(name = "priority_level", nullable = false)
+    @Builder.Default
+    private int priorityLevel = 0;
+
+    @Column(name = "priority_until")
+    private LocalDateTime priorityUntil;
+
+    @Column(name = "priority_updated_at")
+    private LocalDateTime priorityUpdatedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+        name = "priority_updated_by",
+        foreignKey = @ForeignKey(name = "fk_products_priority_updated_by")
+    )
+    private User priorityUpdatedBy;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -19,6 +19,7 @@ public class ReviewModerationLogResponse {
     private ReviewType reviewType;
     private Long reviewId;
     private Long targetAuthorUserId;
+    private String targetAuthorName;
     private Long reportId;
     private Long actorUserId;
     private String actorName;

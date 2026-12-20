@@ -2167,3 +2167,25 @@
 - **Công việc đã làm:**
   - Khảo sát trực tiếp source code trên `main`: `AdminProductController`, `Product`, `ProductVariant`, `ProductImage`, `ProductRepository`, `ProductService`, `AdminReviewModerationController`, `ReviewStatus`, `ReviewModerationAction`, `ReviewModerationLog`, `ReviewModerationService`, `ProductReviewRepository`, `StoreReviewRepository`, `MediaLinkService`, `MediaReferenceSafetyService`, `SecurityConfig`, và các migration `V1`, `V7`, `V8`, `V9`, `V14`, `V25`.
   - Tạo tài liệu thiết kế [ADMIN-PRODUCT-01-AUDIT-DESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-PRODUCT-01-AUDIT-DESIGN.md) gồm: hiện trạng đã xác minh, khác biệt với Master Plan, thiết kế Admin Product APIs (list/detail/status/soft delete/Pin-Priority/logs), thiết kế Admin Review APIs (list/xóa `DELETED`/logs), dự kiến migration `V26`, Media Cleanup & Safety Gate, security/locking/idempotency, Test Matrix và các quyết định còn cần PO duyệt.
+
+
+## 2026-12-20 – TASK ADMIN-PRODUCT-02A – BACKEND ADMIN PRODUCT & REVIEW MANAGEMENT
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Migration mới:** [V26__add_product_admin_pin_priority_and_review_delete.sql](file:///c:/Projects/SmartShop/backend/src/main/resources/db/migration/V26__add_product_admin_pin_priority_and_review_delete.sql) (mở rộng `products` với 5 cột Pin/Priority + index + CHECK + FK; tạo `product_moderation_logs`; thêm `DELETED` vào `reviews.status` & `store_reviews.status`; thêm `ADMIN_DELETE` vào `review_moderation_logs.action`).
+- **Admin Product APIs (`/api/v1/admin/products`, `@PreAuthorize("hasRole('ADMIN')")`):**
+  - `GET /api/v1/admin/products` (`status`, `storeId`, `categoryId`, `keyword` theo tên/brand/SKU/store, `includeDeleted`, `pinnedOnly`, `sort`: `newest`/`oldest`/`updated`/`priority`, `size <= 50`).
+  - `GET /api/v1/admin/products/{id}` (kể cả đã xóa mềm, không lộ token/storageKey).
+  - `PUT /api/v1/admin/products/{id}/status` (kèm `reason`, chặn `409 PRODUCT_ALREADY_DELETED`, ghi log `UPDATE_STATUS`).
+  - `DELETE /api/v1/admin/products/{id}` (soft delete, reset Pin/Priority, detach `MediaLink(PRODUCT)` qua `detachAllMediaForCascadeCleanup`, giữ nguyên `ProductVariant.status` & legacy `product_images`, ghi log `ADMIN_DELETE_PRODUCT`).
+  - `PUT /api/v1/admin/products/{id}/priority` & `POST /api/v1/admin/products/{id}/priority/reset` (chỉ cho `ACTIVE` chưa xóa mềm, chỉ tác động sort public `newest`).
+  - `GET /api/v1/admin/products/moderation-logs`.
+- **Admin Review APIs (`/api/v1/admin/reviews`, `@PreAuthorize("hasRole('ADMIN')")`):**
+  - `GET /api/v1/admin/reviews` (`reviewType=PRODUCT|STORE`, phân trang độc lập tại DB, batch load media/reply/pendingReportCount).
+  - `DELETE /api/v1/admin/reviews/{reviewType}/{reviewId}` (chuyển `DELETED`, đóng `ReviewReport` `PENDING` sang `RESOLVED_HIDDEN`, giữ `ReviewReply`, detach `MediaLink` vào Outbox, ghi log `ADMIN_DELETE`).
+  - `GET /api/v1/admin/reviews/moderation-logs` (bổ sung `targetAuthorName`).
+  - Chặn `HIDE`/`UNHIDE`/`RESOLVE_REPORT_HIDE` trên review `DELETED` (`409 REVIEW_ALREADY_DELETED`).
+- **Kiểm thử thực tế:**
+  - `AdminProductIntegrationTest,AdminReviewIntegrationTest,CatalogIntegrationTest,ProductMetricsIntegrationTest,SellerProductMediaIntegrationTest,AdminReviewModerationControllerIntegrationTest,ReviewModerationServiceIntegrationTest,PublicReviewQueryServiceIntegrationTest`: **36/36 pass** (`BUILD SUCCESS`).
+  - Chưa chạy regression riêng cho module Checkout/Order/MediaWorker trong lần này.
+  - Không sửa Frontend, không commit/push Git.

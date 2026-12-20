@@ -4,5 +4,6 @@ public enum ReviewModerationAction {
     HIDE,
     UNHIDE,
     RESOLVE_REPORT_HIDE,
-    DISMISS_REPORT
+    DISMISS_REPORT,
+    ADMIN_DELETE
 }

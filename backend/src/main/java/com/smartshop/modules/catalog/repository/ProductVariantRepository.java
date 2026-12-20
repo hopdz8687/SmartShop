@@ -19,6 +19,8 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     List<ProductVariant> findByProductIdInAndStatus(List<Long> productIds, VariantStatus status);
 
+    List<ProductVariant> findByProductIdIn(List<Long> productIds);
+
     @EntityGraph(attributePaths = {"product", "product.store"})
     Optional<ProductVariant> findWithProductById(Long id);
 

@@ -11,6 +11,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface ReviewReportRepository extends JpaRepository<ReviewReport, Long> {
@@ -25,6 +27,29 @@ public interface ReviewReportRepository extends JpaRepository<ReviewReport, Long
 
     @Query(value = "SELECT * FROM review_reports WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<ReviewReport> lockByIdForUpdate(@Param("id") Long id);
+
+    @Query(
+        value = "SELECT * FROM review_reports WHERE review_type = :reviewType AND review_id = :reviewId AND status = 'PENDING' ORDER BY id ASC FOR UPDATE",
+        nativeQuery = true
+    )
+    List<ReviewReport> lockPendingByTargetOrderByIdAsc(
+        @Param("reviewType") String reviewType,
+        @Param("reviewId") Long reviewId
+    );
+
+    @Query("""
+        SELECT rp.reviewId, COUNT(rp)
+        FROM ReviewReport rp
+        WHERE rp.reviewType = :reviewType
+          AND rp.reviewId IN :reviewIds
+          AND rp.status = :status
+        GROUP BY rp.reviewId
+        """)
+    List<Object[]> countByTargetIdsAndStatus(
+        @Param("reviewType") ReviewType reviewType,
+        @Param("reviewIds") Collection<Long> reviewIds,
+        @Param("status") ReviewReportStatus status
+    );
 
     boolean existsByReviewTypeAndReviewIdAndReporterUserId(
         ReviewType reviewType,

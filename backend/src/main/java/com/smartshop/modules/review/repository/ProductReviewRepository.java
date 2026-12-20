@@ -39,6 +39,28 @@ public interface ProductReviewRepository extends JpaRepository<ProductReview, Lo
     })
     Optional<ProductReview> findWithDetailsById(Long id);
 
+    @EntityGraph(attributePaths = {"user", "product", "product.store"})
+    @Query("""
+        SELECT pr FROM ProductReview pr
+        WHERE (:status IS NULL OR pr.status = :status)
+          AND (:productId IS NULL OR pr.product.id = :productId)
+          AND (:userId IS NULL OR pr.user.id = :userId)
+          AND (:rating IS NULL OR pr.rating = :rating)
+          AND (:keyword IS NULL
+               OR LOWER(COALESCE(pr.comment, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(pr.user.fullName, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(COALESCE(pr.product.name, '')) LIKE LOWER(CONCAT('%', :keyword, '%')))
+        ORDER BY pr.createdAt DESC, pr.id DESC
+        """)
+    Page<ProductReview> findAllForAdmin(
+        @Param("status") ReviewStatus status,
+        @Param("productId") Long productId,
+        @Param("userId") Long userId,
+        @Param("rating") Integer rating,
+        @Param("keyword") String keyword,
+        Pageable pageable
+    );
+
     @EntityGraph(attributePaths = {"user", "orderItem"})
     @Query("""
         SELECT pr FROM ProductReview pr

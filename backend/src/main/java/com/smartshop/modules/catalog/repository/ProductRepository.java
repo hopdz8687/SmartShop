@@ -10,6 +10,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
@@ -18,6 +20,9 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @EntityGraph(attributePaths = {"store", "category"})
     Optional<Product> findWithDetailsByIdAndDeletedAtIsNull(Long id);
+
+    @EntityGraph(attributePaths = {"store", "store.user", "category", "priorityUpdatedBy"})
+    Optional<Product> findWithDetailsById(Long id);
 
     @Query(value = "SELECT * FROM products WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Product> lockByIdForUpdate(@Param("id") Long id);
@@ -38,6 +43,73 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @EntityGraph(attributePaths = {"store", "category"})
     Page<Product> findByStoreIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long storeId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"store", "store.user", "category"})
+    @Query("""
+        SELECT p FROM Product p
+        WHERE (:includeDeleted = true OR p.deletedAt IS NULL)
+          AND (:status IS NULL OR p.status = :status)
+          AND (:storeId IS NULL OR p.store.id = :storeId)
+          AND (:categoryId IS NULL OR p.category.id = :categoryId)
+          AND (:pinnedOnly IS NULL
+               OR (:pinnedOnly = true AND (p.pinned = true OR p.priorityLevel > 0) AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) AND p.deletedAt IS NULL)
+               OR (:pinnedOnly = false AND NOT ((p.pinned = true OR p.priorityLevel > 0) AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) AND p.deletedAt IS NULL)))
+          AND (:keyword IS NULL
+               OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%')))
+               OR LOWER(p.store.storeName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR EXISTS (
+                   SELECT 1 FROM ProductVariant pv
+                   WHERE pv.product = p
+                     AND LOWER(pv.sku) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               ))
+        """)
+    Page<Product> findAllForAdminFiltered(
+        @Param("status") ProductStatus status,
+        @Param("storeId") Long storeId,
+        @Param("categoryId") Long categoryId,
+        @Param("keyword") String keyword,
+        @Param("includeDeleted") boolean includeDeleted,
+        @Param("pinnedOnly") Boolean pinnedOnly,
+        @Param("now") LocalDateTime now,
+        Pageable pageable
+    );
+
+    @EntityGraph(attributePaths = {"store", "store.user", "category"})
+    @Query("""
+        SELECT p FROM Product p
+        WHERE (:includeDeleted = true OR p.deletedAt IS NULL)
+          AND (:status IS NULL OR p.status = :status)
+          AND (:storeId IS NULL OR p.store.id = :storeId)
+          AND (:categoryId IS NULL OR p.category.id = :categoryId)
+          AND (:pinnedOnly IS NULL
+               OR (:pinnedOnly = true AND (p.pinned = true OR p.priorityLevel > 0) AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) AND p.deletedAt IS NULL)
+               OR (:pinnedOnly = false AND NOT ((p.pinned = true OR p.priorityLevel > 0) AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) AND p.deletedAt IS NULL)))
+          AND (:keyword IS NULL
+               OR LOWER(p.name) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR (p.brand IS NOT NULL AND LOWER(p.brand) LIKE LOWER(CONCAT('%', :keyword, '%')))
+               OR LOWER(p.store.storeName) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR EXISTS (
+                   SELECT 1 FROM ProductVariant pv
+                   WHERE pv.product = p
+                     AND LOWER(pv.sku) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               ))
+        ORDER BY
+          CASE WHEN p.deletedAt IS NULL AND p.pinned = true AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) THEN 1 ELSE 0 END DESC,
+          CASE WHEN p.deletedAt IS NULL AND p.priorityLevel > 0 AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) THEN p.priorityLevel ELSE 0 END DESC,
+          p.createdAt DESC,
+          p.id DESC
+        """)
+    Page<Product> findAllForAdminFilteredOrderByPriority(
+        @Param("status") ProductStatus status,
+        @Param("storeId") Long storeId,
+        @Param("categoryId") Long categoryId,
+        @Param("keyword") String keyword,
+        @Param("includeDeleted") boolean includeDeleted,
+        @Param("pinnedOnly") Boolean pinnedOnly,
+        @Param("now") LocalDateTime now,
+        Pageable pageable
+    );
 
     @EntityGraph(attributePaths = {"store", "category"})
     @Query("""
@@ -79,7 +151,11 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
                     AND (:minPrice IS NULL OR vp.price >= :minPrice)
                     AND (:maxPrice IS NULL OR vp.price <= :maxPrice)
               ))
-            ORDER BY p.createdAt DESC
+            ORDER BY
+              CASE WHEN p.pinned = true AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) THEN 1 ELSE 0 END DESC,
+              CASE WHEN p.priorityLevel > 0 AND (p.priorityUntil IS NULL OR p.priorityUntil > :now) THEN p.priorityLevel ELSE 0 END DESC,
+              p.createdAt DESC,
+              p.id DESC
             """,
         countQuery = """
             SELECT COUNT(p.id) FROM Product p
@@ -109,8 +185,28 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
         @Param("storeId") Long storeId,
         @Param("minPrice") BigDecimal minPrice,
         @Param("maxPrice") BigDecimal maxPrice,
+        @Param("now") LocalDateTime now,
         Pageable pageable
     );
+
+    default Page<Long> searchPublicProductIdsNewest(
+        String keyword,
+        Long categoryId,
+        Long storeId,
+        BigDecimal minPrice,
+        BigDecimal maxPrice,
+        Pageable pageable
+    ) {
+        return searchPublicProductIdsNewest(
+            keyword,
+            categoryId,
+            storeId,
+            minPrice,
+            maxPrice,
+            LocalDateTime.now(ZoneId.of("Asia/Ho_Chi_Minh")),
+            pageable
+        );
+    }
 
     @Query(
         value = """
