@@ -19,7 +19,6 @@ export function AdminProductFilters({
   categoryId,
   storeIdInput,
   pinnedOnly,
-  includeDeleted,
   sort,
   categories = [],
   hasActiveFilters,
@@ -28,7 +27,6 @@ export function AdminProductFilters({
   onCategoryChange,
   onStoreIdChange,
   onPinnedOnlyChange,
-  onIncludeDeletedChange,
   onSortChange,
   onResetFilters,
 }) {
@@ -136,16 +134,6 @@ export function AdminProductFilters({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
-            <input
-              type="checkbox"
-              checked={includeDeleted}
-              onChange={(e) => onIncludeDeletedChange(e.target.checked)}
-              className="size-3.5 accent-primary"
-            />
-            Hiển thị sản phẩm đã xóa mềm
-          </label>
-
           {hasActiveFilters && (
             <Button
               type="button"

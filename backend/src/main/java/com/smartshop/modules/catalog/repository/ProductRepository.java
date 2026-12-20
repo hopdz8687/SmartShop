@@ -47,7 +47,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @EntityGraph(attributePaths = {"store", "store.user", "category"})
     @Query("""
         SELECT p FROM Product p
-        WHERE (:includeDeleted = true OR p.deletedAt IS NULL)
+        WHERE ((:deletedOnly = true AND p.deletedAt IS NOT NULL)
+               OR (:deletedOnly = false AND (:includeDeleted = true OR p.deletedAt IS NULL)))
           AND (:status IS NULL OR p.status = :status)
           AND (:storeId IS NULL OR p.store.id = :storeId)
           AND (:categoryId IS NULL OR p.category.id = :categoryId)
@@ -70,6 +71,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
         @Param("categoryId") Long categoryId,
         @Param("keyword") String keyword,
         @Param("includeDeleted") boolean includeDeleted,
+        @Param("deletedOnly") boolean deletedOnly,
         @Param("pinnedOnly") Boolean pinnedOnly,
         @Param("now") LocalDateTime now,
         Pageable pageable
@@ -78,7 +80,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     @EntityGraph(attributePaths = {"store", "store.user", "category"})
     @Query("""
         SELECT p FROM Product p
-        WHERE (:includeDeleted = true OR p.deletedAt IS NULL)
+        WHERE ((:deletedOnly = true AND p.deletedAt IS NOT NULL)
+               OR (:deletedOnly = false AND (:includeDeleted = true OR p.deletedAt IS NULL)))
           AND (:status IS NULL OR p.status = :status)
           AND (:storeId IS NULL OR p.store.id = :storeId)
           AND (:categoryId IS NULL OR p.category.id = :categoryId)
@@ -106,6 +109,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
         @Param("categoryId") Long categoryId,
         @Param("keyword") String keyword,
         @Param("includeDeleted") boolean includeDeleted,
+        @Param("deletedOnly") boolean deletedOnly,
         @Param("pinnedOnly") Boolean pinnedOnly,
         @Param("now") LocalDateTime now,
         Pageable pageable

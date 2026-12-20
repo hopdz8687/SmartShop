@@ -31,6 +31,7 @@ export const adminProductKeys = {
     categoryId = '',
     keyword = '',
     includeDeleted = false,
+    deletedOnly = false,
     pinnedOnly = '',
     page = 0,
     size = 20,
@@ -44,6 +45,7 @@ export const adminProductKeys = {
     normalizePositiveId(categoryId) || '',
     typeof keyword === 'string' ? keyword.trim() : '',
     Boolean(includeDeleted),
+    Boolean(deletedOnly),
     pinnedOnly === true || pinnedOnly === 'true'
       ? 'true'
       : pinnedOnly === false || pinnedOnly === 'false'
@@ -75,6 +77,7 @@ export function useAdminProductsQuery({
   categoryId = '',
   keyword = '',
   includeDeleted = false,
+  deletedOnly = false,
   pinnedOnly = '',
   page = 0,
   size = 20,
@@ -84,6 +87,7 @@ export function useAdminProductsQuery({
   const trimmedKeyword = typeof keyword === 'string' ? keyword.trim() : ''
   const normalizedStoreId = normalizePositiveId(storeId)
   const normalizedCategoryId = normalizePositiveId(categoryId)
+  const isDeletedOnly = Boolean(deletedOnly)
   const normalizedPinnedOnly =
     pinnedOnly === true || pinnedOnly === 'true'
       ? 'true'
@@ -97,11 +101,12 @@ export function useAdminProductsQuery({
 
   return useQuery({
     queryKey: adminProductKeys.list({
-      status,
+      status: isDeletedOnly ? '' : status,
       storeId: normalizedStoreId || '',
       categoryId: normalizedCategoryId || '',
       keyword: trimmedKeyword,
-      includeDeleted,
+      includeDeleted: isDeletedOnly ? false : includeDeleted,
+      deletedOnly: isDeletedOnly,
       pinnedOnly: normalizedPinnedOnly,
       page: effectivePage,
       size: effectiveSize,
@@ -109,11 +114,12 @@ export function useAdminProductsQuery({
     }),
     queryFn: () =>
       adminProductApi.getProducts({
-        status: status || undefined,
+        status: isDeletedOnly ? undefined : status || undefined,
         storeId: normalizedStoreId || undefined,
         categoryId: normalizedCategoryId || undefined,
         keyword: trimmedKeyword || undefined,
-        includeDeleted: Boolean(includeDeleted),
+        includeDeleted: isDeletedOnly ? false : Boolean(includeDeleted),
+        deletedOnly: isDeletedOnly,
         pinnedOnly: normalizedPinnedOnly || undefined,
         page: effectivePage,
         size: effectiveSize,

@@ -4,10 +4,10 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { AdminUserModalFrame } from '@/features/admin/components/AdminUserModalFrame'
-import { ADMIN_PRODUCT_STATUS_OPTIONS } from '@/features/catalog/utils/adminProductFormatters'
+import { ADMIN_PRODUCT_EDITABLE_STATUS_OPTIONS } from '@/features/catalog/utils/adminProductFormatters'
 
 const MAX_REASON_LENGTH = 1000
-const STATUS_CHOICES = ADMIN_PRODUCT_STATUS_OPTIONS.filter((opt) => opt.value !== '')
+const STATUS_CHOICES = ADMIN_PRODUCT_EDITABLE_STATUS_OPTIONS
 
 function StatusForm({ product, isSubmitting, errorMessage, onClose, onSave }) {
   const statusId = useId()

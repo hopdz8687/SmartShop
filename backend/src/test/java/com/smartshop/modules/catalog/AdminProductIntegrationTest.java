@@ -436,7 +436,68 @@ class AdminProductIntegrationTest {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.errorCode").value("PRODUCT_ALREADY_DELETED"));
 
-        // Excluded from default list, included when includeDeleted=true
+        // Add one normal ACTIVE and one normal INACTIVE product in the same store to verify deletedOnly isolation
+        Product pNormalActive = createProduct(store, category, "Normal Active", "BrandY", ProductStatus.ACTIVE, "SKU-NA-" + UUID.randomUUID().toString().substring(0, 6), new BigDecimal("50000"));
+        Product pNormalInactive = createProduct(store, category, "Normal Inactive", "BrandZ", ProductStatus.INACTIVE, "SKU-NI-" + UUID.randomUUID().toString().substring(0, 6), new BigDecimal("60000"));
+
+        // Default list (all statuses) excludes soft-deleted product
+        MvcResult allRes = mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andReturn();
+        List<Long> allIds = new ArrayList<>();
+        objectMapper.readTree(allRes.getResponse().getContentAsString()).path("data").path("content")
+            .forEach(n -> allIds.add(n.path("id").asLong()));
+        assertThat(allIds).containsExactlyInAnyOrder(pNormalActive.getId(), pNormalInactive.getId());
+
+        // status=ACTIVE returns only pNormalActive (excludes soft-deleted)
+        mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("status", "ACTIVE")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(pNormalActive.getId()));
+
+        // status=INACTIVE returns only pNormalInactive (excludes soft-deleted even though its status is INACTIVE)
+        mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("status", "INACTIVE")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(pNormalInactive.getId()));
+
+        // deletedOnly=true returns ONLY soft-deleted product (no normal ACTIVE/INACTIVE products)
+        mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("deletedOnly", "true")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(p.getId()));
+
+        // deletedOnly=true combined with keyword works accurately
+        mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("deletedOnly", "true")
+                .param("keyword", "Delete Me")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(1))
+            .andExpect(jsonPath("$.data.content[0].id").value(p.getId()));
+
+        mockMvc.perform(get("/api/v1/admin/products")
+                .param("storeId", String.valueOf(store.getId()))
+                .param("deletedOnly", "true")
+                .param("keyword", "Normal Active")
+                .header("Authorization", "Bearer " + adminToken))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+
+        // Excluded from default keyword list, included when includeDeleted=true
         mockMvc.perform(get("/api/v1/admin/products")
                 .param("keyword", "Delete Me")
                 .param("storeId", String.valueOf(store.getId()))

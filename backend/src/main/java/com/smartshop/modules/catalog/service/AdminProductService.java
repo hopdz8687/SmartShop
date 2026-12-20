@@ -111,6 +111,7 @@ public class AdminProductService {
         Long categoryId,
         String keyword,
         Boolean includeDeleted,
+        Boolean deletedOnly,
         Boolean pinnedOnly,
         Integer page,
         Integer size,
@@ -120,47 +121,53 @@ public class AdminProductService {
         int effectivePage = normalizePage(page);
         int effectiveSize = normalizeSize(size);
         String cleanKeyword = trimToNull(keyword);
-        boolean effectiveIncludeDeleted = Boolean.TRUE.equals(includeDeleted);
+        boolean effectiveDeletedOnly = Boolean.TRUE.equals(deletedOnly);
+        boolean effectiveIncludeDeleted = !effectiveDeletedOnly && Boolean.TRUE.equals(includeDeleted);
+        ProductStatus effectiveStatus = effectiveDeletedOnly ? null : status;
         String cleanSort = sort == null || sort.isBlank() ? "newest" : sort.trim().toLowerCase(Locale.ROOT);
         LocalDateTime now = LocalDateTime.now(APP_ZONE);
 
         Page<Product> productPage = switch (cleanSort) {
             case "oldest" -> productRepository.findAllForAdminFiltered(
-                status,
+                effectiveStatus,
                 storeId,
                 categoryId,
                 cleanKeyword,
                 effectiveIncludeDeleted,
+                effectiveDeletedOnly,
                 pinnedOnly,
                 now,
                 PageRequest.of(effectivePage, effectiveSize, Sort.by(Sort.Order.asc("createdAt"), Sort.Order.asc("id")))
             );
             case "updated" -> productRepository.findAllForAdminFiltered(
-                status,
+                effectiveStatus,
                 storeId,
                 categoryId,
                 cleanKeyword,
                 effectiveIncludeDeleted,
+                effectiveDeletedOnly,
                 pinnedOnly,
                 now,
                 PageRequest.of(effectivePage, effectiveSize, Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.desc("id")))
             );
             case "priority" -> productRepository.findAllForAdminFilteredOrderByPriority(
-                status,
+                effectiveStatus,
                 storeId,
                 categoryId,
                 cleanKeyword,
                 effectiveIncludeDeleted,
+                effectiveDeletedOnly,
                 pinnedOnly,
                 now,
                 PageRequest.of(effectivePage, effectiveSize)
             );
             case "newest" -> productRepository.findAllForAdminFiltered(
-                status,
+                effectiveStatus,
                 storeId,
                 categoryId,
                 cleanKeyword,
                 effectiveIncludeDeleted,
+                effectiveDeletedOnly,
                 pinnedOnly,
                 now,
                 PageRequest.of(effectivePage, effectiveSize, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")))

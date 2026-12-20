@@ -79,7 +79,6 @@ export function AdminProductsPage() {
   const [categoryId, setCategoryId] = useState('')
   const [storeIdInput, setStoreIdInput] = useState('')
   const [pinnedOnly, setPinnedOnly] = useState('')
-  const [includeDeleted, setIncludeDeleted] = useState(false)
   const [sort, setSort] = useState('newest')
   const [page, setPage] = useState(0)
 
@@ -104,12 +103,14 @@ export function AdminProductsPage() {
     ? categoriesQuery.data
     : categoriesQuery.data?.content || []
 
+  const isDeletedOnly = status === 'DELETED'
   const productsQuery = useAdminProductsQuery({
-    status,
+    status: isDeletedOnly ? '' : status,
     storeId: storeIdInput,
     categoryId,
     keyword: debouncedKeyword,
-    includeDeleted,
+    includeDeleted: false,
+    deletedOnly: isDeletedOnly,
     pinnedOnly,
     page,
     size: PAGE_SIZE,
@@ -137,7 +138,6 @@ export function AdminProductsPage() {
       categoryId ||
       storeIdInput.trim() ||
       pinnedOnly ||
-      includeDeleted ||
       sort !== 'newest',
   )
 
@@ -148,7 +148,6 @@ export function AdminProductsPage() {
     setCategoryId('')
     setStoreIdInput('')
     setPinnedOnly('')
-    setIncludeDeleted(false)
     setSort('newest')
     setPage(0)
   }
@@ -363,7 +362,6 @@ export function AdminProductsPage() {
               categoryId={categoryId}
               storeIdInput={storeIdInput}
               pinnedOnly={pinnedOnly}
-              includeDeleted={includeDeleted}
               sort={sort}
               categories={categories}
               hasActiveFilters={hasActiveFilters}
@@ -385,10 +383,6 @@ export function AdminProductsPage() {
               }}
               onPinnedOnlyChange={(v) => {
                 setPinnedOnly(v)
-                setPage(0)
-              }}
-              onIncludeDeletedChange={(v) => {
-                setIncludeDeleted(v)
                 setPage(0)
               }}
               onSortChange={(v) => {

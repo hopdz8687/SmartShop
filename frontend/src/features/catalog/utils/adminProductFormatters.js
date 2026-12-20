@@ -10,6 +10,12 @@ export const PRODUCT_MODERATION_ACTION_LABELS = {
 export const ADMIN_PRODUCT_STATUS_OPTIONS = [
   { value: '', label: 'Tất cả trạng thái' },
   { value: 'ACTIVE', label: 'Đang bán' },
+  { value: 'INACTIVE', label: 'Ngừng bán' },
+  { value: 'DELETED', label: 'Đã xóa mềm' },
+]
+
+export const ADMIN_PRODUCT_EDITABLE_STATUS_OPTIONS = [
+  { value: 'ACTIVE', label: 'Đang bán' },
   { value: 'PENDING', label: 'Chờ duyệt' },
   { value: 'DRAFT', label: 'Nháp' },
   { value: 'REJECTED', label: 'Từ chối' },

@@ -20,6 +20,7 @@ export const adminProductApi = {
     categoryId,
     keyword,
     includeDeleted,
+    deletedOnly,
     pinnedOnly,
     page = 0,
     size = 20,
@@ -30,8 +31,15 @@ export const adminProductApi = {
       size: Math.min(50, Math.max(1, Number(size) || 20)),
       sort: sort || 'newest',
     }
-    if (status) {
-      params.status = status
+    if (deletedOnly === true) {
+      params.deletedOnly = true
+    } else {
+      if (status) {
+        params.status = status
+      }
+      if (includeDeleted === true) {
+        params.includeDeleted = true
+      }
     }
     if (storeId !== null && storeId !== undefined && String(storeId).trim() !== '') {
       params.storeId = Number(storeId)
@@ -41,9 +49,6 @@ export const adminProductApi = {
     }
     if (keyword && String(keyword).trim()) {
       params.keyword = String(keyword).trim()
-    }
-    if (includeDeleted === true) {
-      params.includeDeleted = true
     }
     if (pinnedOnly === true || pinnedOnly === 'true') {
       params.pinnedOnly = true

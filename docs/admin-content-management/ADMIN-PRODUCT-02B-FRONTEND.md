@@ -30,7 +30,7 @@ Tuân thủ kiến trúc feature-based (`frontend/src/features/catalog/`) và t�
 
 ## 2. API đã tích hợp
 
-- `GET /api/v1/admin/products` (`status`, `storeId`, `categoryId`, `keyword`, `includeDeleted`, `pinnedOnly`, `page`, `size <= 50`, `sort`: `newest` | `oldest` | `updated` | `priority`)
+- `GET /api/v1/admin/products` (`status`, `storeId`, `categoryId`, `keyword`, `includeDeleted`, `deletedOnly`, `pinnedOnly`, `page`, `size <= 50`, `sort`: `newest` | `oldest` | `updated` | `priority`)
 - `GET /api/v1/admin/products/{id}`
 - `PUT /api/v1/admin/products/{id}/status` (`{ status, reason? }`)
 - `DELETE /api/v1/admin/products/{id}` (`{ reason? }`)
@@ -49,7 +49,7 @@ Tuân thủ kiến trúc feature-based (`frontend/src/features/catalog/`) và t�
   - Thumbnail `64x64` (`object-cover`, có fallback `ImageOff`, làm mờ + grayscale với sản phẩm đã xóa mềm).
   - Tên sản phẩm nổi bật, `#id`, thương hiệu, số lượng biến thể; danh mục, tên cửa hàng & người bán; khoảng giá VND (`formatPriceRange`); tồn kho & lượt bán; badge trạng thái (`ACTIVE`, `PENDING`, `DRAFT`, `REJECTED`, `INACTIVE`, `DELETED`), badge `Ghim`, `priorityLevel`, `Hết hạn`; thời gian cập nhật; các nút thao tác (`Chi tiết`, `Pin / Ưu tiên`, `Xóa mềm`).
   - *Lưu ý DTO:* `AdminProductSummaryResponse` hiện không trả về danh sách SKU trên từng dòng list (chỉ có trong `AdminProductDetailResponse.variants`), nên cột danh sách hiển thị `#id · brand · variantCount` và toàn bộ SKU hiển thị rõ trong bảng biến thể ở dialog Chi tiết.
-- **Bộ lọc:** tìm kiếm `keyword` (debounce 300ms, hỗ trợ tên/brand/SKU biến thể/cửa hàng theo Backend), lọc `status`, `categoryId`, `storeId`, `pinnedOnly`, checkbox `includeDeleted`, `sort`, nút `Xóa bộ lọc` & `Làm mới`.
+- **Bộ lọc:** tìm kiếm `keyword` (debounce 300ms, hỗ trợ tên/brand/SKU biến thể/cửa hàng theo Backend), dropdown Trạng thái (`Tất cả trạng thái`, `Đang bán`, `Ngừng bán`, `Đã xóa mềm` — đã bỏ checkbox `Hiển thị sản phẩm đã xóa mềm`; chọn `Đã xóa mềm` gửi `deletedOnly=true` chỉ lấy `deletedAt IS NOT NULL`, các option còn lại loại trừ sản phẩm đã xóa mềm), `categoryId`, `storeId`, `pinnedOnly`, `sort`, nút `Xóa bộ lọc` & `Làm mới`.
 - **Dialogs nghiệp vụ:**
   - `AdminProductDetailDialog`: gallery ảnh kết hợp `mediaImages` + legacy `images` qua `getProductGalleryImages`, thông tin Store/Seller/Category, thống kê rating/đã bán/`orderItemCount`, bảng biến thể (`SKU`, tên, giá VND, tồn kho, trạng thái, badge mặc định).
   - `AdminProductPinPriorityDialog`: chặn sửa trên sản phẩm đã xóa mềm hoặc không `ACTIVE` (vẫn cho Reset cấu hình cũ nếu chưa xóa mềm), validate `0–1000`, `priorityUntil` theo `Asia/Ho_Chi_Minh`, `clearPriorityUntil`, xác nhận Reset.
@@ -62,6 +62,7 @@ Tuân thủ kiến trúc feature-based (`frontend/src/features/catalog/`) và t�
 ## 4. Kiểm thử & Kết quả thực tế
 
 - `npm.cmd --prefix frontend run lint` (`oxlint`): **0 errors**, 5 warnings có sẵn từ các file cũ.
-- `npm.cmd --prefix frontend run build` (`vite build`): **`✓ built in 3.94s`**, exit code `0`.
+- `npm.cmd --prefix frontend run build` (`vite build`): **`✓ built in 2.71s`**, exit code `0`.
+- `AdminProductIntegrationTest` (`mvnw.cmd test -o "-Daether.syncContext.named.factory=noop" "-Dtest=AdminProductIntegrationTest"`): **4/4 pass** (`BUILD SUCCESS`).
 - `git diff --check`: exit code `0`.
 - **Chưa kiểm thử:** kiểm thử trình duyệt/E2E runtime trên `/admin/products` (thuộc `ADMIN-PRODUCT-03`), và phần mở rộng Frontend `/admin/reviews` (chưa nằm trong phạm vi yêu cầu `ADMIN-PRODUCT-02B` này).
