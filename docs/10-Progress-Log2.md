@@ -2158,3 +2158,12 @@
 - **Phát hiện chính:** Hệ thống đã có nền tảng `media_files` + `media_links` + `media_delete_outbox` + 3 scheduled jobs, nhưng còn các lỗ hổng cần gia cố trước khi bật xóa diện rộng: `CheckoutService` chưa set `snapshot_protected = true` cho `order_items.product_image`, `SocialPostService.deletePost` chưa cascade detach `SOCIAL_COMMENT`, `AdminUserService.softDeleteUser` chưa xử lý `USER_AVATAR`, `StoreService.updateMyStore` chưa detach `STORE_LOGO` legacy, `MediaBucketReconciliationService` chưa đối chiếu `order_items.product_image`/URL legacy, và chưa có Admin Media Storage API/UI.
 - **Giới hạn tuân thủ:** Không sửa Java/React source code, không tạo/sửa migration, không xóa R2 object, không sửa `.env`, không commit/push.
 - **Trạng thái:** `MEDIA-CLEANUP-00 – Audit Completed – Awaiting Review`.
+
+
+## 2026-12-20 – TASK ADMIN-PRODUCT-01 – BACKEND AUDIT & DESIGN
+
+- **Trạng thái:** `AWAITING PO REVIEW`
+- **Phạm vi:** Audit & Design only (không sửa Java, SQL, React, CSS, test; không tạo Flyway migration; không commit/push Git).
+- **Công việc đã làm:**
+  - Khảo sát trực tiếp source code trên `main`: `AdminProductController`, `Product`, `ProductVariant`, `ProductImage`, `ProductRepository`, `ProductService`, `AdminReviewModerationController`, `ReviewStatus`, `ReviewModerationAction`, `ReviewModerationLog`, `ReviewModerationService`, `ProductReviewRepository`, `StoreReviewRepository`, `MediaLinkService`, `MediaReferenceSafetyService`, `SecurityConfig`, và các migration `V1`, `V7`, `V8`, `V9`, `V14`, `V25`.
+  - Tạo tài liệu thiết kế [ADMIN-PRODUCT-01-AUDIT-DESIGN.md](file:///c:/Projects/SmartShop/docs/admin-content-management/ADMIN-PRODUCT-01-AUDIT-DESIGN.md) gồm: hiện trạng đã xác minh, khác biệt với Master Plan, thiết kế Admin Product APIs (list/detail/status/soft delete/Pin-Priority/logs), thiết kế Admin Review APIs (list/xóa `DELETED`/logs), dự kiến migration `V26`, Media Cleanup & Safety Gate, security/locking/idempotency, Test Matrix và các quyết định còn cần PO duyệt.
